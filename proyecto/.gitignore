@@ -1,0 +1,32 @@
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+/build/
+/install/
+/log/
+/tmp/
+/archivo/hito1/generacion/**/*.png
+/archivo/hito1/generacion/**/*.jpg
+/archivo/hito1/generacion/**/*.pptx
+/archivo/hito1/generacion/**/.codex-finalizer/
+/archivo/hito1/generacion/pdfs/manual_text.txt
+**/__pycache__/
+**/.pytest_cache/
+*.pyc
+.venv-notebooks/
+.venv/
+hito2/.venv/
+.ipynb_checkpoints/
+# Lectura RWS original (incluye MAC e IP de la PC): subir solo la version _sanitizado
+docs/conexion_abb/evidencias/g1_rws_2026-10-29.json
+# Registros de las sesiones de comunicación (revisar antes de publicar).
+/salidas/prueba_comunicacion/
+/salidas/control_articular/
+
+# Copias de trabajo y ajustes locales de Claude Code (no forman parte del proyecto)
+.claude/
+# Grafo de conocimiento generado por la herramienta Graphify (regenerable, no forma parte de la entrega)
+graphify-out/
+# Registros y dibujos de ./brazo.sh demo y ./brazo.sh nodos
+salidas/demo/
+salidas/grafo_ros.png
