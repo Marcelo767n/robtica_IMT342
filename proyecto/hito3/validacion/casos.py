@@ -209,7 +209,7 @@ def manifiesto(cid, m, fila, ctx):
     nivel = m["nivel"]
     man = {
         "id_prueba": cid, "equipo": EQUIPO, "operador": OPERADOR, "generado_utc": ctx["generado_utc"], "tipo": m["tipo"],
-        "codigo_modelo": {"repositorio": "robotica-IMT342 (rama claude/proyecto-hito3-4-objetivos-9709f0)", "commit": ctx["git"]["commit"],
+        "codigo_modelo": {"repositorio": ctx["git"].get("repositorio", "no disponible"), "commit": ctx["git"]["commit"],
                           "hito3_sin_versionar": ctx["git"]["hito3_sin_versionar"],
                           "modelo_propio": {"archivos": {a: ctx["sha"][a] for a in ARCH_MODELO}, "parametros_DH": "hito2/irb120/dh.py (Bahani et al. 2023, tabla I): d=[0.290,0,0,0.302,0,0.072] a=[0,0.270,0.070,0,0,0] alpha=[-90,0,-90,90,-90,0]°, offsets θ2=-90°, θ6=+180°",
                                             "tcp_z_m": 0.150},

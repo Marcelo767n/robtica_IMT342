@@ -90,11 +90,11 @@ PC:    espera rbSeq = pcSeq y lee rbCodigo
 En la PC Linux, desde la carpeta del repositorio:
 
 ```bash
-git pull origin proyectoHito3y4
+git pull origin main
 ```
 
 ```bash
-cd 2-2026/IMT342/equipo/proyecto/ros2_ws && ./brazo.sh pruebas
+cd proyecto/ros2_ws && ./brazo.sh pruebas
 ```
 
 Debe terminar en `OK` (pruebas de `rws_*` y del panel, sin robot ni red). Comprobar también:

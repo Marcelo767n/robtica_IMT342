@@ -7,7 +7,8 @@ y Marcelo Navarro. Estado y entregables: [README.md](README.md); contexto detall
 ## Reglas de trabajo
 
 - Idioma: español en código, comentarios, documentos y mensajes de commit.
-- Git: trabajar y commitear en la rama `proyectoHito3y4`; no dejar trabajo en ramas `claude/*`. Sin línea de
+- Git: repositorio `~/Documentos/robtica_IMT342` (GitHub `Marcelo767n/robtica_IMT342`), rama `main`; este proyecto vive en
+  `proyecto/` (historial importado del repositorio anterior `robotica-IMT342`). No dejar trabajo en ramas `claude/*`. Sin línea de
   coautoría de Claude en commits ni informes. No hacer push sin que lo pida el usuario.
 - Código modular (módulos pequeños, una responsabilidad). Todo comando nuevo se expone en `ros2_ws/brazo.sh`
   (atajo `brazo`) y en `brazo ayuda`.
@@ -18,7 +19,7 @@ y Marcelo Navarro. Estado y entregables: [README.md](README.md); contexto detall
 ## Rutas que NO se mueven (el código depende de ellas)
 
 - `model_manifest.yaml` y `ros2_ws/` juntos en esta carpeta (`irb120_conexion/rutas.py` busca la raíz así).
-- `~/.local/bin/brazo` ejecuta `ros2_ws/brazo.sh` por ruta absoluta del checkout principal.
+- `~/.local/bin/brazo` ejecuta `/home/marcelo767/Documentos/robtica_IMT342/proyecto/ros2_ws/brazo.sh` por ruta absoluta.
 - `hito2/` (cinemática importada por el control, `hito3/` y las pruebas).
 - `docs/conexion_abb/evidencias/` (pruebas y validación del Hito 3) y `salidas/trayectorias/` (biblioteca de
   trayectorias del panel: `NN_nombre.json`; 10–19 = movimientos vistosos, ≥ 20 = grabadas).

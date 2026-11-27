@@ -44,7 +44,11 @@ def commit_git() -> dict:
             return None
     commit = _git("rev-parse", "HEAD")
     sucio = _git("status", "--porcelain", "--", "hito3")
+    url = _git("remote", "get-url", "origin") or ""
+    nombre = url.rstrip("/").removesuffix(".git").rsplit("/", 1)[-1] or Path(_git("rev-parse", "--show-toplevel") or RAIZ).name
+    rama = _git("rev-parse", "--abbrev-ref", "HEAD")
     return {
         "commit": commit or "no disponible",
+        "repositorio": f"{nombre} (rama {rama})" if rama else nombre,
         "hito3_sin_versionar": bool(sucio) if sucio is not None else None,
     }

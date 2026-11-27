@@ -30,3 +30,8 @@ graphify-out/
 # Registros y dibujos de ./brazo.sh demo y ./brazo.sh nodos
 salidas/demo/
 salidas/grafo_ros.png
+
+# El .gitignore de la raíz del repositorio (plantilla traducida) ignora *.mod*: aquí los módulos RAPID del
+# robot (LabJointRws, respaldos del controlador) SÍ se versionan.
+!*.mod
+!*.mod*

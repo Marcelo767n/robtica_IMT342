@@ -1,6 +1,6 @@
 # Contexto actual y próximos objetivos · IRB 120 desde RViz
 
-Actualizado el **26/11/2026**. Resume dónde está el proyecto para retomarlo en otra sesión (o con otra persona) y fija los objetivos siguientes. Rama: `proyectoHito3y4`. Las secciones 1 a 6 describen el estado del 20/11; el bloque siguiente prevalece donde difieran.
+Actualizado el **26/11/2026**. Resume dónde está el proyecto para retomarlo en otra sesión (o con otra persona) y fija los objetivos siguientes. Repositorio `Marcelo767n/robtica_IMT342`, rama `main`, carpeta `proyecto/` (desde el 27/11/2026; antes `robotica-IMT342`, rama `proyectoHito3y4`). Las secciones 1 a 6 describen el estado del 20/11; el bloque siguiente prevalece donde difieran.
 
 ## Estado final (26/11/2026)
 

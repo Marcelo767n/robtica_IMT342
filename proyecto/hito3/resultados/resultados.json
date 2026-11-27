@@ -1,7 +1,8 @@
 {
   "contexto": {
     "git": {
-      "commit": "b54ccfa6b46b691314203f684080c401e2faeca0",
+      "commit": "a5dad79b4bdb9574cdc27d728849391b69ba79b3",
+      "repositorio": "robtica_IMT342 (rama main)",
       "hito3_sin_versionar": true
     },
     "sha": {
@@ -18,7 +19,7 @@
     "scipy": "1.16.3",
     "matplotlib": "3.10.7+dfsg1",
     "so": "Linux-7.0.0-44-generic-x86_64-desconocido-with-glibc2.43",
-    "generado_utc": "2026-11-26T21:43:19Z"
+    "generado_utc": "2026-11-27T23:12:17Z"
   },
   "estados": {
     "verificado": 21,
@@ -2418,7 +2419,7 @@
           "ramas_reales_halladas_por_DLS": 8,
           "mejor_residuo_sin_convergencia": null,
           "iteraciones_mediana": 14.5,
-          "tiempo_total_s": 1.2361355650004953,
+          "tiempo_total_s": 0.6054348150003079,
           "sin_rama_propia_q_wrapped": [],
           "sumas_q4_q6_familia": null,
           "n_familia_singular_q4_distintos": null,
@@ -2792,7 +2793,7 @@
           "ramas_reales_halladas_por_DLS": 8,
           "mejor_residuo_sin_convergencia": null,
           "iteraciones_mediana": 12.0,
-          "tiempo_total_s": 0.997580552000727,
+          "tiempo_total_s": 0.553688634999844,
           "sin_rama_propia_q_wrapped": [],
           "sumas_q4_q6_familia": null,
           "n_familia_singular_q4_distintos": null,
@@ -3162,7 +3163,7 @@
           "ramas_reales_halladas_por_DLS": 8,
           "mejor_residuo_sin_convergencia": null,
           "iteraciones_mediana": 17.0,
-          "tiempo_total_s": 0.8436573360002058,
+          "tiempo_total_s": 0.7032370870003888,
           "sin_rama_propia_q_wrapped": [],
           "sumas_q4_q6_familia": null,
           "n_familia_singular_q4_distintos": null,
@@ -3532,7 +3533,7 @@
           "ramas_reales_halladas_por_DLS": 8,
           "mejor_residuo_sin_convergencia": null,
           "iteraciones_mediana": 13.5,
-          "tiempo_total_s": 0.49944996500016714,
+          "tiempo_total_s": 0.5334410450004725,
           "sin_rama_propia_q_wrapped": [],
           "sumas_q4_q6_familia": [
             1.047198
@@ -3775,7 +3776,7 @@
           "ramas_reales_halladas_por_DLS": 0,
           "mejor_residuo_sin_convergencia": 0.66915716390363,
           "iteraciones_mediana": null,
-          "tiempo_total_s": 6.564981515999534,
+          "tiempo_total_s": 6.26231321299997,
           "sin_rama_propia_q_wrapped": [],
           "sumas_q4_q6_familia": null,
           "n_familia_singular_q4_distintos": null,

@@ -27,7 +27,7 @@ La guía general inicial menciona un nodo ROS y divergencia de velocidades y tor
 
 **`Entrega_Hito2/` era una propuesta para reunir una copia de los archivos; no era una carpeta existente.** Por eso no la encontrabas. No busques ese nombre para abrir tu trabajo: usa las rutas reales siguientes.
 
-**Tu repositorio:** `Marcelo767n/robotica-IMT342`.
+**Tu repositorio:** `Marcelo767n/robtica_IMT342` (carpeta `proyecto/`).
 
 **Rama que reúne notebook y HTML:** `proyectoHito3y4`.
 
@@ -40,7 +40,7 @@ La guía general inicial menciona un nodo ROS y divergencia de velocidades y tor
 **Carpeta del proyecto, dentro de ese repositorio:**
 
 ```text
-<repositorio>/2-2026/IMT342/equipo/proyecto
+<repositorio>/proyecto
 ```
 
 La estructura que **sí existe** dentro de `proyecto/` es:
@@ -65,8 +65,8 @@ proyecto/
 ### Archivo 1: notebook todo en uno
 
 - **Rama:** `proyectoHito3y4`. También existe, con el mismo contenido revisado, en `proyectoHito2`.
-- **Ruta en GitHub:** `2-2026/IMT342/equipo/proyecto/hito2/Hito2_IRB120_todo_en_uno.ipynb`.
-- **GitHub:** [notebook todo en uno](https://github.com/Marcelo767n/robotica-IMT342/blob/proyectoHito3y4/2-2026/IMT342/equipo/proyecto/hito2/Hito2_IRB120_todo_en_uno.ipynb).
+- **Ruta en GitHub:** `proyecto/hito2/Hito2_IRB120_todo_en_uno.ipynb`.
+- **GitHub:** [notebook todo en uno](https://github.com/Marcelo767n/robtica_IMT342/blob/main/proyecto/hito2/Hito2_IRB120_todo_en_uno.ipynb).
 - **Abrir el archivo local:** [Hito2_IRB120_todo_en_uno.ipynb](../../hito2/Hito2_IRB120_todo_en_uno.ipynb).
 
 **Ruta absoluta para copiar al explorador de archivos:**
@@ -80,8 +80,8 @@ Es un solo notebook con el código de los módulos incorporado. No necesita la c
 ### Archivo 2: HTML interactiva
 
 - **Rama:** `proyectoHito3y4`; no está en el árbol revisado de `proyectoHito2`.
-- **Ruta en GitHub:** `2-2026/IMT342/equipo/proyecto/hito2/presentacion/Hito2_en_vivo.html`.
-- **GitHub, para descargar:** [HTML de un solo archivo](https://github.com/Marcelo767n/robotica-IMT342/blob/proyectoHito3y4/2-2026/IMT342/equipo/proyecto/hito2/presentacion/Hito2_en_vivo.html).
+- **Ruta en GitHub:** `proyecto/hito2/presentacion/Hito2_en_vivo.html`.
+- **GitHub, para descargar:** [HTML de un solo archivo](https://github.com/Marcelo767n/robtica_IMT342/blob/main/proyecto/hito2/presentacion/Hito2_en_vivo.html).
 - **Abrir el archivo local:** [Hito2_en_vivo.html](../../hito2/presentacion/Hito2_en_vivo.html).
 
 ```text
@@ -93,8 +93,8 @@ hito2/presentacion/Hito2_en_vivo.html
 ### Archivo 3: informe IEEE
 
 - **Rama:** `proyectoHito3y4`.
-- **Ruta en GitHub:** `2-2026/IMT342/equipo/proyecto/docs/hito2/informe_ieee/informe_hito2_ieee.pdf`.
-- **GitHub:** [informe IEEE](https://github.com/Marcelo767n/robotica-IMT342/blob/proyectoHito3y4/2-2026/IMT342/equipo/proyecto/docs/hito2/informe_ieee/informe_hito2_ieee.pdf).
+- **Ruta en GitHub:** `proyecto/docs/hito2/informe_ieee/informe_hito2_ieee.pdf`.
+- **GitHub:** [informe IEEE](https://github.com/Marcelo767n/robtica_IMT342/blob/main/proyecto/docs/hito2/informe_ieee/informe_hito2_ieee.pdf).
 - **Abrir local:** [informe_hito2_ieee.pdf](../../docs/hito2/informe_ieee/informe_hito2_ieee.pdf).
 
 ```text
@@ -104,8 +104,8 @@ docs/hito2/informe_ieee/informe_hito2_ieee.pdf
 ### Archivo 4: URDF para completar el anexo
 
 - **Rama:** `proyectoHito3y4`.
-- **Ruta en GitHub:** `2-2026/IMT342/equipo/proyecto/hito2/datos/irb120.urdf`.
-- **GitHub:** [irb120.urdf](https://github.com/Marcelo767n/robotica-IMT342/blob/proyectoHito3y4/2-2026/IMT342/equipo/proyecto/hito2/datos/irb120.urdf).
+- **Ruta en GitHub:** `proyecto/hito2/datos/irb120.urdf`.
+- **GitHub:** [irb120.urdf](https://github.com/Marcelo767n/robtica_IMT342/blob/main/proyecto/hito2/datos/irb120.urdf).
 - **Abrir local:** [irb120.urdf](../../hito2/datos/irb120.urdf).
 
 ```text
