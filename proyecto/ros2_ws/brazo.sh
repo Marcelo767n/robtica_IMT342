@@ -66,6 +66,10 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh celda-io        diagnóstico del enlace con el PLC: escucha el puerto, imprime lo que manda y
                                responde con todo a 0 (RB_Listo = 0). Nunca mueve el robot. --puerto N
 
+  ANTES DE IR AL LABORATORIO
+    ./brazo.sh prelab          chequeo sin robot (≈ 5 min): entorno ROS, panel, pruebas, EGM simulado → BIEN/FALLA
+                               Protocolo del día: docs/PROTOCOLO_LABORATORIO_EGM.md
+
   MODO EGM (4 ms por UDP; RWS sigue igual · docs/EGM_SEGUIMIENTO.md)
     ./brazo.sh egm             TODO con el robot: sesión RWS + nodo irb120_egm + RViz (pestaña «EGM»).
                                Al activar EGM, Mover y Trayectorias del panel salen por EGM.
@@ -117,6 +121,32 @@ EOF
 
 case "$cmd" in
   ayuda|help|-h|--help) ayuda ;;
+  prelab)
+    # Chequeo SIN robot antes de ir al laboratorio (≈ 5 min): entorno ROS, panel compilado, pruebas, EGM simulado.
+    set +e
+    ok=(); mal=()
+    paso() { local nombre="$1"; shift; printf '\n== %s\n' "$nombre"; if "$@"; then ok+=("$nombre"); else mal+=("$nombre"); fi; }
+    paso "Python 3.12 y entorno ~/ros_py312" bash -c '/usr/bin/python3.12 --version && "$HOME/ros_py312/bin/python" -c "import requests, numpy, yaml; print(\"venv OK\")"'
+    paso "ROS 2 Jazzy (rclpy, protobuf)" bash -c 'source /opt/ros/jazzy/setup.bash && "$HOME/ros_py312/bin/python" -c "import rclpy, google.protobuf; print(\"rclpy y protobuf OK\")"'
+    paso "matplotlib (figuras de evidencia)" /usr/bin/python3 -c "import matplotlib; print('matplotlib', matplotlib.__version__)"
+    paso "Panel de RViz compilado y al día" bash -c '
+      so=$(ls '"$here"'/install/irb120_rviz_panel/lib/*.so 2>/dev/null | head -1)
+      [[ -n "$so" ]] || { echo "sin compilar: ./brazo.sh compilar"; exit 1; }
+      nuevo=$(find '"$here"'/src/irb120_rviz_panel -newer "$so" -name "*.[ch]pp" | head -3)
+      [[ -z "$nuevo" ]] || { echo "fuentes más nuevas que el panel compilado: ./brazo.sh compilar"; echo "$nuevo"; exit 1; }
+      echo "panel compilado: $so"'
+    paso "Módulos RAPID ≤ 4900 caracteres" bash -c '
+      for m in '"$here"'/src/irb120_control/rapid/rws_mover/LabJointRws.mod '"$here"'/src/irb120_control/rapid/rws_mover/LabJointRws_v4.mod '"$here"'/src/irb120_control/rapid/egm/LabEgm.mod; do
+        n=$(wc -c < "$m"); printf "  %-22s %5d\n" "$(basename "$m")" "$n"; [[ $n -le 4900 ]] || exit 1; done'
+    paso "Pruebas offline (brazo pruebas)" "$here/brazo.sh" pruebas
+    paso "Autoprueba EGM simulada (250 Hz)" "$here/brazo.sh" egm-prueba
+    printf '\n== Red del robot (informativo: en casa es normal que no esté)\n'
+    ip -br addr | grep -E '192\.168\.125\.' || echo "   sin interfaz en 192.168.125.x (conectar el cable al X2 Service en el laboratorio)"
+    printf '\n================ RESUMEN PRELAB ================\n'
+    for x in "${ok[@]}"; do echo "  BIEN   $x"; done
+    for x in "${mal[@]}"; do echo "  FALLA  $x"; done
+    if [[ ${#mal[@]} -eq 0 ]]; then echo "Todo listo para el laboratorio: seguir docs/PROTOCOLO_LABORATORIO_EGM.md"; exit 0; fi
+    echo "Corregir lo que FALLA antes de ir."; exit 1 ;;
   enlace)
     echo "== IP de la PC en la red del robot (192.168.125.x)"
     ip -br addr | grep -E '192\.168\.125\.' || echo "   NINGUNA: conectar el cable al puerto X2 Service y esperar el DHCP."

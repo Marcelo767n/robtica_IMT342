@@ -117,6 +117,26 @@ class PanelEgmTests(unittest.TestCase):
         self.assertIn('AUTO', r['error'])
         self.assertFalse(panel.egm.activo)
 
+    def test_manual_reducido_deja_pp_y_no_arranca(self):
+        mover, rws = MoverFalso(), RwsFalso('instalado')
+        mover.estado['opmode'] = 'MANR'
+        panel = Panel(mover, simulated=False)
+        panel.egm.rws = rws
+        r = orden(Ordenes(panel), 'egm_iniciar')
+        self.assertTrue(r['ok'], r)
+        self.assertEqual(rws.llamadas, [('pedir', True), ('pp', 'LabEgm', 'ServidorEgm')])
+        self.assertEqual(mover.llamadas, [])            # en manual arranca el operador con el habilitador
+        self.assertTrue(any('habilitador' in l for l in panel.log))
+
+    def test_manual_100_rechazado(self):
+        mover = MoverFalso()
+        mover.estado['opmode'] = 'MANF'
+        panel = Panel(mover, simulated=False)
+        panel.egm.rws = RwsFalso('instalado')
+        r = orden(Ordenes(panel), 'egm_iniciar')
+        self.assertFalse(r['ok'])
+        self.assertFalse(panel.egm.activo)
+
     def test_detener_restaura_servidorpc(self):
         mover, rws = MoverFalso(), RwsFalso('instalado')
         panel = Panel(mover, simulated=False)

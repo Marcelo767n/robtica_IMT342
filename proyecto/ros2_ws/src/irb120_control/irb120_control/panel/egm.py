@@ -73,23 +73,38 @@ class ModoEgm:
         rws, mover = self._rws(), p.mover
         with mover.lock:
             estado = mover.status()
-            if estado['opmode'] != 'AUTO':
-                raise Refused(f"EGM se arranca solo en AUTO (ahora {estado['opmode']}).")
+            modo = estado['opmode']
+            if modo not in ('AUTO', 'MANR'):
+                raise Refused(f'EGM se arranca en AUTO o en manual reducido (ahora {modo}).')
+            if modo == 'MANR':
+                mover.ensure_rmmp(estado)          # «Conceder» acceso remoto en el FlexPendant
             if estado['execution'] == 'running':   # ServidorPC en marcha: se termina antes (pcFin = 1)
                 p.say('Terminando ServidorPC para arrancar ServidorEgm.')
                 mover.finish()
                 rws.esperar_parado(mover)
             if rws.estado_modulo(mover) != 'instalado':
+                if modo != 'AUTO':
+                    raise Refused('LabEgm no está instalado en el robot: instalarlo una vez con la llave en AUTO y '
+                                  'motores OFF (./brazo.sh egm-configurar) y volver a activar.')
                 rws.instalar_modulo(mover, mover.log.parent if mover.log else p_log_dir(), echo=p.say)
             rws.escribir_pedir(mover, True)
             try:
-                mover.start_server(echo=p.say, modulo=rws.MODULO, rutina=rws.RUTINA)
+                if modo == 'AUTO':
+                    mover.start_server(echo=p.say, modulo=rws.MODULO, rutina=rws.RUTINA)
+                else:   # manual: la PC deja el PP; el operador arranca con el habilitador (como con ServidorPC)
+                    rws.poner_pp(mover, rws.MODULO, rws.RUTINA, echo=p.say)
             except BaseException:
                 rws.escribir_pedir(mover, False)
                 raise
         self.activo, self.rapid, self.detalle = True, 'activo', ''
         self._cambiar_a_egm()
-        p.say('EGM activado: ServidorEgm en marcha en el IRC5; Mover y Trayectorias salen por EGM.')
+        if modo == 'AUTO':
+            p.say('EGM activado: ServidorEgm en marcha en el IRC5; Mover y Trayectorias salen por EGM.')
+        else:
+            self.detalle = 'manual: falta Start en el FlexPendant'
+            p.say('EGM preparado en MANUAL: PP en LabEgm/ServidorEgm. Mantener el habilitador a media posición y '
+                  'pulsar Start en el FlexPendant; la pestaña «EGM» debe pasar a ≈250 Hz. Al soltar el habilitador '
+                  'el robot para.')
         return {'egm': self.estado()}
 
     def detener(self):
