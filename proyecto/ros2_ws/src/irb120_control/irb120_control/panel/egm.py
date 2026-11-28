@@ -31,7 +31,7 @@ class ModoEgm:
             p.mover = MoverEgm(self.interno, lambda q: self.publicar_q(q), lambda c: self.publicar_orden(c),
                                cancel=p.cancel)
             if p.speed_pct:
-                self.publicar_orden({'accion': 'velocidad', 'valor': max(1., min(30., p.speed_pct * .3))})
+                self.publicar_orden({'accion': 'velocidad', 'valor': max(1., min(100., float(p.speed_pct)))})
 
     def _volver_a_rws(self):
         p = self.panel

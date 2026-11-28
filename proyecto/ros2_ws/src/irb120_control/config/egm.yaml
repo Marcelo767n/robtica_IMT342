@@ -5,9 +5,9 @@ egm:
   ip_controlador: 192.168.125.1   # solo se aceptan paquetes de este origen
   simulado: false              # true: IRC5 simulado en 127.0.0.1 (brazo egm --simulado)
   velocidad_pct: 10
-  velocidad_tope_pct: 30
-  vel_max_deg_s: 200           # al 100 %; la consigna usa vel_max * velocidad_pct / 100 (10 % = 20 °/s)
-  acc_max_deg_s2: 1000
+  velocidad_tope_pct: 100      # misma escala que el panel: 100 % = 60 °/s (= vMax del RAPID)
+  vel_max_deg_s: 60            # al 100 %; la consigna usa vel_max * velocidad_pct / 100 (10 % = 6 °/s)
+  acc_max_deg_s2: 300          # al 100 % (escala con la velocidad)
   margen_limites_deg: 10
   altura_min_mm: 479           # TCP sobre la base (regla del proyecto)
   salto_max_deg: 40            # objetivo más lejos que esto de la postura medida: retener

@@ -35,6 +35,18 @@ def preparar(folder, con_panel=True):
             display['Name'] = 'OBJETIVO · naranja'
         elif display.get('Class') in names:
             display['Name'] = names[display['Class']]
+    manager['Displays'].append({
+        'Class': 'rviz_default_plugins/MarkerArray',
+        'Enabled': True,
+        'Name': 'Celda CW · escena',
+        'Topic': {
+            'Value': '/irb120/vision/escena',
+            'Reliability Policy': 'Reliable',
+            'Durability Policy': 'Transient Local',
+            'History Policy': 'Keep Last',
+            'Depth': 1,
+        },
+    })
     if con_panel:
         # Todo el lateral para el panel IRB 120. «Displays» y «Views» se reabren desde el menú Panels;
         # la cámara se mueve con el ratón.

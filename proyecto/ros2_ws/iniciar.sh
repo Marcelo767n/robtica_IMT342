@@ -40,7 +40,32 @@ if [[ "$mode" == panel ]]; then
   [[ -f "$here/install/setup.bash" ]] && source "$here/install/setup.bash"
   export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
   # Dominios ROS separados: un panel simulado nunca comparte tópicos con el del robot real.
-  if [[ " $* " == *" --simulado "* ]]; then export ROS_DOMAIN_ID=121; else export ROS_DOMAIN_ID=120; fi
+  dominio_simulado=""
+  simulado=0
+  argumentos_panel=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --simulado) simulado=1; argumentos_panel+=("$1") ;;
+      --dominio-simulado)
+        dominio_simulado="${2:?Falta el número de --dominio-simulado}"
+        shift ;;
+      *) argumentos_panel+=("$1") ;;
+    esac
+    shift
+  done
+  if [[ -n "$dominio_simulado" ]]; then
+    if [[ $simulado != 1 || ! "$dominio_simulado" =~ ^[1-9][0-9]{0,2}$ ]] \
+      || (( dominio_simulado > 166 || dominio_simulado == 120 )); then
+      echo "--dominio-simulado requiere --simulado y un entero de 1 a 166 distinto de 120" >&2
+      exit 2
+    fi
+  fi
+  if [[ $simulado == 1 ]]; then
+    export ROS_DOMAIN_ID="${dominio_simulado:-121}"
+  else
+    export ROS_DOMAIN_ID=120
+  fi
+  set -- "${argumentos_panel[@]}"
 fi
 set -u
 export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"

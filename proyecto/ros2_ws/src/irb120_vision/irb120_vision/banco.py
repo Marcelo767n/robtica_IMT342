@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -210,9 +211,106 @@ def ensayar(args):
     return 0 if aciertos == len(esperados) else 1
 
 
+def probar_camara(args):
+    """Una lectura aislada de cámara, sin ROS y sin controlar la celda."""
+    from .camara import CamaraV4L2
+    perfil, base = cargar(args.perfil)
+    if perfil['captura']['origen'] != 'v4l2':
+        raise ValueError('probar-camara requiere un perfil v4l2')
+    motor = Lectura(detector(perfil, base), perfil)
+    evidencia = Path(args.evidencia).expanduser()
+    evidencia.mkdir(parents=False, exist_ok=False)
+    camara = None
+    imagen = None
+    resultado = None
+    ultimo_motivo = 'sin_cuadros'
+    error = None
+    inicio = time.monotonic()
+    motor.solicitar(1, inicio, sello_min=inicio)
+    try:
+        camara = CamaraV4L2(perfil['captura'])
+        while resultado is None:
+            ahora = time.monotonic()
+            resultado = motor.consultar(ahora)
+            if resultado is not None:
+                break
+            imagen = camara.siguiente()
+            ahora = time.monotonic()
+            # Una lectura que vuelve fuera de plazo jamás aporta un voto.
+            if ahora - inicio >= perfil['lectura']['plazo_local_s']:
+                resultado = motor.consultar(ahora)
+                break
+            motor.agregar(imagen, ahora, ahora)
+            ultimo_motivo = motor.motivo
+            terminado = time.monotonic()
+            if terminado - inicio >= perfil['lectura']['plazo_local_s']:
+                resultado = {'id': 1, 'resultado': 'no_seguro', 'confianza': 0., 'fuente': 'camara'}
+                motor.motivo = 'plazo_vencido'
+                break
+            resultado = motor.consultar(terminado)
+    except (RuntimeError, ValueError, OSError, cv2.error) as exc:
+        error = str(exc)
+        ultimo_motivo = motor.motivo
+        motor.motivo = 'fallo_camara_o_procesamiento'
+        resultado = {'id': 1, 'resultado': 'no_seguro', 'confianza': 0., 'fuente': 'camara'}
+    finally:
+        if camara is not None:
+            camara.cerrar()
+    latencia = time.monotonic() - inicio
+    if imagen is not None:
+        guardar_png(evidencia / 'fotograma.png', imagen)
+        parte = motor.segmentador.segmentar(imagen)
+        if parte.mascara is not None:
+            guardar_png(evidencia / 'mascara.png', parte.mascara)
+            medicion = medir(imagen, parte.mascara, perfil['fotometria'])
+            if medicion.mascara_util is not None:
+                guardar_png(evidencia / 'mascara_util.png', medicion.mascara_util)
+    fila = dict(resultado, motivo=motor.motivo, ultimo_motivo=ultimo_motivo,
+                latencia_s=round(latencia, 6), esperado=args.etiqueta, error=error)
+    with (evidencia / 'resultados.jsonl').open('x', encoding='utf-8') as archivo:
+        archivo.write(json.dumps(fila, ensure_ascii=False) + '\n')
+    print(json.dumps(fila, ensure_ascii=False))
+    return 1 if error or (args.etiqueta is not None and resultado['resultado'] != args.etiqueta) else 0
+
+
 def main(argv=None):
+    argumentos = sys.argv[1:] if argv is None else list(argv)
+    if argumentos[:1] == ['calibrar']:
+        from .banco_calibracion import main as calibrar
+        return calibrar(argumentos[1:])
+
+    if argumentos[:1] == ['escena']:
+        from .escena import main as mostrar_escena
+        return mostrar_escena(argumentos[1:])
+
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True, dest='orden')
+    sub.add_parser('escena', help='Escena de la mesa y la cámara en RViz')
+    sub.add_parser('calibrar', help='Calibración óptica y cámara–base del ABB')
+    soporte = sub.add_parser('montaje', help='Estimar altura mínima de montaje cenital')
+    soporte.add_argument('--zona-mm', type=float, nargs=2, required=True, metavar=('ANCHO', 'ALTO'))
+    soporte.add_argument('--margen-mm', type=float, default=0.)
+    soporte.add_argument('--alto-caja-mm', type=float)
+    optica = soporte.add_mutually_exclusive_group(required=True)
+    optica.add_argument('--fov-grados', type=float, nargs=2, metavar=('HORIZONTAL', 'VERTICAL'))
+    optica.add_argument('--intrinsecos', type=Path)
+    objetivo = sub.add_parser('objetivo', help='Medir una tapa desde una imagen y comprobar IK offline')
+    origen = objetivo.add_mutually_exclusive_group(required=True)
+    origen.add_argument('--imagen', type=Path)
+    origen.add_argument('--directo', action='store_true')
+    objetivo.add_argument('--buzon-simulado', action='store_true')
+    objetivo.add_argument('--perfil', type=Path, required=True)
+    objetivo.add_argument('--calibracion', type=Path, required=True)
+    objetivo.add_argument('--z-tapa-mm', type=float, required=True)
+    objetivo.add_argument('--tapa-mm', type=float, nargs=2, required=True, metavar=('LARGO', 'ANCHO'))
+    objetivo.add_argument('--tolerancia-mm', type=float, default=8.)
+    objetivo.add_argument('--rpy-grados', type=float, nargs=3)
+    objetivo.add_argument('--desfase-z-mm', type=float)
+    objetivo.add_argument('--referencia-grados', type=float, nargs=6)
+    prueba = sub.add_parser('probar-camara', help='Una lectura local sin ROS ni robot')
+    prueba.add_argument('--perfil', required=True, type=Path)
+    prueba.add_argument('--evidencia', required=True)
+    prueba.add_argument('--etiqueta', choices=('negro', 'blanco', 'no_seguro'))
     sonda = sub.add_parser('sondear', help='Consultar controles y opcionalmente guardar un PNG')
     sonda.add_argument('--dispositivo', required=True)
     sonda.add_argument('--fotograma', help='Ruta nueva PNG en carpeta existente')
@@ -231,8 +329,17 @@ def main(argv=None):
         if orden == 'ensayar':
             p.add_argument('--rafaga', nargs='+')
             p.add_argument('--evidencia', help='directorio nuevo con resultados por parada')
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argumentos)
     try:
+        if args.orden == 'montaje':
+            from .objetivo import montaje
+            montaje(args)
+            return 0
+        if args.orden == 'objetivo':
+            from .objetivo import objetivo as medir_objetivo
+            return medir_objetivo(args)
+        if args.orden == 'probar-camara':
+            return probar_camara(args)
         if args.orden == 'sondear':
             sondear(args)
         elif args.orden == 'ensayar':

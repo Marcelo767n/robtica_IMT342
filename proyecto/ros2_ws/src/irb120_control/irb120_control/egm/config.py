@@ -8,7 +8,7 @@ YAML = Path(__file__).resolve().parents[2] / 'config/egm.yaml'
 
 DEFECTO = {
     'puerto': 6510, 'ip_escucha': '0.0.0.0', 'ip_controlador': '192.168.125.1', 'simulado': False,
-    'velocidad_pct': 10., 'velocidad_tope_pct': 30., 'vel_max_deg_s': 200., 'acc_max_deg_s2': 1000.,
+    'velocidad_pct': 10., 'velocidad_tope_pct': 100., 'vel_max_deg_s': 60., 'acc_max_deg_s2': 300.,
     'margen_limites_deg': 10., 'altura_min_mm': 479., 'salto_max_deg': 40., 'error_seguimiento_max_deg': 15.,
     'objetivo_vigencia_s': .3, 'enlace_vigencia_s': .5, 'iniciar_retenido': True, 'dispositivo': 'ROB_1',
     'estado_hz': 10., 'medido_hz': 50., 'periodo_s': .004,

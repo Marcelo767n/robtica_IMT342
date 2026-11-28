@@ -61,6 +61,7 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
                                + color simulado + PLC simulado (dominio 121). --sin-rviz · --ciclico ·
                                --emergencia-caja N (inyecta una emergencia en la caja N)
                                --vision-perfil F.yaml activa la reproducción de imágenes por caja
+                               --dominio-simulado N, --panel-port N y --puerto N permiten aislar el ensayo
     ./brazo.sh celda-orden X   habilitar | deshabilitar | acusar | fuente <f> | color <negro|blanco|no_seguro>
                                (lo mismo que los botones de RViz; --simulado para el dominio 121)
     ./brazo.sh celda-io        diagnóstico del enlace con el PLC: escucha el puerto, imprime lo que manda y
@@ -95,7 +96,8 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
   OTROS
     ./brazo.sh compilar        compila el panel «IRB 120» de RViz (una vez, o tras cambiarlo)
     ./brazo.sh pruebas         pruebas offline (sin robot ni red)
-    ./brazo.sh vision          banco offline de visión (usar --help)
+    ./brazo.sh vision          banco de visión (usar --help)
+    ./brazo.sh vision escena   mesa y cámara en RViz (dominio simulado por defecto)
     ./brazo.sh vision-ros launch irb120_vision captura.launch.py perfil:=F.yaml
                                inicia captura desde el paquete compilado con el Python de ROS
     ./brazo.sh ayuda           esta ayuda y los pasos del FlexPendant
@@ -317,10 +319,13 @@ case "$cmd" in
   celda)
     # Lado robot de la celda PROFINET. Real: dominio 120, requiere el panel (`brazo sesion`) en otra terminal.
     # --simulado: dominio 121 y TODO en esta orden (panel simulado + RViz + nodos + PLC simulado por TCP en localhost).
-    dominio=120; simulado=0; sinrviz=0; args=(); plcargs=(); cfg=""; color=""; perfil=""; puerto=""; hab=()
+    dominio=120; dominio_solicitado=""; simulado=0; sinrviz=0; args=(); plcargs=(); cfg=""; color=""; perfil=""; puerto=""; hab=()
     while [[ $# -gt 0 ]]; do
       case "$1" in
-        --simulado) simulado=1; dominio=121 ;;
+        --simulado) simulado=1 ;;
+        --dominio-simulado)
+          dominio_solicitado="${2:?Falta el número de --dominio-simulado}"
+          shift ;;
         --sin-rviz) sinrviz=1 ;;
         --ciclico) plcargs+=(--ciclico) ;;
         --emergencia-caja) plcargs+=(--emergencia-caja "$2"); shift ;;
@@ -333,11 +338,22 @@ case "$cmd" in
       esac
       shift
     done
+    if [[ -n "$dominio_solicitado" ]]; then
+      if [[ $simulado != 1 || ! "$dominio_solicitado" =~ ^[1-9][0-9]{0,2}$ ]] \
+        || (( dominio_solicitado > 166 || dominio_solicitado == 120 )); then
+        echo "--dominio-simulado requiere --simulado y un entero de 1 a 166 distinto de 120" >&2
+        exit 2
+      fi
+    fi
+    if [[ $simulado == 1 ]]; then dominio="${dominio_solicitado:-121}"; fi
     source /opt/ros/jazzy/setup.bash
     export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=$dominio
     export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion:$here/src/irb120_vision${PYTHONPATH:+:$PYTHONPATH}"
     py="${ROS_PY312:-$HOME/ros_py312/bin/python}"
-    log="$here/../salidas/demo"; mkdir -p "$log"
+    directorio_log="salidas/demo"
+    [[ -z "$dominio_solicitado" ]] || directorio_log+="/dominio_$dominio"
+    log="$here/../$directorio_log"
+    mkdir -p "$log"
     cel=(); [[ -n "$cfg" ]] && cel+=(--config "$cfg")
     colarg=(); fuente_celda=(); procesos=()
     trap 'if (( ${#procesos[@]} )); then kill "${procesos[@]}" 2>/dev/null || true; wait "${procesos[@]}" 2>/dev/null || true; fi' EXIT
@@ -359,7 +375,7 @@ case "$cmd" in
       "$py" -m irb120_vision.captura "${captura[@]}" > "$log/celda_vision.log" 2>&1 &
       procesos+=("$!")
       colarg+=(--vision-perfil "$perfil")
-      echo "Visión CW activa. Perfil $perfil. Registro en salidas/demo/celda_vision.log"
+      echo "Visión CW activa. Perfil $perfil. Registro en $directorio_log/celda_vision.log"
     fi
     if [[ -n "$color" ]]; then
       colarg+=(--fuente "$color")
@@ -368,7 +384,7 @@ case "$cmd" in
     if [[ $simulado == 1 ]]; then
       [[ -z "$cfg" ]] && cel=(--config "$here/src/irb120_control/config/celda_profinet_demo.yaml")
       puerto="${puerto:-2000}"
-      echo "DEMO DE LA CELDA SIN ROBOT NI PLC (dominio 121). Registros en salidas/demo/celda_*.log"
+      echo "DEMO DE LA CELDA SIN ROBOT NI PLC (dominio $dominio). Registros en $directorio_log/celda_*.log"
       echo "Fuente inicial: ${color:-la indicada en la configuración}."
       "$py" -m irb120_control.celda_profinet.nodo_io "${cel[@]}" --modo tcp --puerto "$puerto" > "$log/celda_io.log" 2>&1 &
       procesos+=("$!")
@@ -380,6 +396,7 @@ case "$cmd" in
       "$py" -m irb120_control.celda_profinet.plc_simulado --puerto "$puerto" "${plcargs[@]}" > "$log/celda_plc.log" 2>&1 &
       procesos+=("$!")
       extra=(); [[ $sinrviz == 1 ]] && extra=(--no-rviz --no-browser)
+      [[ -z "$dominio_solicitado" ]] || extra+=(--dominio-simulado "$dominio")
       "$here/brazo.sh" simulado "${extra[@]}" "${args[@]}"
     else
       [[ -n "${plcargs[*]}" ]] && { echo "--ciclico y --emergencia-caja solo valen con --simulado"; exit 2; }
@@ -418,8 +435,14 @@ case "$cmd" in
     export PYTHONPATH="$PYTHONPATH:/usr/lib/python3/dist-packages"
     herramienta_ros "$(command -v colcon)" build --packages-select irb120_rviz_panel irb120_vision "$@" ;;
   vision)
+    for argumento in "$@"; do
+      if [[ "$argumento" == --buzon-simulado || "${1:-}" == escena ]]; then
+        source /opt/ros/jazzy/setup.bash
+        break
+      fi
+    done
     export PYTHONDONTWRITEBYTECODE=1
-    export PYTHONPATH="$here/src/irb120_vision${PYTHONPATH:+:$PYTHONPATH}"
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.banco "$@" ;;
   vision-ros)
     source /opt/ros/jazzy/setup.bash

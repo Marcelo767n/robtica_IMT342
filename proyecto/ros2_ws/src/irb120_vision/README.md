@@ -1,6 +1,6 @@
 # Visión de color en CW
 
-Este paquete ensaya la clasificación negro/blanco de una caja detenida mediante imágenes y devuelve `no_seguro` cuando falta evidencia. La demo incluida es sintética. La comprobación offline realizada con los ejemplos dio 3/3; un ajuste y ensayo en otros cuadros sintéticos dio 2/2. Estos cuadros no representan paradas físicas independientes. El perfil de mesa es una plantilla que debe calibrarse con las cámaras, cajas y luz reales. El vídeo de referencia está en [montaje y ciclo CW](../../../docs/celda_profinet/montaje_y_ciclo_CW.mp4), ruta relativa a este paquete dentro del repositorio.
+Este paquete ensaya la clasificación negro/blanco de una caja detenida mediante imágenes y devuelve `no_seguro` cuando falta evidencia. La demo incluida es sintética. La comprobación offline realizada con los ejemplos dio 3/3; un ajuste y ensayo en otros cuadros sintéticos dio 2/2. Estos cuadros no representan paradas físicas independientes. El perfil de mesa es una plantilla que debe calibrarse con las cámaras, cajas y luz reales. La animación muestra el punto de lectura frente al cilindro CW, el extremo de la cinta 2 y la posición del ABB. [Ver montaje y ciclo CW](../../../docs/celda_profinet/montaje_y_ciclo_CW.mp4)
 
 ## Demo sin ROS ni cámara
 
@@ -13,10 +13,10 @@ Desde `ros2_ws`, con el entorno preparado por `brazo.sh`:
 Para la demostración integrada ROS con PLC simulado y sin RViz, desde `ros2_ws`:
 
 ```bash
-./brazo.sh celda --simulado --sin-rviz --vision-perfil src/irb120_vision/config/vision_demo.yaml --puerto 22137
+./brazo.sh celda --simulado --sin-rviz --dominio-simulado 119 --panel-port 22771 --puerto 22137 --vision-perfil src/irb120_vision/config/vision_demo.yaml
 ```
 
-El PLC simulado inicia los ciclos automáticamente; consulta los registros en `salidas/demo/`. Para pruebas unitarias sin ROS usa el Python de esta laptop:
+El PLC simulado inicia los ciclos automáticamente; consulta los registros en `proyecto/salidas/demo/dominio_119/`. Para pruebas unitarias sin ROS usa el Python de esta laptop:
 
 ```bash
 PYTHONPATH="$PWD/src/irb120_vision" /home/marcelo767/ros_py312/bin/python -m unittest discover -s src/irb120_vision/test -v
@@ -25,7 +25,7 @@ El directorio de evidencia debe ser nuevo. La salida esperada para las tres secu
 
 ## Preparar la mesa sin robot
 
-Con la estación detenida, usa el vídeo de montaje para situar la cámara en un soporte rígido, con encuadre estable de la zona donde se detiene la caja y altura suficiente para que la caja completa permanezca dentro de la ROI sin oclusiones. Ajusta posición, ángulo y altura físicamente antes de registrar el fondo; comprueba el encuadre con ambas cajas y todas sus posiciones de parada. Usa iluminación difusa y evita sombras y reflejos. No se dispone de una altura medida que pueda fijarse aquí.
+Empieza con una cámara fija sobre el extremo B de la cinta 2, mirando hacia abajo a la tapa de la caja detenida frente a CW. Coloca el mástil del soporte desde el lateral opuesto al ABB si el espacio lo permite. Ajusta la altura hasta ver la caja completa en ambos extremos de su variación de parada y dejar una franja de cinta alrededor. Comprueba el despeje respecto al volumen barrido por el brazo y CW antes de fijar el soporte. Usa iluminación difusa y registra el fondo una vez bloqueados el encuadre y los controles de cámara.
 
 Descubre identificadores con `ls -l /dev/v4l/by-id/` y `ls /dev/video*`. Conecta la cámara solo cuando el operador esté preparado y consulta, desde `ros2_ws`, las propiedades que OpenCV puede leer:
 
@@ -62,6 +62,24 @@ El ajuste recibe una o más carpetas por color y escribe un perfil nuevo junto a
 ```
 
 Cada carpeta de ensayo debe contener PNG y `etiqueta.txt` con `negro`, `blanco` o `no_seguro`. Examina la máscara y los motivos, cuenta confusiones y rechazos, y registra resultados por parada y sesión. Una separación offline satisfactoria no valida cambios de iluminación, recirculación ni la integración con el PLC.
+
+## Ensayo con la cámara del laboratorio
+
+Con el perfil ajustado, coloca una caja detenida frente a CW y mide una lectura con la cámara conectada a la laptop.
+
+```bash
+./brazo.sh vision probar-camara --perfil /ruta/sesion/ajustada.yaml --etiqueta negro --evidencia /ruta/sesion/camara_negra_01
+```
+
+Repite con la caja blanca y con una escena de baja certeza. Usa un directorio nuevo por parada. Conserva las capturas y el resultado para comparar errores de color, lecturas rechazadas y tiempos. El comando toma una sola lectura y opera desde la laptop sin ROS ni PLC. Al terminar libera el dispositivo.
+
+## Calibración de la cámara respecto al ABB
+
+`brazo vision calibrar` estima los intrínsecos, calcula la transformada cámara–base y convierte puntos a `base_link`. El flujo usa una cámara fija y archivos de medidas con puntos reservados para verificar el ajuste. [Guía de calibración y plantillas CSV](CALIBRACION_CAMARA_BASE.md)
+
+[Montaje cenital, AprilGrid y ensayo de pose con IK](MONTAJE_Y_OBJETIVOS_CW.md)
+
+[Escena de RViz, levantamiento del laboratorio y dos cámaras](ESCENA_Y_CAMARAS.md)
 
 ## Límites
 
