@@ -1,0 +1,250 @@
+"""Banco de ensayo del puesto CW con imágenes locales y cámara V4L2."""
+import argparse
+import json
+import os
+import tempfile
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+import yaml
+
+from .fotometria import medir
+from .lectura import Lectura
+from .perfil import cargar, leer_imagen
+
+
+def detector(perfil, base):
+    from .segmentacion_onnx import crear_segmentador
+    p = perfil['segmentacion']
+    referencia = leer_imagen(base, p['referencia_cinta'])
+    return crear_segmentador(referencia, p, base)
+
+
+def guardar_png(ruta, imagen):
+    ok, datos = cv2.imencode('.png', imagen)
+    if not ok:
+        raise ValueError('No se pudo codificar la imagen')
+    with ruta.open('xb') as f:
+        f.write(datos.tobytes())
+
+
+def recibir_camara(args):
+    from .camara import CamaraV4L2
+    perfil, base = cargar(args.perfil)
+    if perfil['captura']['origen'] != 'v4l2':
+        raise ValueError('El perfil debe seleccionar una cámara v4l2')
+    fondo = args.orden == 'fondo'
+    destino = (base / perfil['segmentacion']['referencia_cinta']) if fondo else Path(args.salida)
+    if destino.exists():
+        raise ValueError(f'Ya existe {destino}. Elige otra captura o perfil.')
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    if args.cuadros < 1:
+        raise ValueError('Se necesita al menos un cuadro')
+    cam = CamaraV4L2(perfil['captura'])
+    # Publicar la ráfaga completa evita usar una captura interrumpida como evidencia.
+    with tempfile.TemporaryDirectory(dir=destino.parent) as tmp:
+        sesion = Path(tmp) / 'lectura'
+        sesion.mkdir()
+        try:
+            for _ in range(8):
+                cam.siguiente()
+            cuadros_fondo = []
+            for i in range(args.cuadros):
+                imagen = cam.siguiente()
+                if fondo:
+                    cuadros_fondo.append(imagen)
+                else:
+                    guardar_png(sesion / f'{i:03}.png', imagen)
+        finally:
+            cam.cerrar()
+        if fondo:
+            temporal = sesion / 'referencia.png'
+            guardar_png(temporal, np.median(cuadros_fondo, axis=0).astype(np.uint8))
+            os.link(temporal, destino)
+        else:
+            (sesion / 'etiqueta.txt').write_text(args.etiqueta + '\n', encoding='utf-8')
+            sesion.rename(destino)
+    print(destino)
+
+
+def sondear(args):
+    """Lee propiedades OpenCV; la compatibilidad y unidades dependen del driver."""
+    destino = Path(args.fotograma).expanduser() if args.fotograma else None
+    if destino is not None:
+        if not destino.parent.is_dir():
+            raise ValueError(f'No existe la carpeta de salida {destino.parent}')
+        if destino.exists():
+            raise ValueError(f'Ya existe {destino}; elige otro nombre')
+        if destino.suffix.lower() != '.png':
+            raise ValueError('El fotograma debe tener extensión .png')
+    dispositivo = int(args.dispositivo) if args.dispositivo.isdecimal() else args.dispositivo
+    camara = cv2.VideoCapture(dispositivo, cv2.CAP_V4L2)
+    try:
+        if not camara.isOpened():
+            raise RuntimeError(f'No se pudo abrir {args.dispositivo}')
+        propiedades = {
+            'ancho_px': cv2.CAP_PROP_FRAME_WIDTH,
+            'alto_px': cv2.CAP_PROP_FRAME_HEIGHT,
+            'fps': cv2.CAP_PROP_FPS,
+            'exposicion': cv2.CAP_PROP_EXPOSURE,
+            'modo_exposicion': cv2.CAP_PROP_AUTO_EXPOSURE,
+            'ganancia': cv2.CAP_PROP_GAIN,
+            'balance_blancos': cv2.CAP_PROP_WB_TEMPERATURE,
+            'balance_blancos_automatico': cv2.CAP_PROP_AUTO_WB,
+        }
+        valores = {nombre: camara.get(propiedad) for nombre, propiedad in propiedades.items()}
+        if destino is not None:
+            ok, imagen = camara.read()
+            if not ok or imagen is None:
+                raise RuntimeError('No se pudo leer el fotograma')
+            guardar_png(destino, imagen)
+        print(json.dumps({'dispositivo': args.dispositivo, 'propiedades_opencv': valores,
+                          'aviso': 'Unidades y soporte dependen del driver; 0 puede significar no disponible.',
+                          'fotograma': str(destino) if destino else None}, ensure_ascii=False, indent=2))
+    finally:
+        camara.release()
+
+
+def cuadros_en(directorio):
+    directorio = Path(directorio)
+    if not directorio.is_dir():
+        raise ValueError(f'Falta el directorio {directorio}')
+    cuadros = sorted(directorio.glob('*.png'))
+    if not cuadros:
+        raise ValueError(f'No hay fotogramas PNG en {directorio}')
+    return cuadros
+
+
+def ajustar(args):
+    perfil, base = cargar(args.perfil)
+    salida = Path(args.salida).resolve()
+    if salida.parent != base:
+        raise ValueError('Guarda el perfil ajustado junto al original para conservar las rutas relativas')
+    seg = detector(perfil, base)
+    niveles = {}
+    # Cada parada aporta un solo valor para evitar que una ráfaga larga pese más.
+    for etiqueta, directorios in [('negro', args.negras), ('blanco', args.blancas)]:
+        niveles[etiqueta] = []
+        for d in directorios:
+            marca = Path(d) / 'etiqueta.txt'
+            if marca.exists() and marca.read_text().strip() != etiqueta:
+                raise ValueError(f'La etiqueta de {d} no coincide con {etiqueta}')
+            valores = []
+            for ruta in cuadros_en(d):
+                frame = leer_imagen(ruta.parent, ruta.name)
+                parte = seg.segmentar(frame)
+                if parte.mascara is not None:
+                    m = medir(frame, parte.mascara, {**perfil['fotometria'], 'negro_L_max': 30., 'blanco_L_min': 70.})
+                    if m.motivo in ('ok','color_ambiguo') and m.l_mediana is not None:
+                        valores.append(m.l_mediana)
+            if len(valores) < perfil['lectura']['votos_minimos']:
+                raise ValueError(f'Pocas muestras válidas en {d}. Comprueba máscara, encuadre e iluminación.')
+            niveles[etiqueta].append(float(np.median(valores)))
+    oscuro, claro = max(niveles['negro']), min(niveles['blanco'])
+    intervalo = claro - oscuro
+    if intervalo < 10:
+        raise ValueError('Separación menor a 10 L*. Revisa la captura y la dispersión de las paradas.')
+    perfil['fotometria']['negro_L_max'] = round(oscuro + intervalo * .20, 2)
+    perfil['fotometria']['blanco_L_min'] = round(claro - intervalo * .20, 2)
+    with salida.open('x', encoding='utf-8') as f:
+        yaml.safe_dump(perfil, f, allow_unicode=True, sort_keys=False)
+    print(json.dumps({'L_por_parada': niveles, 'perfil': str(salida)}, ensure_ascii=False))
+
+
+def ensayar(args):
+    perfil, base = cargar(args.perfil)
+    motor = Lectura(detector(perfil, base), perfil)
+    if args.rafaga:
+        lista = {i: cuadros_en(d) for i,d in enumerate(args.rafaga, 1)}
+        esperados = {}
+        for i,d in enumerate(args.rafaga, 1):
+            et = Path(d) / 'etiqueta.txt'
+            if not et.is_file():
+                raise ValueError(f'Falta etiqueta.txt en {d}')
+            etiqueta = et.read_text(encoding='utf-8').strip()
+            if etiqueta not in ('negro', 'blanco', 'no_seguro'):
+                raise ValueError(f'Etiqueta inválida en {d}: {etiqueta}')
+            esperados[i] = etiqueta
+    else:
+        if perfil['captura']['origen'] != 'reproduccion':
+            raise ValueError('Indica --rafaga para ensayar un perfil de la mesa')
+        lista = perfil['captura']['secuencias']
+        esperados = perfil.get('esperados', {})
+    if not lista or set(lista) != set(esperados) or any(v not in ('negro', 'blanco', 'no_seguro') for v in esperados.values()):
+        raise ValueError('Cada parada debe tener una etiqueta esperada válida')
+    aciertos = 0
+    inicio = time.perf_counter()
+    directorio = Path(args.evidencia) if args.evidencia else None
+    if directorio:
+        directorio.mkdir(parents=True, exist_ok=False)
+    for ident, rutas in lista.items():
+        motor.solicitar(ident, 0, sello_min=0)
+        ultimo_motivo = 'sin_imagen'
+        for n, ruta in enumerate(rutas, 1):
+            img = leer_imagen(base, str(Path(ruta).resolve()) if args.rafaga else ruta)
+            t = n/perfil['captura']['fps']
+            motor.agregar(img, t, t)
+            ultimo_motivo = motor.motivo
+            if motor.consultar(t):
+                break
+        resultado = motor.consultar(perfil['lectura']['plazo_local_s']+1)
+        esperado = esperados.get(ident)
+        aciertos += resultado['resultado'] == esperado
+        fila = dict(resultado, motivo=motor.motivo, ultimo_cuadro=ultimo_motivo, esperado=esperado)
+        print(json.dumps(fila, ensure_ascii=False))
+        if directorio:
+            # Foto anotada del último cuadro; la decisión agrega toda la ventana.
+            vista = img.copy()
+            segmento = motor.segmentador.segmentar(img)
+            if segmento.mascara is not None:
+                contornos, _ = cv2.findContours(segmento.mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                cv2.drawContours(vista, contornos, -1, (20,215,120), 2)
+            cv2.putText(vista, f"{ident} {resultado['resultado']}", (8,23),
+                        cv2.FONT_HERSHEY_SIMPLEX, .55, (0,150,240), 2)
+            guardar_png(directorio / f'{ident:03}.png', vista)
+            with (directorio / 'resultados.jsonl').open('a', encoding='utf-8') as f:
+                f.write(json.dumps(fila, ensure_ascii=False)+'\n')
+    print(f'{aciertos}/{len(esperados)} etiquetas coinciden. Tiempo de procesamiento offline: {time.perf_counter()-inicio:.3f} s.')
+    return 0 if aciertos == len(esperados) else 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(required=True, dest='orden')
+    sonda = sub.add_parser('sondear', help='Consultar controles y opcionalmente guardar un PNG')
+    sonda.add_argument('--dispositivo', required=True)
+    sonda.add_argument('--fotograma', help='Ruta nueva PNG en carpeta existente')
+    for orden in ('fondo','capturar','ajustar','ensayar'):
+        p = sub.add_parser(orden)
+        p.add_argument('--perfil', required=True, type=Path)
+        if orden in ('fondo','capturar'):
+            p.add_argument('--cuadros', type=int, default=15)
+        if orden == 'capturar':
+            p.add_argument('--salida', required=True)
+            p.add_argument('--etiqueta', required=True, choices=('negro','blanco','no_seguro'))
+        if orden == 'ajustar':
+            p.add_argument('--negras', nargs='+', required=True)
+            p.add_argument('--blancas', nargs='+', required=True)
+            p.add_argument('--salida', required=True)
+        if orden == 'ensayar':
+            p.add_argument('--rafaga', nargs='+')
+            p.add_argument('--evidencia', help='directorio nuevo con resultados por parada')
+    args = parser.parse_args(argv)
+    try:
+        if args.orden == 'sondear':
+            sondear(args)
+        elif args.orden == 'ensayar':
+            return ensayar(args)
+        if args.orden == 'ajustar':
+            ajustar(args)
+        else:
+            recibir_camara(args)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, cv2.error, yaml.YAMLError) as exc:
+        parser.exit(2, f'Banco CW: {exc}\n')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

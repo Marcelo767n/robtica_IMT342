@@ -123,6 +123,40 @@ class ConfigurarTests(unittest.TestCase):
         self.assertIn('-Name "ROB_1" -Type "UDPUC" -RemoteAdress "192.168.125.77" -RemotePortNumber 6510', t)
 
 
+class SesionOpciones(SesionFalsa):
+    def __init__(self, opciones, *a, **k):
+        super().__init__(*a, **k)
+        self.opciones = opciones
+
+    def get(self, url, **kw):
+        if url.endswith(C.OPCIONES):
+            self.llamadas.append(('GET', url))
+            return Resp(200, self.opciones)
+        return super().get(url, **kw)
+
+
+class OpcionEgmTests(unittest.TestCase):
+    CON = json.dumps({'_embedded': {'_state': [{'option': '616-1 PC Interface'},
+                                               {'option': '689-1 Externally Guided Motion (EGM)'}]}})
+    SIN = json.dumps({'_embedded': {'_state': [{'option': '616-1 PC Interface'}]}})
+
+    def test_detecta_689(self):
+        estado, detalle = C.opcion_egm(SesionOpciones(self.CON, com_trp('192.168.125.77')), 'http://x')
+        self.assertEqual(estado, 'si')
+        self.assertIn('689-1', detalle)
+
+    def test_sin_opcion_detiene_antes_de_escribir(self):
+        s = SesionOpciones(self.SIN, com_trp(nombre=None))
+        with self.assertRaises(Refused) as ctx:
+            C.configurar(s, 'http://x', '192.168.125.1', confirmar=lambda _: 'SI', respaldar=lambda: None,
+                         dormir=lambda _: None, interfaces=IFACES, echo=lambda *_: None)
+        self.assertIn('689-1', str(ctx.exception))
+        self.assertEqual(s.posts(), [])                 # nada escrito en el controlador
+
+    def test_desconocido_no_bloquea(self):
+        self.assertEqual(C.opcion_egm(SesionFalsa(com_trp('192.168.125.77')), 'http://x')[0], 'desconocido')
+
+
 class EsperaTests(unittest.TestCase):
     def test_esperar_rws_sin_caida_termina(self):
         """Si RWS nunca se cae, la espera acaba (reloj falso) y nunca es un bucle sin fin."""
