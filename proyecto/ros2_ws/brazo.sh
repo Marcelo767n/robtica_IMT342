@@ -71,7 +71,8 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
                                Protocolo del día: docs/PROTOCOLO_LABORATORIO_EGM.md
 
   MODO EGM (4 ms por UDP; RWS sigue igual · docs/EGM_SEGUIMIENTO.md)
-    ./brazo.sh egm             TODO con el robot: sesión RWS + nodo irb120_egm + RViz (pestaña «EGM»).
+    ./brazo.sh egm             TODO con el robot (AUTO): sesión RWS + nodo irb120_egm + RViz (pestaña «EGM»).
+                               --manual: en manual reducido (Activar → Conceder → habilitador + Start)
                                Al activar EGM, Mover y Trayectorias del panel salen por EGM.
                                La 1.ª vez revisa/instala por RWS el dispositivo UDPUC y LabEgm (--configurar fuerza)
     ./brazo.sh egm --simulado  lo mismo SIN robot: IRC5 EGM simulado a 4 ms en localhost (--sin-rviz: sin ventanas)
@@ -138,6 +139,11 @@ case "$cmd" in
     paso "Módulos RAPID ≤ 4900 caracteres" bash -c '
       for m in '"$here"'/src/irb120_control/rapid/rws_mover/LabJointRws.mod '"$here"'/src/irb120_control/rapid/rws_mover/LabJointRws_v4.mod '"$here"'/src/irb120_control/rapid/egm/LabEgm.mod; do
         n=$(wc -c < "$m"); printf "  %-22s %5d\n" "$(basename "$m")" "$n"; [[ $n -le 4900 ]] || exit 1; done'
+    paso "Firewall no bloquea EGM (UDP 6510)" bash -c '
+      if grep -qs "^ENABLED=yes" /etc/ufw/ufw.conf; then
+        echo "ufw ACTIVO: los paquetes del IRC5 no llegarían. Abrir solo el puerto EGM para el robot:"
+        echo "  sudo ufw allow from 192.168.125.1 to any port 6510 proto udp"; exit 1; fi
+      echo "ufw desactivado: el puerto 6510/UDP queda libre"'
     paso "Pruebas offline (brazo pruebas)" "$here/brazo.sh" pruebas
     paso "Autoprueba EGM simulada (250 Hz)" "$here/brazo.sh" egm-prueba
     printf '\n== Red del robot (informativo: en casa es normal que no esté)\n'
@@ -233,13 +239,14 @@ case "$cmd" in
     exec /usr/bin/python3 -m irb120_control.plc.simulador "$@" ;;
   egm|egm-prueba)
     # Modo EGM: nodo irb120_egm (UDP 4 ms) junto a la sesión RWS de siempre. docs/EGM_SEGUIMIENTO.md
-    simulado=0; sinrviz=0; configurar=0; vision=""; args=()
+    simulado=0; sinrviz=0; configurar=0; manual=0; vision=""; args=()
     [[ "$cmd" == egm-prueba ]] && { simulado=1; sinrviz=1; }
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --simulado) simulado=1 ;;
         --sin-rviz) sinrviz=1 ;;
         --configurar) configurar=1 ;;
+        --manual) manual=1 ;;
         --vision) vision="$2"; shift ;;
         *) args+=("$1") ;;
       esac
@@ -289,11 +296,17 @@ case "$cmd" in
       # en segundo plano + wait: una señal al script cierra todo enseguida (bash no espera al panel)
       "$here/iniciar.sh" panel --simulado "${extra[@]}" "${args[@]}" & pids+=($!)
       wait "${pids[-1]}" || true
+    elif [[ $manual == 1 ]]; then
+      echo "MANUAL REDUCIDO: Activar EGM en RViz → «Conceder» en el FlexPendant → habilitador + Start."
+      "$here/iniciar.sh" panel --analisis --host "$host" "${args[@]}"
     else
       "$here/iniciar.sh" panel --auto --analisis --host "$host" "${args[@]}"
     fi ;;
   egm-configurar)
-    exec "$here/iniciar.sh" egm_configurar --host "$host" --con-modulo "$@" ;;
+    set +e
+    "$here/iniciar.sh" egm_configurar --host "$host" --con-modulo "$@"; rc=$?
+    [[ $rc == 0 && " $* " != *" --solo-leer "* ]] && { mkdir -p "$here/../salidas/egm"; touch "$here/../salidas/egm/configurado_$host.ok"; }
+    exit $rc ;;
   egm-verificar)
     dominio=120; args=()
     for a in "$@"; do [[ "$a" == --simulado ]] && dominio=121 || args+=("$a"); done

@@ -116,6 +116,13 @@ class MoverEgmTests(unittest.TestCase):
         r = m.send([[5., 0., 0., 0., 30., 0.], [9e9] * 6], echo=lambda *_: None)
         self.assertAlmostEqual(r['max_error_deg'], .5, places=6)
 
+    def test_listo_solo_mira_lo_que_importa_a_egm(self):
+        m, _, _, interno = mover_instantaneo()
+        interno.ready = lambda st: ['RAPID detenido: PP to Routine → ServidorPC, Start y pulsar «Iniciar»',
+                                    'ServidorPC no está activo (rbActivo=0): arrancarlo',
+                                    'motores motoroff: mantener el habilitador (manual) o Motors On (AUTO)']
+        self.assertEqual(m.ready({}), ['motores motoroff: mantener el habilitador (manual) o Motors On (AUTO)'])
+
     def test_camino_lineal_es_recto(self):
         np_, dh, _, transforms = kinematics()
         q0 = [0., 10., 10., 0., 50., 0.]

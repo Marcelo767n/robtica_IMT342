@@ -128,6 +128,13 @@ class MoverEgm:
     def step_limit(self):
         return 360.
 
+    def ready(self, state):
+        """Con EGM solo importa lo que impide mover por EGM: motores encendidos y no manual al 100 %.
+
+        Los avisos sobre el módulo LabJointRws (variante, AUTO…) no afectan al movimiento por EGM."""
+        problemas = self.interno.ready(state)
+        return [p for p in problemas if p.startswith(('motores', 'modo manual 100'))]
+
     # ---------- velocidad ----------
     def set_speed(self, pct):
         valor = self.interno.set_speed(pct)
