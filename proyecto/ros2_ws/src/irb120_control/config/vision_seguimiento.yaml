@@ -1,0 +1,41 @@
+# Configuración del nodo irb120_vision_seguimiento (python -m irb120_control.vision.seguimiento).
+# Unidades: metros y grados. Marco de salida: base_link. Sin cámara, `fuente: simulado` funciona tal cual.
+vision:
+  fuente: simulado            # simulado | marcador | manual (también por /irb120/egm/orden {"accion":"fuente"})
+  hz: 30.0                    # tasa de publicación de /irb120/egm/objetivo_pose
+  hz_estado: 5.0              # tasa de /irb120/vision/estado
+
+  # Orientación fija del TCP (R = Rz(yaw)·Ry(pitch)·Rx(roll)): herramienta apuntando hacia abajo, inclinada 30°
+  # respecto de la vertical. Con ella TODA la caja segura es alcanzable con margen ≥ 10° (comprobado en las pruebas).
+  # Una vertical exacta (pitch 0) deja fuera la mayor parte de la caja por el alcance del IRB 120.
+  orientacion_rpy_deg: [180.0, 30.0, 180.0]
+
+  # Caja segura del TCP: todo objetivo se recorta aquí (el nodo EGM aplica además la suya).
+  # z mínimo 0,479 m = regla del proyecto (TCP sobre la base).
+  caja_segura:
+    x: [0.32, 0.42]
+    y: [-0.10, 0.10]
+    z: [0.479, 0.56]
+
+  simulado:
+    forma: circulo            # circulo | ocho | aleatorio
+    centro: [0.37, 0.0, 0.52]
+    periodo_s: 12.0
+    radio_m: 0.045            # círculo (plano horizontal)
+    amplitud_m: [0.08, 0.03]  # ocho (plano y–z): amplitud en y y en z
+    semilla: 1                # aleatorio: camino suave reproducible
+
+  marcador:
+    indice_camara: 0          # índice V4L2 (/dev/video0)
+    resolucion: [640, 480]
+    diccionario: DICT_4X4_50
+    id_marcador: -1           # -1 = cualquiera
+    lado_m: 0.05              # PENDIENTE: medir el marcador impreso
+    desfase_z_m: 0.15         # el TCP se coloca esta altura SOBRE el marcador (en z de base_link)
+    suavizado: 0.4            # filtro exponencial 0..1 (1 = sin filtro)
+    caducidad_s: 0.3          # sin detección más reciente que esto => detectado=false
+    calibracion: calibracion_camara.yaml   # relativo a esta carpeta; PENDIENTE (ver calibracion.py)
+    publicar_imagen: true     # /irb120/vision/imagen, solo si alguien la escucha
+
+  manual:
+    topico: /irb120/vision/objetivo_manual   # PoseStamped; /clicked_point (PointStamped, «Publish Point» de RViz) también

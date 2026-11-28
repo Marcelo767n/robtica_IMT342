@@ -23,6 +23,7 @@ add_library(${PROJECT_NAME} SHARED
   src/widget_velocidad.hpp src/widget_velocidad.cpp
   src/widget_trayectorias.hpp src/widget_trayectorias.cpp
   src/pestana_celda.hpp src/pestana_celda.cpp
+  src/pestana_egm.hpp src/pestana_egm.cpp
   src/panel_irb120.hpp src/panel_irb120.cpp
 )
 target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra)

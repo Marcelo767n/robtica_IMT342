@@ -18,6 +18,7 @@
 #include "cliente_ros.hpp"
 #include "json_util.hpp"
 #include "pestana_celda.hpp"
+#include "pestana_egm.hpp"
 #include "widget_ejes.hpp"
 #include "widget_estado.hpp"
 #include "widget_pose.hpp"
@@ -93,6 +94,12 @@ PanelIRB120::PanelIRB120(QWidget * padre)
   desplazableCelda->setWidget(celda_);
   desplazableCelda->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   pestanas->addTab(desplazableCelda, QStringLiteral("Celda"));
+  egm_ = new PestanaEgm;
+  auto * desplazableEgm = new QScrollArea;
+  desplazableEgm->setWidgetResizable(true);
+  desplazableEgm->setWidget(egm_);
+  desplazableEgm->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  pestanas->addTab(desplazableEgm, QStringLiteral("EGM"));
   auto * raiz = new QVBoxLayout(this);
   raiz->setContentsMargins(0, 0, 0, 0);
   raiz->addWidget(pestanas);
@@ -187,6 +194,7 @@ void PanelIRB120::onInitialize()
   auto nodo = getDisplayContext()->getRosNodeAbstraction().lock()->get_raw_node();
   ros_ = new ClienteRos(nodo, this);
   celda_->iniciar(nodo);
+  egm_->iniciar(nodo);
   connect(ros_, &ClienteRos::estadoRecibido, this, &PanelIRB120::recibir);
   vigilancia_.start();
 }

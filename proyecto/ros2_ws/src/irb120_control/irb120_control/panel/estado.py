@@ -12,6 +12,7 @@ from irb120_control.rws_j6 import Refused
 from irb120_control.rws_mover import CODES, MAX_STEP_DEG, SPEED_MAX_DEG_S, SPEED_MAX_MM_S, move_to, split_path
 from irb120_control.panel.biblioteca_panel import BibliotecaPanel
 from irb120_control.panel.buzon import Buzon
+from irb120_control.panel.egm import ModoEgm
 from irb120_control.panel.cinematica import clean_tool, convertir_herramienta, pose_of, solve_pose
 from irb120_control.panel.limites import BOUNDS, EXT, clean_target
 from irb120_control.panel import verificacion
@@ -22,7 +23,7 @@ ACTIONS = ('objetivo', 'enviar', 'cancelar', 'sincronizar', 'paso', 'terminar', 
            'velocidad', 'trayectoria', 'vista_previa', 'pausar', 'reanudar', 'detener_al_final', 'buzon_tomar',
            'buzon_vaciar',
            'punto_externo', 'trayectorias_listar', 'trayectoria_ejecutar', 'trayectoria_vista_previa', 'grabar_punto',
-           'grabar_borrar_ultimo', 'grabar_vaciar', 'grabar_guardar')
+           'grabar_borrar_ultimo', 'grabar_vaciar', 'grabar_guardar', 'egm_iniciar', 'egm_detener')
 ACCIONES_GRANDES = ('trayectoria', 'vista_previa')   # llevan la trayectoria entera: hasta 64 KiB
 MAX_ORDEN_BYTES = 4096
 MAX_ORDEN_GRANDE_BYTES = 65536
@@ -59,6 +60,7 @@ class Panel:
         self.buzon = Buzon()
         self.ejecutor = Ejecutor(self)
         self.biblioteca = BibliotecaPanel(self, carpeta_trayectorias)
+        self.egm = ModoEgm(self)
         mover.on_joints = self._measured
 
     # ---------- lectura ----------
@@ -91,6 +93,7 @@ class Panel:
                 abb = (q_abb, abb_pose, self.clock())
             except Exception:  # sin robtarget: la verificación 3 queda sin dato y el envío bloqueado
                 abb = None
+            self.egm.actualizar()   # rbEgmEstado (solo con EGM activo en el robot real)
         except Exception as exc:  # red caída, 401, 503...: se muestra y se reintenta
             with self.mutex:
                 self.state, self.problems = None, [f'Sin lectura del robot: {exc}']
@@ -333,6 +336,11 @@ class Panel:
         return entry
 
     def handle(self, action, body):
+        self.egm.comprobar_movimiento(action)
+        if action == 'egm_iniciar':
+            return self.egm.iniciar()
+        if action == 'egm_detener':
+            return self.egm.detener()
         if action == 'trayectoria':
             return {'trayectoria': self.ejecutor.preparar(body)}
         if action == 'vista_previa':
@@ -442,4 +450,4 @@ class Panel:
                     'faltas': list(self.problems), 'listo': not self.problems and not self.busy,
                     'progreso': self.progress, 'registro': list(self.log),
                     'buzon': self.buzon.ultimas(), 'buzon_rechazados': self.buzon.ultimos_rechazos(),
-                    'trayectoria': self.ejecutor.estado()}
+                    'trayectoria': self.ejecutor.estado(), 'egm': self.egm.estado()}

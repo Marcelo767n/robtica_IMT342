@@ -461,8 +461,8 @@ class Mover(Client):
                 return row, values
         return (rows[0] if rows else {}), ' '.join(str(v) for row in rows for v in row.values())
 
-    def start_server(self, echo=print):
-        """Solo en AUTO: PP a LabJointRws/ServidorPC, comprobar el PP y arrancar RAPID (ciclo único).
+    def start_server(self, echo=print, modulo=SERVER_MODULE, rutina=SERVER_ROUTINE):
+        """Solo en AUTO: PP a modulo/rutina (por defecto LabJointRws/ServidorPC; el modo EGM usa LabEgm/ServidorEgm), comprobar el PP y arrancar RAPID (ciclo único).
 
         En AUTO el FlexPendant no permite «PP a rutina» y el controlador lleva el PP a main (que es
         de otro programa). El operador sigue confirmando con «Iniciar» en el FlexPendant."""
@@ -490,11 +490,11 @@ class Mover(Client):
         try:
             post(MASTERSHIP, {'action': 'request'}, {}, (200, 204)); held = True
             post(PCP, {'action': 'set-pp-routine'},
-                 {'module': SERVER_MODULE, 'routine': SERVER_ROUTINE, 'userlevel': 'false'}, (200, 204))
+                 {'module': modulo, 'routine': rutina, 'userlevel': 'false'}, (200, 204))
             row, values = self.pointer()
-            if SERVER_MODULE not in values or SERVER_ROUTINE not in values:
-                raise Refused(f'El PP no quedó en {SERVER_MODULE}/{SERVER_ROUTINE} ({row}); NO se arranca.')
-            echo(f'PP confirmado en {SERVER_MODULE}/{SERVER_ROUTINE}.')
+            if modulo not in values or rutina not in values:
+                raise Refused(f'El PP no quedó en {modulo}/{rutina} ({row}); NO se arranca.')
+            echo(f'PP confirmado en {modulo}/{rutina}.')
             post('/rw/rapid/execution', {'action': 'start'}, START_FORM, (200, 204))
         finally:
             if held:
@@ -502,8 +502,11 @@ class Mover(Client):
                     post(MASTERSHIP, {'action': 'release'}, {}, (200, 204, 403))
                 except Exception:
                     pass
-        echo('RAPID arrancado en ServidorPC. En el FlexPendant abrir la Ventana del operador y pulsar «Iniciar» '
-             '(hay 2 minutos).')
+        if rutina == SERVER_ROUTINE:
+            echo('RAPID arrancado en ServidorPC. En el FlexPendant abrir la Ventana del operador y pulsar «Iniciar» '
+                 '(hay 2 minutos).')
+        else:
+            echo(f'RAPID arrancado en {modulo}/{rutina}.')
 
     def finish(self):
         state = self.status()

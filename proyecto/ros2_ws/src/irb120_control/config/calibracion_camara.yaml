@@ -1,0 +1,9 @@
+# Calibración de la cámara. PENDIENTE: el modelo de cámara aún no está definido ni calibrado.
+# Generar/rellenar con:  python -m irb120_control.vision.calibracion --plantilla
+calibrado: false
+camara:
+  matriz: [600.0, 600.0, 320.0, 240.0]   # fx, fy, cx, cy en píxeles (valores de ejemplo, NO medidos)
+  distorsion: [0.0, 0.0, 0.0, 0.0, 0.0]
+base_camara:                             # T_base_cam: pose de la cámara en base_link
+  traslacion_m: [0.0, 0.0, 0.0]
+  rpy_deg: [0.0, 0.0, 0.0]               # R = Rz(yaw)·Ry(pitch)·Rx(roll)

@@ -18,6 +18,7 @@ namespace irb120_rviz_panel
 
 class ClienteRos;
 class PestanaCelda;
+class PestanaEgm;
 class WidgetEjes;
 class WidgetEstado;
 class WidgetPose;
@@ -51,6 +52,7 @@ private:
   WidgetTrayectorias * trayectorias_;
   WidgetVelocidad * velocidad_;
   PestanaCelda * celda_ = nullptr;
+  PestanaEgm * egm_ = nullptr;
   QComboBox * paso_;
   QPushButton * posCero_;
   QPushButton * posReposo_;

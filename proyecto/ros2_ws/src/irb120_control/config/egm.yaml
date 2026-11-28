@@ -1,0 +1,20 @@
+# Modo EGM (brazo egm). Se mezcla sobre los valores por defecto de irb120_control/egm/config.py.
+egm:
+  puerto: 6510                 # UDP; el mismo que RemotePortNumber del dispositivo UDPUC del IRC5
+  ip_escucha: 0.0.0.0
+  ip_controlador: 192.168.125.1   # solo se aceptan paquetes de este origen
+  simulado: false              # true: IRC5 simulado en 127.0.0.1 (brazo egm --simulado)
+  velocidad_pct: 10
+  velocidad_tope_pct: 30
+  vel_max_deg_s: 200           # al 100 %; la consigna usa vel_max * velocidad_pct / 100 (10 % = 20 °/s)
+  acc_max_deg_s2: 1000
+  margen_limites_deg: 10
+  altura_min_mm: 479           # TCP sobre la base (regla del proyecto)
+  salto_max_deg: 40            # objetivo más lejos que esto de la postura medida: retener
+  error_seguimiento_max_deg: 15
+  objetivo_vigencia_s: 0.3
+  enlace_vigencia_s: 0.5
+  iniciar_retenido: true       # tras activar, retiene hasta la orden «soltar»
+  dispositivo: ROB_1
+  estado_hz: 10
+  medido_hz: 50
