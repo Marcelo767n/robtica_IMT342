@@ -3,7 +3,7 @@
 Se reutiliza el esquema Protobuf de abb_robot_client (Apache-2.0), no su cliente
 que acepta automáticamente cualquier emisor. No contiene llamadas RWS de escritura.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import ipaddress
 from pathlib import Path
 import select
@@ -37,6 +37,30 @@ class Feedback:
     healthy: bool
     received_at: float
     guidance: bool
+    irc5: dict = field(default_factory=dict)   # lo que informa el IRC5: estados MCI/motores/RAPID, tm…
+
+
+def _nombre(enum, valor):
+    try:
+        return enum.Name(valor)
+    except ValueError:
+        return str(valor)
+
+
+def estado_irc5(message):
+    """Campos de diagnóstico de un EgmRobot (los que vengan) → dict legible."""
+    d = {'seqno': int(message.header.seqno), 'tm': int(message.header.tm) if message.header.HasField('tm') else None}
+    if message.HasField('motorState'):
+        d['motorState'] = _nombre(pb.EgmMotorState.MotorStateType, message.motorState.state)
+    if message.HasField('mciState'):
+        d['mciState'] = _nombre(pb.EgmMCIState.MCIStateType, message.mciState.state)
+    if message.HasField('rapidExecState'):
+        d['rapidExecState'] = _nombre(pb.EgmRapidCtrlExecState.RapidCtrlExecStateType, message.rapidExecState.state)
+    if message.HasField('mciConvergenceMet'):
+        d['mciConvergenceMet'] = bool(message.mciConvergenceMet)
+    if message.HasField('utilizationRate'):
+        d['utilizationRate'] = float(message.utilizationRate)
+    return d
 
 
 class EGMTransport:
@@ -91,7 +115,7 @@ class EGMTransport:
                 self.rejected_packets+=1
                 continue
             self.peer,self.received_sequence=addr,seq
-            newest=Feedback(q,seq,bool(healthy),time.monotonic(),guidance)
+            newest=Feedback(q,seq,bool(healthy),time.monotonic(),guidance,estado_irc5(message))
         if select.select([self.socket],[],[],0)[0]:
             raise Rejected('Cola EGM atrasada: no se usa una muestra antigua para enviar consignas.')
         return newest

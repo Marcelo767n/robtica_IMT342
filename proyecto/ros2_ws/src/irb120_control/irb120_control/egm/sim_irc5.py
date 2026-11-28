@@ -52,6 +52,8 @@ class SimIrc5(SimulatedController):
             mensaje.motorState.state = pb.EgmMotorState.MOTORS_ON
             mensaje.rapidExecState.state = pb.EgmRapidCtrlExecState.RAPID_RUNNING
             mensaje.mciState.state = pb.EgmMCIState.MCI_RUNNING
+            mensaje.mciConvergenceMet = bool(np.max(np.abs(self.command - self.q)) < .1)
+            mensaje.utilizationRate = 10.   # % del ciclo de 4 ms usado (valor fijo en simulación)
             self.socket.sendto(mensaje.SerializeToString(), self.destination)
             secuencia = (secuencia + 1) & 0xffffffff
             self.ciclos += 1

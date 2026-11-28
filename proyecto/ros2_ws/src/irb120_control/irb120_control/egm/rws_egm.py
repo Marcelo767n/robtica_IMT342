@@ -138,6 +138,12 @@ def estado_rapid(mover):
     return int(float(single(mover.read(BASE + 'rbEgmEstado'), 'value')))
 
 
+def ciclos_rapid(mover):
+    """rbEgmCiclos: veces que LabEgm entró en EGMRunJoint (sube mientras EGM está activo)."""
+    _permitir(mover)
+    return int(float(single(mover.read(BASE + 'rbEgmCiclos'), 'value')))
+
+
 def poner_pp(mover, modulo=SERVER_MODULE, rutina=SERVER_ROUTINE, echo=print):
     """Puntero de programa a modulo/rutina (sin arrancar), con comprobación."""
     retenido = False

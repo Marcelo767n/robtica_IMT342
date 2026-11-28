@@ -1,13 +1,14 @@
 """Modo EGM dentro del panel: órdenes `egm_iniciar` / `egm_detener` (ver docs/EGM_SEGUIMIENTO.md).
 
-Mientras EGM está activo el panel rechaza toda orden de movimiento por RWS (enviar, trayectorias…): solo
-manda el nodo irb120_egm por UDP. Al detener, el puntero de programa vuelve a LabJointRws/ServidorPC.
-En el panel simulado las órdenes solo cambian el estado. Sin ROS.
+Mientras EGM está activo el panel usa egm.mover_egm.MoverEgm como `mover`: «Enviar» y las trayectorias
+funcionan igual que con RWS, pero el movimiento sale por EGM (4 ms) a través del nodo irb120_egm.
+Al detener, vuelve el mover RWS y el puntero de programa a LabJointRws/ServidorPC.
+En el panel simulado no hay RWS: solo se cambia de mover. Sin ROS.
 """
 from irb120_control.rws_j6 import Refused
 from irb120_control.rws_mover import SERVER_MODULE, SERVER_ROUTINE
 
-MOVIMIENTO = ('enviar', 'trayectoria', 'trayectoria_ejecutar', 'terminar', 'velocidad')
+MOVIMIENTO = ('terminar',)   # «terminar» acaba ServidorPC, que con EGM activo no corre
 
 
 class ModoEgm:
@@ -17,6 +18,34 @@ class ModoEgm:
         self.activo = False
         self.rapid = 'espera'     # espera | activo | error_comunicacion | error
         self.detalle = ''
+        self.ciclos = None        # rbEgmCiclos del módulo LabEgm (real)
+        self.publicar_q = lambda q: None        # los pone el puente ROS
+        self.publicar_orden = lambda cuerpo: None
+        self.interno = None       # mover RWS (o simulado) mientras el panel usa el mover EGM
+
+    def _cambiar_a_egm(self):
+        from irb120_control.egm.mover_egm import MoverEgm
+        p = self.panel
+        if self.interno is None:
+            self.interno = p.mover
+            p.mover = MoverEgm(self.interno, lambda q: self.publicar_q(q), lambda c: self.publicar_orden(c),
+                               cancel=p.cancel)
+            if p.speed_pct:
+                self.publicar_orden({'accion': 'velocidad', 'valor': max(1., min(30., p.speed_pct * .3))})
+
+    def _volver_a_rws(self):
+        p = self.panel
+        if p.busy:
+            p.cancel.set()                  # una orden EGM en curso se frena donde está
+        if self.interno is not None:
+            p.mover, self.interno = self.interno, None
+
+    def medida(self, q_deg):
+        """Postura medida por EGM (grados), desde /irb120/egm/medido/joint_states."""
+        mover = self.panel.mover
+        if self.activo and hasattr(mover, 'medida'):
+            mover.medida(q_deg)
+            self.panel._measured(list(q_deg))
 
     def _rws(self):
         if self.rws is None:
@@ -38,7 +67,8 @@ class ModoEgm:
                 raise Refused('Hay un envío o una vista previa en curso: esperar a que termine antes de activar EGM.')
         if p.simulated:
             self.activo, self.rapid, self.detalle = True, 'activo', 'simulado'
-            p.say('EGM activado (simulado).')
+            self._cambiar_a_egm()
+            p.say('EGM activado (simulado): Mover y Trayectorias salen por EGM.')
             return {'egm': self.estado()}
         rws, mover = self._rws(), p.mover
         with mover.lock:
@@ -58,13 +88,15 @@ class ModoEgm:
                 rws.escribir_pedir(mover, False)
                 raise
         self.activo, self.rapid, self.detalle = True, 'activo', ''
-        p.say('EGM activado: ServidorEgm en marcha en el IRC5.')
+        self._cambiar_a_egm()
+        p.say('EGM activado: ServidorEgm en marcha en el IRC5; Mover y Trayectorias salen por EGM.')
         return {'egm': self.estado()}
 
     def detener(self):
         p = self.panel
         if not self.activo and p.simulated:
             return {'egm': self.estado()}
+        self._volver_a_rws()
         if not p.simulated:
             rws, mover = self._rws(), p.mover
             errores = []
@@ -88,11 +120,14 @@ class ModoEgm:
             try:
                 valor = self.rws.estado_rapid(self.panel.mover)
                 self.rapid = {0: 'espera', 1: 'activo', 2: 'error_comunicacion'}.get(valor, 'error')
+                if hasattr(self.rws, 'ciclos_rapid'):
+                    self.ciclos = self.rws.ciclos_rapid(self.panel.mover)
             except Exception:
                 pass
 
     def estado(self):
-        return {'activo': self.activo, 'rapid': self.rapid, 'detalle': self.detalle}
+        return {'activo': self.activo, 'rapid': self.rapid, 'detalle': self.detalle, 'ciclos': self.ciclos,
+                'modo': 'egm' if self.activo else 'rws'}
 
 
 def p_log_dir():

@@ -30,6 +30,8 @@ class Servidor:
         self.retenido, self.motivo = True, 'sin_enlace'
         self.ultimo = None                        # instante del último paquete válido
         self.sano = False
+        self.irc5 = {}                            # lo que informa el IRC5 en el último EgmRobot
+        self.periodos = collections.deque(maxlen=1000)   # ms entre paquetes consecutivos
 
     # ---- órdenes ----
     def poner_activo(self, valor):
@@ -80,7 +82,10 @@ class Servidor:
         fin = self.reloj()
         with self.cerrojo:
             self.paquetes += 1
+            if previo is not None and ahora - previo < 1.:
+                self.periodos.append((ahora - previo) * 1000.)
             self.ultimo, self.sano = ahora, fb.healthy
+            self.irc5 = dict(getattr(fb, 'irc5', None) or {})
             self.llegadas.append(ahora)
             while self.llegadas and ahora - self.llegadas[0] > VENTANA_S:
                 self.llegadas.popleft()
@@ -112,4 +117,13 @@ class Servidor:
                     'error_seguimiento_deg': self.error_seguimiento,
                     'q_medido': None if self.q_medido is None else [float(v) for v in self.q_medido],
                     'q_consigna': None if self.q_consigna is None else [float(v) for v in self.q_consigna],
-                    'robot_sano': self.sano}
+                    'robot_sano': self.sano, 'irc5': dict(self.irc5), 'periodo_ms': _estadistica(self.periodos)}
+
+
+def _estadistica(valores):
+    """{media, p99, max} en ms de los últimos periodos (None si no hay)."""
+    if not valores:
+        return None
+    a = np.sort(np.fromiter(valores, float))
+    return {'media': round(float(a.mean()), 3), 'p99': round(float(a[min(len(a) - 1, int(.99 * len(a)))]), 3),
+            'max': round(float(a[-1]), 3)}
