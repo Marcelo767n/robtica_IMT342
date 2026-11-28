@@ -1,7 +1,10 @@
 MODULE LabEgm
   ! EGM articular a 4 ms (modo seguimiento). Se instala por RWS junto a LabJointRws.
-  ! SIN PROBAR en el IRC5 real: sintaxis revisada contra EGM_ROS.mod y
-  ! IRB120_EGM_Prueba.mod. Opcion 689-1 y dispositivo UDPUC pendientes (SIOC_egm.cfg).
+  ! SIN PROBAR en el IRC5 real: sintaxis revisada linea a linea contra EGM_ROS.mod
+  ! (respaldo 17/11, mismo patron EGMGetId / EGMSetupUC / EGMActJoint / EGMRunJoint)
+  ! e IRB120_EGM_Prueba.mod. Opcion 689-1 y dispositivo UDPUC pendientes (SIOC_egm.cfg).
+  ! DUDAS (comprobar con Comprobar programa en el FlexPendant): \SampleRate:=4 y
+  ! RampInTime:=0.05 (limite inferior), \CommTimeout en EGMSetupUC, RETURN en ERROR.
   ! La PC escribe pcEgmPedir (TRUE = quiero EGM). El robot publica rbEgmEstado:
   ! 0 espera, 1 activo, 2 error de comunicacion, 3 otro error; rbEgmCiclos cuenta
   ! los retornos de EGMRunJoint. Maximo 4900 caracteres (RWS corta a 5000).
@@ -22,7 +25,10 @@ MODULE LabEgm
     WHILE TRUE DO
       WaitUntil pcEgmPedir;
       SesionEgm;
-      rbEgmEstado := 0;
+      ! Los estados de error (2, 3) se conservan hasta la proxima peticion para que la PC los lea.
+      IF rbEgmEstado = 1 THEN
+        rbEgmEstado := 0;
+      ENDIF
     ENDWHILE
   ENDPROC
 
@@ -43,6 +49,8 @@ MODULE LabEgm
     TPWrite "LabEgm: EGM activo.";
     WHILE pcEgmPedir DO
       ! Vuelve cuando el robot converge CondTime s; se re-entra mientras se pida.
+      ! Si la PC mueve sin parar no converge y no se re-evalua pcEgmPedir: para salir, la PC
+      ! escribe pcEgmPedir := FALSE y detiene RAPID (panel: egm_detener).
       EGMRunJoint egmId, EGM_STOP_HOLD, \J1 \J2 \J3 \J4 \J5 \J6
         \CondTime:=1 \RampInTime:=0.05 \RampOutTime:=0.5;
       rbEgmCiclos := rbEgmCiclos + 1;

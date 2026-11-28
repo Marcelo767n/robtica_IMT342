@@ -56,8 +56,9 @@ class SesionFalsa:
 
 class ConfigurarTests(unittest.TestCase):
     def run_cfg(self, sesion, respuesta='SI', solo_leer=False, respaldos=None):
+        respaldos = [] if respaldos is None else respaldos
         return C.configurar(sesion, 'http://x', '192.168.125.1', solo_leer=solo_leer, confirmar=lambda _: respuesta,
-                            respaldar=(lambda: respaldos.append(1)) if respaldos is not None else None,
+                            respaldar=lambda: respaldos.append(1),
                             dormir=lambda _: None, interfaces=IFACES, echo=lambda *_: None)
 
     def test_deteccion_de_interfaz(self):

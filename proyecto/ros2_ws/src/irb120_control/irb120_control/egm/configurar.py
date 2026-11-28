@@ -7,6 +7,9 @@
 2. Si no coincide: respalda (`brazo respaldar`), sube SIOC_egm.cfg al HOME, lo carga con `POST /rw/cfg?action=load`
    y SOLO tras escribir «SI» reinicia el controlador (`POST /ctrl?action=restart`); espera a RWS y vuelve a leer.
 Los endpoints de carga de configuración y reinicio están PENDIENTES de verificar en el IRC5 real (RW 6.12).
+
+Códigos de salida: 0 = UDPUC correcto (o verificado tras reiniciar) · 2 = error/detenido · 3 = falta o no coincide
+(con --solo-leer, o si no se escribió «SI»). `brazo egm` lo usa para decidir si sigue.
 """
 import argparse
 import getpass
@@ -103,7 +106,10 @@ def generar_cfg(ip_pc, puerto, dispositivo):
 
 
 def cargar(sesion, base, texto, accion, timeout=10.):
-    """Sube SIOC_egm.cfg al HOME y lo carga (add-with-reject o add; nunca replace de todo el dominio)."""
+    """Sube SIOC_egm.cfg al HOME y lo carga (add-with-reject o add; nunca replace de todo el dominio).
+
+    PENDIENTE (sin verificar en el RW 6.12 real): PUT /fileservice/$HOME/…, mastership «cfg» y
+    POST /rw/cfg?action=load con filepath + action-type."""
     r = sesion.put(base + '/fileservice/$HOME/SIOC_egm.cfg', data=texto.encode('utf-8'), timeout=timeout,
                    allow_redirects=False)
     if r.status_code not in (200, 201, 204):
@@ -125,6 +131,8 @@ def cargar(sesion, base, texto, accion, timeout=10.):
 
 
 def reiniciar(sesion, base, timeout=10.):
+    """PENDIENTE (sin verificar en el IRC5 real): POST /ctrl?action=restart con restart-mode=restart.
+    Solo se llama tras escribir «SI» en la terminal."""
     r = sesion.post(base + '/ctrl', params={'action': 'restart'}, data={'restart-mode': 'restart'}, headers=FORM,
                     timeout=timeout, allow_redirects=False)
     if r.status_code not in (200, 202, 204):
@@ -156,8 +164,9 @@ def configurar(sesion, base, host, dispositivo='ROB_1', puerto=6510, ip_pc=None,
     echo(f'Configuración UDPUC: {estado} ({detalle}).')
     if estado == 'ok' or solo_leer:
         return {'estado': estado, 'ip_pc': ip_pc, 'detalle': detalle}
-    if respaldar is not None:
-        respaldar()      # antes de cualquier escritura de configuración
+    if respaldar is None:
+        raise Refused('Sin respaldo previo no se escribe la configuración del controlador.')
+    respaldar()      # antes de cualquier escritura de configuración
     texto = generar_cfg(ip_pc, puerto, dispositivo)
     accion = 'add-with-reject' if estado == 'ausente' else 'add'
     if estado == 'distinto':
