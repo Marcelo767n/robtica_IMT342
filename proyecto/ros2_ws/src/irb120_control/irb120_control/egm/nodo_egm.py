@@ -36,6 +36,8 @@ class Egm:
         self.objetivo = Objetivo(cfg['objetivo_vigencia_s'])
         self.servidor = Servidor(transporte, self.limitador, self.objetivo, cfg)
         self.fuente, self.rapid = 'desconocida', 'espera'
+        self.panel_activo = None          # estado['egm']['activo'] del panel (None: aún no se sabe)
+        self._ultimo_pedido = -1e9
         self.parar = threading.Event()
         self.hilo = threading.Thread(target=self.servidor.correr, args=(self.parar,), daemon=True, name='egm-udp')
 
@@ -50,9 +52,11 @@ class Egm:
         accion, valor = cuerpo.get('accion'), cuerpo.get('valor')
         if accion == 'activar':
             self.servidor.poner_activo(True)
+            self._ultimo_pedido = time.monotonic()
             self.enviar_panel('egm_iniciar')
         elif accion == 'desactivar':
             self.servidor.poner_activo(False)
+            self.panel_activo = None
             self.enviar_panel('egm_detener')
         elif accion == 'retener':
             self.servidor.poner_retenido(True)
@@ -66,6 +70,18 @@ class Egm:
             self._registrar(valor)
         else:
             raise ValueError(f'Orden EGM desconocida: {accion}')
+
+    def sincronizar_panel(self, egm_panel, ahora):
+        """El panel es quien cambia de mover: si el nodo está activo y el panel aún no (orden perdida porque el
+        panel arrancó después), se repite «egm_iniciar» cada 2 s; si el panel desactivó EGM, el nodo también."""
+        activo_panel = bool((egm_panel or {}).get('activo'))
+        antes, self.panel_activo = self.panel_activo, activo_panel
+        if self.servidor.activo and not activo_panel:
+            if antes is True:                         # el panel lo desactivó (botón o error): seguirlo
+                self.servidor.poner_activo(False)
+            elif ahora - self._ultimo_pedido > 2.:
+                self._ultimo_pedido = ahora
+                self.enviar_panel('egm_iniciar')
 
     def _registrar(self, ruta):
         """«registrar» con una ruta: empieza a grabar cada paquete; con null: para y escribe el JSON en la ruta."""
@@ -156,9 +172,11 @@ def main(argv=None):
 
     def on_panel(m):
         try:
-            egm.rapid = json.loads(m.data).get('egm', {}).get('rapid', egm.rapid)
+            estado_egm = json.loads(m.data).get('egm', {})
         except (ValueError, AttributeError):
-            pass
+            return
+        egm.rapid = estado_egm.get('rapid', egm.rapid)
+        egm.sincronizar_panel(estado_egm, time.monotonic())
 
     nodo.create_subscription(String, ORDEN, on_orden, 10)
     nodo.create_subscription(PoseStamped, POSE, on_pose, 10)

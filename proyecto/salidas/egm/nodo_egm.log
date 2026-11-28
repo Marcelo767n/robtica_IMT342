@@ -1,2 +1,3 @@
-[INFO] [1795877043.854740687] [irb120_egm]: irb120_egm: UDP 127.0.0.1:6510 (controlador 127.0.0.1, SIMULADO); velocidad 10 %.
-[INFO] [1795877045.869617390] [irb120_egm]: Orden al panel: egm_iniciar
+[INFO] [1795877131.685253344] [irb120_egm]: irb120_egm: UDP 127.0.0.1:6510 (controlador 127.0.0.1, SIMULADO); velocidad 10 %.
+[INFO] [1795877133.700526672] [irb120_egm]: Orden al panel: egm_iniciar
+[INFO] [1795877135.749742707] [irb120_egm]: Orden al panel: egm_iniciar
