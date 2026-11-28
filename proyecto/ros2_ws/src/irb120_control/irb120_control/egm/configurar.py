@@ -139,24 +139,32 @@ def reiniciar(sesion, base, timeout=10.):
         raise Refused(f'POST /ctrl?action=restart: HTTP {r.status_code}; {error_details(r.text)}')
 
 
-def esperar_rws(sesion, base, segundos=240., dormir=time.sleep, reloj=time.monotonic):
-    """Espera a que el controlador deje de responder y vuelva a responder tras el reinicio."""
-    limite, cayo = reloj() + segundos, False
-    while reloj() < limite:
+def esperar_rws(sesion, base, segundos=240., dormir=time.sleep, reloj=time.monotonic, sin_caida_s=60.,
+                max_intentos=200):
+    """Espera a que el controlador deje de responder y vuelva a responder tras el reinicio.
+
+    Si RWS nunca deja de responder durante `sin_caida_s` (reinicio muy rápido o no visto), se da por vuelto.
+    `max_intentos` acota el bucle aunque el reloj no avance (nunca un bucle sin fin)."""
+    inicio = reloj()
+    limite, cayo = inicio + segundos, False
+    for _ in range(max_intentos):
+        if reloj() >= limite:
+            break
         try:
             ok = sesion.get(base + '/rw/system', timeout=3., allow_redirects=False).status_code == 200
         except Exception:
             ok = False
         if not ok:
             cayo = True
-        elif cayo:
+        elif cayo or reloj() - inicio >= sin_caida_s:
             return
         dormir(3.)
     raise Refused('El controlador no volvió a responder por RWS a tiempo: revisar el FlexPendant.')
 
 
 def configurar(sesion, base, host, dispositivo='ROB_1', puerto=6510, ip_pc=None, solo_leer=False,
-               confirmar=input, respaldar=None, dormir=time.sleep, interfaces=interfaces_locales, echo=print):
+               confirmar=input, respaldar=None, dormir=time.sleep, interfaces=interfaces_locales, echo=print,
+               reloj=time.monotonic):
     """Devuelve {'estado': 'ok'|'ausente'|'distinto'|'cargado'|'pendiente_reinicio'|'verificado', 'ip_pc': …}."""
     ip_pc = ip_pc or detectar_ip_pc(host, interfaces)
     echo(f'IP de la PC en la red del robot: {ip_pc}')
@@ -180,7 +188,7 @@ def configurar(sesion, base, host, dispositivo='ROB_1', puerto=6510, ip_pc=None,
         echo('Sin reiniciar: la configuración quedará pendiente hasta el próximo reinicio.')
         return {'estado': 'pendiente_reinicio', 'ip_pc': ip_pc, 'detalle': detalle}
     reiniciar(sesion, base)
-    esperar_rws(sesion, base, dormir=dormir)
+    esperar_rws(sesion, base, dormir=dormir, reloj=reloj)
     estado, detalle = comprobar(leer(sesion, base), dispositivo, ip_pc, puerto)
     echo(f'Tras el reinicio: {estado} ({detalle}).')
     return {'estado': 'verificado' if estado == 'ok' else estado, 'ip_pc': ip_pc, 'detalle': detalle}

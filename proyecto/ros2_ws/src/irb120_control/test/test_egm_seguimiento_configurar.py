@@ -33,9 +33,13 @@ class Resp:
 class SesionFalsa:
     def __init__(self, cfg_texto, tras_reinicio=None):
         self.cfg, self.tras, self.llamadas, self.reiniciado = cfg_texto, tras_reinicio, [], False
+        self.caidas = 2           # tras el reinicio, /rw/system no responde un par de veces
 
     def get(self, url, **kw):
         self.llamadas.append(('GET', url))
+        if self.reiniciado and url.endswith('/rw/system') and self.caidas:
+            self.caidas -= 1
+            return Resp(503)
         if url.endswith(C.INSTANCIAS):
             return Resp(200, self.tras if self.reiniciado and self.tras else self.cfg)
         return Resp(200, '{}')
@@ -117,6 +121,21 @@ class ConfigurarTests(unittest.TestCase):
     def test_cfg_generado(self):
         t = C.generar_cfg('192.168.125.77', 6510, 'ROB_1')
         self.assertIn('-Name "ROB_1" -Type "UDPUC" -RemoteAdress "192.168.125.77" -RemotePortNumber 6510', t)
+
+
+class EsperaTests(unittest.TestCase):
+    def test_esperar_rws_sin_caida_termina(self):
+        """Si RWS nunca se cae, la espera acaba (reloj falso) y nunca es un bucle sin fin."""
+        t = [0.]
+        s = SesionFalsa(com_trp('192.168.125.77'))
+        C.esperar_rws(s, 'http://x', dormir=lambda d: t.__setitem__(0, t[0] + d), reloj=lambda: t[0])
+        self.assertLess(len(s.llamadas), 50)
+
+    def test_esperar_rws_reloj_parado_acotado(self):
+        s = SesionFalsa(com_trp('192.168.125.77'))
+        with self.assertRaises(C.Refused):
+            C.esperar_rws(s, 'http://x', dormir=lambda _: None, reloj=lambda: 0.)
+        self.assertLessEqual(len(s.llamadas), 200)
 
 
 class MoverFalso:
