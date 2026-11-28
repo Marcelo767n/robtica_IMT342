@@ -244,7 +244,7 @@ class ModuloRapidTests(unittest.TestCase):
         for simbolo in ('MODULE LabEgm', 'PERS bool pcEgmPedir', 'PERS num rbEgmEstado', 'PERS num rbEgmCiclos',
                         'PROC ServidorEgm', 'EGMReset', 'EGMGetId', 'EGMSetupUC ROB_1', '\\Joint', 'EGMActJoint',
                         '\\SampleRate:=4', '\\MaxPosDeviation', '\\MaxSpeedDeviation', 'EGMRunJoint', 'EGM_STOP_HOLD',
-                        '\\CondTime', '\\RampInTime:=0.05', '\\RampOutTime:=0.5', 'ERR_UDPUC_COMM', 'ENDMODULE'):
+                        '\\CondTime', '\\RampInTime:=0.05', '\\RampOutTime:=0.1', 'ERR_UDPUC_COMM', 'ENDMODULE'):
             self.assertIn(simbolo, texto)
         self.assertEqual(texto.count('PROC '), texto.count('ENDPROC'))
         self.assertTrue(texto.rstrip().endswith('ENDMODULE'))

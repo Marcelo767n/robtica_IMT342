@@ -48,11 +48,11 @@ MODULE LabEgm
     rbEgmEstado := 1;
     TPWrite "LabEgm: EGM activo.";
     WHILE pcEgmPedir DO
-      ! Vuelve cuando el robot converge CondTime s; se re-entra mientras se pida.
-      ! Si la PC mueve sin parar no converge y no se re-evalua pcEgmPedir: para salir, la PC
-      ! escribe pcEgmPedir := FALSE y detiene RAPID (panel: egm_detener).
+      ! CondTime largo: no sale al converger en cada punto de paso (evita huecos sin
+      ! seguimiento entre tramos). Salida normal: la PC pone pcEgmPedir := FALSE y
+      ! detiene RAPID (panel: egm_detener); si la PC calla, ERR_UDPUC_COMM.
       EGMRunJoint egmId, EGM_STOP_HOLD, \J1 \J2 \J3 \J4 \J5 \J6
-        \CondTime:=1 \RampInTime:=0.05 \RampOutTime:=0.5;
+        \CondTime:=60 \RampInTime:=0.05 \RampOutTime:=0.1;
       rbEgmCiclos := rbEgmCiclos + 1;
     ENDWHILE
     EGMReset egmId;
