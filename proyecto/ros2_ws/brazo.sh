@@ -35,12 +35,24 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh punto X Y Z R P Y  añade un punto al buzón del panel por el tópico de visión (mm, °, TCP;
                                --simulado para el panel simulado)
 
-  CELDA CON PLC S7-1200 (nodos ROS 2 independientes; ver docs/PLC_S7_1200.md)
+  CELDA CON PLC S7-1200 (diseño anterior por TCP; nodos ROS 2 independientes; ver docs/PLC_S7_1200.md)
     ./brazo.sh plc             nodo irb120_plc_s7 (telegrama TCP, puerto 2000) + nodo irb120_celda (traductor)
                                junto al panel ya abierto (sesion/panel). --simulado con ./brazo.sh simulado
     ./brazo.sh nodos           grafo ROS 2 en vivo: nodos, tópicos, quién publica/escucha (--simulado, --png F)
     ./brazo.sh demo            TODO sin robot: RViz + panel simulado + Estudio (--plc: + celda PLC)
     ./brazo.sh plc-simulador   PLC simulado en esta PC (sin hardware): habilitar on · ejecutar 1 40 · pausar…
+
+  CELDA DE CLASIFICACIÓN (PLC ⇄ TCP ⇄ PC ⇄ RWS ⇄ IRC5; contrato: docs/CELDA_PROFINET.md)
+    ./brazo.sh celda           nodos del lado robot: irb120_profinet_io (TCP con el PLC, puerto 2000) +
+                               irb120_celda_robot + irb120_color. Con `brazo sesion` ya abierta (otra terminal).
+                               --config F.yaml · --color manual|simulado|camara · --habilitar · --puerto N
+    ./brazo.sh celda --simulado  demo SIN robot ni PLC por TCP en localhost: panel simulado + RViz + io + celda
+                               + color simulado + PLC simulado (dominio 121). --sin-rviz · --ciclico ·
+                               --emergencia-caja N (inyecta una emergencia en la caja N)
+    ./brazo.sh celda-orden X   habilitar | deshabilitar | acusar | fuente <f> | color <negro|blanco|no_seguro>
+                               (lo mismo que los botones de RViz; --simulado para el dominio 121)
+    ./brazo.sh celda-io        diagnóstico del enlace con el PLC: escucha el puerto, imprime lo que manda y
+                               responde con todo a 0 (RB_Listo = 0). Nunca mueve el robot. --puerto N
 
   MOVER (todo en RViz: panel «IRB 120» + control 3D de la pose)
     ./brazo.sh panel           robot real: ángulos, pose con cinemática inversa, Enviar al robot
@@ -163,6 +175,69 @@ case "$cmd" in
   plc-simulador)
     export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec /usr/bin/python3 -m irb120_control.plc.simulador "$@" ;;
+  celda)
+    # Lado robot de la celda PROFINET. Real: dominio 120, requiere el panel (`brazo sesion`) en otra terminal.
+    # --simulado: dominio 121 y TODO en esta orden (panel simulado + RViz + nodos + PLC simulado por TCP en localhost).
+    dominio=120; simulado=0; sinrviz=0; args=(); plcargs=(); cfg=""; color=""; hab=()
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --simulado) simulado=1; dominio=121 ;;
+        --sin-rviz) sinrviz=1 ;;
+        --ciclico) plcargs+=(--ciclico) ;;
+        --emergencia-caja) plcargs+=(--emergencia-caja "$2"); shift ;;
+        --config) cfg="$2"; shift ;;
+        --color) color="$2"; shift ;;
+        --habilitar) hab=(--habilitar) ;;
+        *) args+=("$1") ;;
+      esac
+      shift
+    done
+    source /opt/ros/jazzy/setup.bash
+    export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=$dominio
+    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    py="${ROS_PY312:-$HOME/ros_py312/bin/python}"
+    log="$here/../salidas/demo"; mkdir -p "$log"
+    cel=(); [[ -n "$cfg" ]] && cel+=(--config "$cfg")
+    [[ -n "$color" ]] && colarg=(--fuente "$color") || colarg=()
+    if [[ $simulado == 1 ]]; then
+      [[ -z "$cfg" ]] && cel=(--config "$here/src/irb120_control/config/celda_profinet_demo.yaml")
+      puerto=2000
+      echo "DEMO DE LA CELDA SIN ROBOT NI PLC (dominio 121). Registros en salidas/demo/celda_*.log"
+      echo "Habilitada al inicio; color simulado. Cambiar: ./brazo.sh celda-orden --simulado color negro | fuente manual"
+      "$py" -m irb120_control.celda_profinet.nodo_io "${cel[@]}" --modo tcp --puerto $puerto > "$log/celda_io.log" 2>&1 &
+      p1=$!
+      "$py" -m irb120_control.celda_profinet.nodo_celda "${cel[@]}" "${hab[@]}" > "$log/celda_robot.log" 2>&1 &
+      p2=$!
+      "$py" -m irb120_control.celda_profinet.color.nodo_color "${cel[@]}" "${colarg[@]}" > "$log/celda_color.log" 2>&1 &
+      p3=$!
+      sleep 1
+      "$py" -m irb120_control.celda_profinet.plc_simulado --puerto $puerto "${plcargs[@]}" > "$log/celda_plc.log" 2>&1 &
+      p4=$!
+      trap 'kill $p1 $p2 $p3 $p4 2>/dev/null; wait 2>/dev/null' EXIT INT TERM
+      extra=(); [[ $sinrviz == 1 ]] && extra=(--no-rviz --no-browser)
+      "$here/brazo.sh" simulado "${extra[@]}" "${args[@]}"
+    else
+      [[ -n "${plcargs[*]}" ]] && { echo "--ciclico y --emergencia-caja solo valen con --simulado"; exit 2; }
+      echo "Lado robot de la celda (dominio 120). El panel debe estar abierto: ./brazo.sh sesion (otra terminal)."
+      "$py" -m irb120_control.celda_profinet.nodo_celda "${cel[@]}" "${hab[@]}" > "$log/celda_robot.log" 2>&1 &
+      p2=$!
+      "$py" -m irb120_control.celda_profinet.color.nodo_color "${cel[@]}" "${colarg[@]}" > "$log/celda_color.log" 2>&1 &
+      p3=$!
+      trap 'kill $p2 $p3 2>/dev/null; wait 2>/dev/null' EXIT INT TERM
+      echo "Registros: salidas/demo/celda_robot.log y celda_color.log. Habilitar la celda desde RViz (pestaña «Celda»)."
+      "$py" -m irb120_control.celda_profinet.nodo_io "${cel[@]}" "${args[@]}"
+    fi ;;
+  celda-orden)
+    dominio=120; args=()
+    for a in "$@"; do [[ "$a" == --simulado ]] && dominio=121 || args+=("$a"); done
+    source /opt/ros/jazzy/setup.bash
+    export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=$dominio
+    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_control.celda_profinet.orden "${args[@]}" ;;
+  celda-io)
+    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    py="${ROS_PY312:-$HOME/ros_py312/bin/python}"; [[ -x "$py" ]] || py=python3
+    exec "$py" -m irb120_control.celda_profinet.diagnostico "$@" ;;
   terminal) run rws_mover interactivo --host "$host" "$@" ;;
   arrancar) run rws_mover arrancar --host "$host" "$@" ;;
   eventos)  run rws_mover eventos --host "$host" "$@" ;;
@@ -186,6 +261,7 @@ case "$cmd" in
       && /usr/bin/python3 -m unittest discover -s src/irb120_control/test -p 'test_analisis.py' \
       && /usr/bin/python3 -m unittest discover -s src/irb120_control/test -p 'test_estudio*.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_plc.py' \
-      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda.py' ;;
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda.py' \
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda_profinet*.py' ;;
   *) echo "Comando desconocido: $cmd"; echo; ayuda; exit 2 ;;
 esac

@@ -1,0 +1,98 @@
+"""Nodo ROS 2 `irb120_color`: contesta las solicitudes de color de la celda con una fuente intercambiable.
+
+Escucha  /irb120/celda/color_solicitud  {"id"}                       /irb120/celda/color_manual {"resultado"}
+         /irb120/celda/orden            {"accion":"fuente_color","valor":"manual"|"simulado"|"camara"}
+Publica  /irb120/celda/color            {"id","resultado","confianza","fuente"}
+
+    python -m irb120_control.celda_profinet.color.nodo_color [--config celda_profinet.yaml] [--fuente manual]"""
+import argparse
+import json
+import time
+
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import String
+
+from irb120_control.celda_profinet import config
+from irb120_control.celda_profinet.color import fuentes
+
+
+class NodoColor(Node):
+    def __init__(self, cfg, fuente):
+        super().__init__('irb120_color')
+        self.cfg = cfg['color']
+        self.fuente = self._crear(fuente)
+        self.manual = fuentes.Manual()              # siempre escucha los botones, aunque no sea la fuente activa
+        self.pub = self.create_publisher(String, '/irb120/celda/color', 10)
+        self.create_subscription(String, '/irb120/celda/color_solicitud', self._solicitud, 10)
+        self.create_subscription(String, '/irb120/celda/color_manual', self._manual, 10)
+        self.create_subscription(String, '/irb120/celda/orden', self._orden, 10)
+        self.create_timer(.1, self._tic)
+        self.get_logger().info(f'Fuente de color: {self.fuente.nombre}')
+
+    def _crear(self, nombre):
+        return fuentes.crear(nombre, self.cfg)
+
+    @staticmethod
+    def _json(msg):
+        try:
+            d = json.loads(msg.data)
+            return d if isinstance(d, dict) else {}
+        except ValueError:
+            return {}
+
+    def _solicitud(self, msg):
+        ident = self._json(msg).get('id')
+        if isinstance(ident, int):
+            self.fuente.solicitar(ident, time.monotonic())
+
+    def _manual(self, msg):
+        t = time.monotonic()
+        self.manual.recibir_manual(self._json(msg).get('resultado'), t)
+        if isinstance(self.fuente, fuentes.Manual):
+            self.fuente.recibir_manual(self._json(msg).get('resultado'), t)
+
+    def _orden(self, msg):
+        d = self._json(msg)
+        if d.get('accion') != 'fuente_color':
+            return
+        try:
+            nueva = self._crear(d.get('valor'))
+        except ValueError as exc:
+            self.get_logger().warn(str(exc))
+            return
+        if isinstance(nueva, fuentes.Manual):
+            nueva.ultimo = self.manual.ultimo
+        pendiente = self.fuente.pendiente
+        self.fuente = nueva
+        if pendiente is not None:
+            self.fuente.solicitar(pendiente, time.monotonic())
+        self.get_logger().info(f'Fuente de color cambiada a {nueva.nombre}')
+
+    def _tic(self):
+        r = self.fuente.consultar(time.monotonic())
+        if r is not None:
+            self.get_logger().info(f'Color: {r}')
+            self.pub.publish(String(data=json.dumps(r)))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--config', default=None)
+    p.add_argument('--fuente', choices=('manual', 'simulado', 'camara'), default=None)
+    args, resto = p.parse_known_args(argv)
+    cfg = config.cargar(args.config)
+    rclpy.init(args=resto)
+    nodo = NodoColor(cfg, args.fuente or cfg['color']['fuente'])
+    from rclpy.executors import ExternalShutdownException
+    try:
+        rclpy.spin(nodo)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        nodo.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

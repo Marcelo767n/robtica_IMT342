@@ -1,0 +1,64 @@
+# Lado robot de la celda de clasificación de cajas (docs/CELDA_PROFINET.md).
+# Todo lo marcado PENDIENTE se mide o se graba en la mesa; mientras tanto son valores de prueba.
+celda_profinet:
+  tick_hz: 10
+  habilitar_al_inicio: false     # false: la celda arranca deshabilitada y se habilita desde RViz (pestaña «Celda»)
+
+  io:                            # nodo irb120_profinet_io
+    modo: tcp                    # tcp: servidor TCP con el PLC · simulado: tópicos /irb120/sim/*
+    host: 0.0.0.0                # interfaz de escucha (el PLC conecta a la IP de esta PC)
+    puerto: 2000                 # igual en el PLC (no usar a la vez que `brazo plc`)
+    periodo_envio_s: 0.1
+    vigencia_s: 1.0              # sin trama válida o sin cambio del bit de vida durante este tiempo → sin enlace
+    salidas_caducan_s: 3.0       # sin /robot_salidas durante este tiempo → se envía RB_Listo = 0
+  pinza:                         # DO de la pinza en el IRC5 por RWS (opcional)
+    senal: null                  # PENDIENTE: nombre del DO de la pinza; null = sin pinza por RWS
+    host: 192.168.125.1
+    usuario: Default User        # la contraseña se pide en la terminal y no se guarda
+    red: DeviceNet
+    dispositivo: d651            # PENDIENTE: red y dispositivo de la tarjeta de E/S del IRC5
+    timeout_s: 0.5
+
+  tiempos:
+    t_lectura_max_s: 10          # < T_Robot (15 s) del PLC
+    t_ack_max_s: 15              # espera de PLC_ResultadoRecibido y de que baje
+    edad_medida_max_s: 1.0       # postura medida más vieja → RB_FueraDeZona = 0
+    edad_estado_max_s: 2.0       # estado del brazo más viejo → robot no listo
+    edad_enlace_max_s: 1.5       # sin /plc_entradas durante este tiempo → sin enlace
+    retiro_retardo_s: 0.6        # RB_FueraDeZona = 0 se escribe antes de mover
+    t_paso_max_s: 120
+
+  zona:                          # cajas prohibidas en base_link [m]. PENDIENTE medir en la mesa (CW + cinta 2)
+    pendiente_medir: true
+    margen_m: 0.05
+    cajas:
+      - {nombre: cw_provisional,      min: [0.15,  0.20, -0.05], max: [0.55,  0.60, 0.45]}
+      - {nombre: cinta2_provisional,  min: [0.15, -0.60, -0.05], max: [0.55, -0.20, 0.45]}
+
+  posturas:                      # J1…J6 [°]
+    fuera_de_zona: [0, 0, 0, 0, 30, 0]      # PENDIENTE medir: postura de reposo fuera de CW y cinta 2
+
+  lectura: []                    # pasos antes de pedir el color (p. ej. ir a la cámara); vacío = sin movimiento
+  retiro:                        # PENDIENTE grabar en el panel (salidas/trayectorias/3N_*.json) y la señal de la pinza
+    - {trayectoria: 31}          # aproximar a la caja negra
+    - {pinza: 1}                 # cerrar
+    - {espera: 0.5}
+    - {trayectoria: 32}          # levantar y dejar fuera de la mesa
+    - {pinza: 0}                 # abrir
+    - {espera: 0.5}
+    - {posicion: fuera_de_zona}
+
+  color:
+    fuente: manual               # manual · simulado · camara
+    simulado:
+      secuencia: [negro, blanco, no_seguro, blanco]   # [] = aleatorio con `semilla`
+      semilla: 1
+      retardo_s: 1.0
+    camara:                      # PENDIENTE: dispositivo y región de interés reales
+      dispositivo: 0
+      roi: [0.4, 0.4, 0.6, 0.6]  # x0 y0 x1 y1 relativos (0…1)
+      umbral_negro: 60           # luminancia media ≤ → negro
+      umbral_blanco: 190         # luminancia media ≥ → blanco
+      saturacion_max: 80         # más saturado → no seguro (no es gris)
+      confianza_min: 0.5
+      fotogramas: 5

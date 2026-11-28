@@ -1,0 +1,17 @@
+# Demo sin robot ni PLC (brazo celda --simulado): retiro solo con posturas, color simulado, celda habilitada.
+celda_profinet:
+  habilitar_al_inicio: true
+  tiempos: {retiro_retardo_s: 0.6}
+  posturas:
+    fuera_de_zona: [0, 0, 0, 0, 30, 0]
+    aproximar: [0, 20, 0, 0, 30, 0]
+    dejar: [-30, 0, 0, 0, 30, 0]
+  retiro:
+    - {posicion: aproximar}
+    - {pinza: 1}
+    - {espera: 0.5}
+    - {posicion: dejar}
+    - {pinza: 0}
+    - {posicion: fuera_de_zona}
+  color:
+    fuente: simulado
