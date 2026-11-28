@@ -241,7 +241,9 @@ case "$cmd" in
     echo "Pestaña «EGM» de RViz: Activar EGM → Mover y Trayectorias salen por EGM. Comprobar: brazo egm-verificar$([[ $simulado == 1 ]] && echo ' --simulado')"
     if [[ $simulado == 1 ]]; then
       extra=(); [[ $sinrviz == 1 ]] && extra=(--no-rviz --no-browser)
-      "$here/iniciar.sh" panel --simulado "${extra[@]}" "${args[@]}"
+      # en segundo plano + wait: una señal al script cierra todo enseguida (bash no espera al panel)
+      "$here/iniciar.sh" panel --simulado "${extra[@]}" "${args[@]}" & pids+=($!)
+      wait "${pids[-1]}" || true
     else
       "$here/iniciar.sh" panel --auto --analisis --host "$host" "${args[@]}"
     fi ;;
