@@ -36,7 +36,7 @@ class LimitadorTests(unittest.TestCase):
         lim = Limitador(cfg(), altura=alto)
         lim.reiniciar(Q0)
         medido, q_prev, v_prev, pico = Q0.copy(), Q0.copy(), np.zeros(6), 0.
-        for _ in range(500):
+        for _ in range(2500):                      # 10 s: al 10 % (6 °/s) recorre los 20°
             s = lim.paso(medido, Q0 + [20, 0, 0, 0, 0, 0], .004)
             v = (s.q - q_prev) / .004
             self.assertTrue(np.all(np.abs(v) <= lim.vel_max + 1e-6))
@@ -46,9 +46,11 @@ class LimitadorTests(unittest.TestCase):
         self.assertAlmostEqual(q_prev[0], 20., delta=.05)
 
     def test_velocidad_pct_escala_y_tope(self):
-        lim = Limitador(cfg(), altura=alto)
-        self.assertEqual(lim.poner_velocidad(80), 30)
-        self.assertAlmostEqual(lim.vel_max, 60.)
+        lim = Limitador(cfg(), altura=alto)              # misma escala que el panel: 100 % = 60 °/s
+        self.assertEqual(lim.poner_velocidad(80), 80)
+        self.assertAlmostEqual(lim.vel_max, 48.)
+        tope = Limitador(cfg(velocidad_tope_pct=30.), altura=alto)
+        self.assertEqual(tope.poner_velocidad(80), 30)
         with self.assertRaises(ValueError):
             lim.poner_velocidad(0)
 
@@ -86,7 +88,7 @@ class LimitadorTests(unittest.TestCase):
     def test_error_de_seguimiento_retiene(self):
         lim = Limitador(cfg(error_seguimiento_max_deg=1.), altura=alto)
         s = Q0
-        for _ in range(50):
+        for _ in range(500):
             s = lim.paso(Q0, Q0 + [5, 0, 0, 0, 0, 0], .004)   # el robot no se mueve
             if s.retenido:
                 break
