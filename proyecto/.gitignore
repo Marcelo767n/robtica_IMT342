@@ -35,3 +35,4 @@ salidas/grafo_ros.png
 # robot (LabJointRws, respaldos del controlador) SÍ se versionan.
 !*.mod
 !*.mod*
+salidas/egm/          # registros de brazo egm y verificaciones simuladas (la evidencia real va a docs/conexion_abb/evidencias)
