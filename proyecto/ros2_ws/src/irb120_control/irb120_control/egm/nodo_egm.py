@@ -62,8 +62,23 @@ class Egm:
             self.limitador.poner_velocidad(valor)
         elif accion == 'fuente':
             self.fuente = str(valor)
+        elif accion == 'registrar':
+            self._registrar(valor)
         else:
             raise ValueError(f'Orden EGM desconocida: {accion}')
+
+    def _registrar(self, ruta):
+        """«registrar» con una ruta: empieza a grabar cada paquete; con null: para y escribe el JSON en la ruta."""
+        if ruta:
+            self._ruta_registro = str(ruta)
+            self.servidor.grabar(True)
+            return
+        datos = self.servidor.grabar(False)
+        ruta, self._ruta_registro = getattr(self, '_ruta_registro', None), None
+        if ruta:
+            from irb120_control.egm.servidor import CAMPOS_REGISTRO
+            with open(ruta, 'w', encoding='utf-8') as f:
+                json.dump({'campos': CAMPOS_REGISTRO, 'muestras': datos}, f)
 
     def pose(self, frame_id, xyz, quat):
         q_ref = self.servidor.instantanea()['q_medido'] or REPOSO
@@ -101,6 +116,7 @@ def main(argv=None):
     if args.soltar:
         cfg['iniciar_retenido'] = False
     import rclpy
+    from rclpy.executors import ExternalShutdownException
     from geometry_msgs.msg import PoseStamped
     from sensor_msgs.msg import JointState
     from std_msgs.msg import String
@@ -111,8 +127,13 @@ def main(argv=None):
     pub_panel = nodo.create_publisher(String, PANEL_ORDEN, 10)
 
     def enviar_panel(accion):
-        pub_panel.publish(String(data=json.dumps({'id': random.randint(1, 10 ** 6), 'accion': accion})))
-        nodo.get_logger().info(f'Orden al panel: {accion}')
+        if not rclpy.ok():                     # ROS ya cerrado (Ctrl-C): no hay a quién avisar
+            return
+        try:
+            pub_panel.publish(String(data=json.dumps({'id': random.randint(1, 10 ** 6), 'accion': accion})))
+            nodo.get_logger().info(f'Orden al panel: {accion}')
+        except Exception as exc:               # contexto inválido al apagar
+            print(f'No se pudo avisar al panel ({accion}): {exc}', flush=True)
 
     egm = Egm(cfg, transporte, enviar_panel)
     pub_estado = nodo.create_publisher(String, ESTADO, 10)
@@ -170,7 +191,7 @@ def main(argv=None):
             if pendiente and time.monotonic() - inicio > 2.:   # dar tiempo al descubrimiento DDS del panel
                 pendiente = False
                 egm.orden({'accion': 'activar'})
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -178,7 +199,7 @@ def main(argv=None):
         if egm.servidor.activo:   # dejar el robot sin EGM: el panel vuelve el PP a ServidorPC
             egm.orden({'accion': 'desactivar'})
             fin = time.monotonic() + .5
-            while time.monotonic() < fin:
+            while rclpy.ok() and time.monotonic() < fin:
                 rclpy.spin_once(nodo, timeout_sec=.05)
         egm.cerrar()
         transporte.close()

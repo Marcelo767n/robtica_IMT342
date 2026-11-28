@@ -13,6 +13,9 @@ import numpy as np
 from irb120_control.supervisor import Rejected
 
 VENTANA_S = 1.
+MAX_REGISTRO = 60000   # 4 min a 250 Hz como máximo (memoria acotada)
+CAMPOS_REGISTRO = ('t', 'seq', 'q_medido', 'q_consigna', 'q_objetivo', 'mciState', 'motorState', 'rapidExecState',
+                   'retenido')
 
 
 class Servidor:
@@ -32,6 +35,7 @@ class Servidor:
         self.sano = False
         self.irc5 = {}                            # lo que informa el IRC5 en el último EgmRobot
         self.periodos = collections.deque(maxlen=1000)   # ms entre paquetes consecutivos
+        self.registro = None                      # lista de muestras por paquete mientras se graba (verificar)
 
     # ---- órdenes ----
     def poner_activo(self, valor):
@@ -93,7 +97,24 @@ class Servidor:
             self.q_medido, self.q_consigna = q_med, np.array(consigna)
             self.retenido, self.motivo = retenido, motivo
             self.error_seguimiento = (None if objetivo is None else float(np.max(np.abs(np.asarray(objetivo) - q_med))))
+            if self.registro is not None and len(self.registro) < MAX_REGISTRO:
+                irc5 = self.irc5
+                self.registro.append((round(ahora, 6), int(fb.sequence), [round(float(v), 5) for v in q_med],
+                                      [round(float(v), 5) for v in consigna],
+                                      None if objetivo is None else [round(float(v), 5) for v in objetivo],
+                                      irc5.get('mciState'), irc5.get('motorState'), irc5.get('rapidExecState'),
+                                      bool(retenido)))
         return True
+
+    # ---- grabación por paquete (egm.verificar) ----
+    def grabar(self, activo):
+        """activo=True empieza a grabar cada paquete; False devuelve lo grabado y para."""
+        with self.cerrojo:
+            if activo:
+                self.registro = []
+                return None
+            datos, self.registro = self.registro or [], None
+            return datos
 
     def _mantener(self, q_med):
         self.lim.reiniciar(q_med)

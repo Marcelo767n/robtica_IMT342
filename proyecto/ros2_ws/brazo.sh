@@ -54,6 +54,17 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh celda-io        diagnóstico del enlace con el PLC: escucha el puerto, imprime lo que manda y
                                responde con todo a 0 (RB_Listo = 0). Nunca mueve el robot. --puerto N
 
+  MODO EGM (4 ms por UDP; RWS sigue igual · docs/EGM_SEGUIMIENTO.md)
+    ./brazo.sh egm             TODO con el robot: sesión RWS + nodo irb120_egm + RViz (pestaña «EGM»).
+                               Al activar EGM, Mover y Trayectorias del panel salen por EGM.
+                               La 1.ª vez revisa/instala por RWS el dispositivo UDPUC y LabEgm (--configurar fuerza)
+    ./brazo.sh egm --simulado  lo mismo SIN robot: IRC5 EGM simulado a 4 ms en localhost (--sin-rviz: sin ventanas)
+    ./brazo.sh egm-configurar  revisa (y si hace falta carga, con respaldo y «SI» antes de reiniciar) el UDPUC
+                               y LabEgm por RWS. --solo-leer: solo diagnóstico
+    ./brazo.sh egm-verificar   con EGM activo: J6 ±2° 10 s grabando cada paquete → evidencia JSON + PNG en
+                               docs/conexion_abb/evidencias/ y «EGM confirmado: N paquetes a X Hz …» (--simulado)
+    ./brazo.sh egm-prueba      autoprueba sin robot ni ventanas (≈ 20 s): IRC5 simulado + nodo + verificación
+
   MOVER (todo en RViz: panel «IRB 120» + control 3D de la pose)
     ./brazo.sh panel           robot real: ángulos, pose con cinemática inversa, Enviar al robot
     ./brazo.sh arrancar        solo AUTO: pone el puntero en ServidorPC y arranca RAPID (luego «Iniciar» en el FlexPendant)
@@ -175,6 +186,74 @@ case "$cmd" in
   plc-simulador)
     export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec /usr/bin/python3 -m irb120_control.plc.simulador "$@" ;;
+  egm|egm-prueba)
+    # Modo EGM: nodo irb120_egm (UDP 4 ms) junto a la sesión RWS de siempre. docs/EGM_SEGUIMIENTO.md
+    simulado=0; sinrviz=0; configurar=0; vision=""; args=()
+    [[ "$cmd" == egm-prueba ]] && { simulado=1; sinrviz=1; }
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --simulado) simulado=1 ;;
+        --sin-rviz) sinrviz=1 ;;
+        --configurar) configurar=1 ;;
+        --vision) vision="$2"; shift ;;
+        *) args+=("$1") ;;
+      esac
+      shift
+    done
+    source /opt/ros/jazzy/setup.bash
+    export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST PYTHONDONTWRITEBYTECODE=1
+    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    py="${ROS_PY312:-$HOME/ros_py312/bin/python}"
+    log="$here/../salidas/egm"; mkdir -p "$log"
+    pids=()
+    cerrar() {   # Ctrl-C ordenado (el nodo EGM desactiva EGM al recibirlo) y después se fuerza; nunca falla
+      [[ ${#pids[@]} -gt 0 ]] || return 0
+      kill -INT "${pids[@]}" 2>/dev/null || true; sleep 1; kill "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true
+    }
+    trap cerrar EXIT INT TERM
+    if [[ $simulado == 1 ]]; then
+      export ROS_DOMAIN_ID=121
+      echo "EGM SIN ROBOT (dominio 121): IRC5 simulado a 4 ms en localhost. Registros en salidas/egm/*.log"
+      "$py" -m irb120_control.egm.sim_irc5 > "$log/sim_irc5.log" 2>&1 & pids+=($!)
+      nodo=(--simulado); [[ $sinrviz == 1 ]] && nodo+=(--activar --soltar)
+      "$py" -m irb120_control.egm.nodo_egm "${nodo[@]}" > "$log/nodo_egm.log" 2>&1 & pids+=($!)
+    else
+      export ROS_DOMAIN_ID=120
+      "$here/brazo.sh" enlace || { echo; echo 'Sin enlace con el robot: revisar cable y adaptador USB.'; exit 2; }
+      marca="$log/configurado_$host.ok"
+      if [[ $configurar == 1 || ! -f "$marca" ]]; then
+        echo "Revisando por RWS el dispositivo UDPUC y el módulo LabEgm (solo la primera vez; --configurar lo repite)."
+        "$here/iniciar.sh" egm_configurar --host "$host" --con-modulo && touch "$marca" \
+          || { echo 'Configuración EGM sin terminar: ver el mensaje de arriba (brazo egm-configurar --solo-leer).'; exit 3; }
+      fi
+      "$py" -m irb120_control.egm.nodo_egm > "$log/nodo_egm.log" 2>&1 & pids+=($!)
+    fi
+    if [[ -n "$vision" ]]; then
+      "$py" -m irb120_control.vision.seguimiento --fuente "$vision" > "$log/vision.log" 2>&1 & pids+=($!)
+    fi
+    if [[ "$cmd" == egm-prueba ]]; then
+      sleep 4
+      "$py" -m irb120_control.egm.verificar --duracion 8 --salida "$log/verificacion" "${args[@]}"
+      rc=$?; trap - EXIT INT TERM; cerrar
+      [[ $rc == 0 ]] && echo "AUTOPRUEBA EGM: BIEN" || echo "AUTOPRUEBA EGM: FALLÓ (código $rc; ver salidas/egm/*.log)"
+      exit $rc
+    fi
+    echo "Pestaña «EGM» de RViz: Activar EGM → Mover y Trayectorias salen por EGM. Comprobar: brazo egm-verificar$([[ $simulado == 1 ]] && echo ' --simulado')"
+    if [[ $simulado == 1 ]]; then
+      extra=(); [[ $sinrviz == 1 ]] && extra=(--no-rviz --no-browser)
+      "$here/iniciar.sh" panel --simulado "${extra[@]}" "${args[@]}"
+    else
+      "$here/iniciar.sh" panel --auto --analisis --host "$host" "${args[@]}"
+    fi ;;
+  egm-configurar)
+    exec "$here/iniciar.sh" egm_configurar --host "$host" --con-modulo "$@" ;;
+  egm-verificar)
+    dominio=120; args=()
+    for a in "$@"; do [[ "$a" == --simulado ]] && dominio=121 || args+=("$a"); done
+    source /opt/ros/jazzy/setup.bash
+    export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=$dominio PYTHONDONTWRITEBYTECODE=1
+    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_control.egm.verificar "${args[@]}" ;;
   celda)
     # Lado robot de la celda PROFINET. Real: dominio 120, requiere el panel (`brazo sesion`) en otra terminal.
     # --simulado: dominio 121 y TODO en esta orden (panel simulado + RViz + nodos + PLC simulado por TCP en localhost).
@@ -262,6 +341,8 @@ case "$cmd" in
       && /usr/bin/python3 -m unittest discover -s src/irb120_control/test -p 'test_estudio*.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_plc.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda.py' \
-      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda_profinet*.py' ;;
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda_profinet*.py' \
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_egm*.py' \
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_vision_seguimiento.py' ;;
   *) echo "Comando desconocido: $cmd"; echo; ayuda; exit 2 ;;
 esac
