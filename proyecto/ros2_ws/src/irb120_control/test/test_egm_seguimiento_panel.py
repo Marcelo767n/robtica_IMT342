@@ -74,12 +74,12 @@ class PanelEgmTests(unittest.TestCase):
         self.assertEqual(firma['modulo'].default, 'LabJointRws')
         self.assertEqual(firma['rutina'].default, 'ServidorPC')
 
-    def test_simulado_solo_cambia_el_estado_y_rechaza_movimiento(self):
+    def test_simulado_cambia_el_estado_y_solo_rechaza_terminar(self):
         panel = Panel(SimulatedMover(), simulated=True)
         o = Ordenes(panel)
         self.assertTrue(orden(o, 'egm_iniciar')['ok'])
         self.assertTrue(json.loads(o.estado())['egm']['activo'])
-        r = orden(o, 'enviar', q=[0, 0, 0, 0, 30, 0])
+        r = orden(o, 'terminar')          # con EGM activo ServidorPC no corre; mover/trayectorias sí (por EGM)
         self.assertFalse(r['ok'])
         self.assertIn('EGM', r['error'])
         self.assertTrue(orden(o, 'egm_detener')['ok'])
@@ -94,8 +94,8 @@ class PanelEgmTests(unittest.TestCase):
         self.assertTrue(r['ok'], r)
         self.assertEqual(rws.llamadas, ['instalar', ('pedir', True)])
         self.assertEqual(mover.llamadas, [('start_server', 'LabEgm', 'ServidorEgm')])
-        for accion in ('enviar', 'trayectoria_ejecutar', 'trayectoria', 'terminar'):
-            self.assertIn('EGM', orden(Ordenes(panel), accion, q=[0] * 6)['error'])
+        self.assertIn('EGM', orden(Ordenes(panel), 'terminar')['error'])
+        self.assertEqual(type(panel.mover).__name__, 'MoverEgm')   # Mover y Trayectorias salen por EGM
 
     def test_real_no_reinstala_y_termina_servidorpc_antes(self):
         mover, rws = MoverFalso(), RwsFalso('instalado')
