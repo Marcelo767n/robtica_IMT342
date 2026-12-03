@@ -138,7 +138,8 @@ class Servidor:
                     'error_seguimiento_deg': self.error_seguimiento,
                     'q_medido': None if self.q_medido is None else [float(v) for v in self.q_medido],
                     'q_consigna': None if self.q_consigna is None else [float(v) for v in self.q_consigna],
-                    'robot_sano': self.sano, 'irc5': dict(self.irc5), 'periodo_ms': _estadistica(self.periodos)}
+                    'robot_sano': self.sano, 'retenido_manual': self.retenido_manual,
+                    'en_espera': self.motivo in ('sin_objetivo', 'objetivo_obsoleto', 'inactivo'), 'irc5': dict(self.irc5), 'periodo_ms': _estadistica(self.periodos)}
 
 
 def _estadistica(valores):

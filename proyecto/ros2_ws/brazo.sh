@@ -8,6 +8,16 @@ host="${ROBOT_HOST:-192.168.125.1}"
 cmd="${1:-ayuda}"
 [[ $# -gt 0 ]] && shift
 run() { exec "$here/iniciar.sh" "$@"; }
+herramienta_ros() {
+  local py="${ROS_PY312:-$HOME/ros_py312/bin/python}"
+  [[ -x "$py" ]] || py=$(command -v python3)
+  # Las utilidades del sistema pueden depender de módulos de Debian puros. Se agregan
+  # solo al proceso de la CLI para no propagar extensiones de otro Python a sus hijos.
+  exec "$py" -c 'import runpy, sys
+sys.argv = sys.argv[1:]
+sys.path.append("/usr/lib/python3/dist-packages")
+runpy.run_path(sys.argv[0], run_name="__main__")' "$@"
+}
 
 ayuda() {
   cat <<EOF
@@ -46,16 +56,24 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh celda           nodos del lado robot: irb120_profinet_io (TCP con el PLC, puerto 2000) +
                                irb120_celda_robot + irb120_color. Con `brazo sesion` ya abierta (otra terminal).
                                --config F.yaml · --color manual|simulado|camara · --habilitar · --puerto N
+                               --vision-perfil F.yaml activa la lectura Lab con cámara V4L2
     ./brazo.sh celda --simulado  demo SIN robot ni PLC por TCP en localhost: panel simulado + RViz + io + celda
                                + color simulado + PLC simulado (dominio 121). --sin-rviz · --ciclico ·
                                --emergencia-caja N (inyecta una emergencia en la caja N)
+                               --vision-perfil F.yaml activa la reproducción de imágenes por caja
+                               --dominio-simulado N, --panel-port N y --puerto N permiten aislar el ensayo
     ./brazo.sh celda-orden X   habilitar | deshabilitar | acusar | fuente <f> | color <negro|blanco|no_seguro>
                                (lo mismo que los botones de RViz; --simulado para el dominio 121)
     ./brazo.sh celda-io        diagnóstico del enlace con el PLC: escucha el puerto, imprime lo que manda y
                                responde con todo a 0 (RB_Listo = 0). Nunca mueve el robot. --puerto N
 
+  ANTES DE IR AL LABORATORIO
+    ./brazo.sh prelab          chequeo sin robot (≈ 5 min): entorno ROS, panel, pruebas, EGM simulado → BIEN/FALLA
+                               Protocolo del día: docs/PROTOCOLO_LABORATORIO_EGM.md
+
   MODO EGM (4 ms por UDP; RWS sigue igual · docs/EGM_SEGUIMIENTO.md)
-    ./brazo.sh egm             TODO con el robot: sesión RWS + nodo irb120_egm + RViz (pestaña «EGM»).
+    ./brazo.sh egm             TODO con el robot (AUTO): sesión RWS + nodo irb120_egm + RViz (pestaña «EGM»).
+                               --manual: en manual reducido (Activar → Conceder → habilitador + Start)
                                Al activar EGM, Mover y Trayectorias del panel salen por EGM.
                                La 1.ª vez revisa/instala por RWS el dispositivo UDPUC y LabEgm (--configurar fuerza)
     ./brazo.sh egm --simulado  lo mismo SIN robot: IRC5 EGM simulado a 4 ms en localhost (--sin-rviz: sin ventanas)
@@ -78,6 +96,10 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
   OTROS
     ./brazo.sh compilar        compila el panel «IRB 120» de RViz (una vez, o tras cambiarlo)
     ./brazo.sh pruebas         pruebas offline (sin robot ni red)
+    ./brazo.sh vision          banco de visión (usar --help)
+    ./brazo.sh vision escena   mesa y cámara en RViz (dominio simulado por defecto)
+    ./brazo.sh vision-ros launch irb120_vision captura.launch.py perfil:=F.yaml
+                               inicia captura desde el paquete compilado con el Python de ROS
     ./brazo.sh ayuda           esta ayuda y los pasos del FlexPendant
 
 FLEXPENDANT · MANUAL (motores ON mientras se sostiene el habilitador)
@@ -102,6 +124,37 @@ EOF
 
 case "$cmd" in
   ayuda|help|-h|--help) ayuda ;;
+  prelab)
+    # Chequeo SIN robot antes de ir al laboratorio (≈ 5 min): entorno ROS, panel compilado, pruebas, EGM simulado.
+    set +e
+    ok=(); mal=()
+    paso() { local nombre="$1"; shift; printf '\n== %s\n' "$nombre"; if "$@"; then ok+=("$nombre"); else mal+=("$nombre"); fi; }
+    paso "Python 3.12 y entorno ~/ros_py312" bash -c '/usr/bin/python3.12 --version && "$HOME/ros_py312/bin/python" -c "import requests, numpy, yaml; print(\"venv OK\")"'
+    paso "ROS 2 Jazzy (rclpy, protobuf)" bash -c 'source /opt/ros/jazzy/setup.bash && "$HOME/ros_py312/bin/python" -c "import rclpy, google.protobuf; print(\"rclpy y protobuf OK\")"'
+    paso "matplotlib (figuras de evidencia)" /usr/bin/python3 -c "import matplotlib; print('matplotlib', matplotlib.__version__)"
+    paso "Panel de RViz compilado y al día" bash -c '
+      so=$(ls '"$here"'/install/irb120_rviz_panel/lib/*.so 2>/dev/null | head -1)
+      [[ -n "$so" ]] || { echo "sin compilar: ./brazo.sh compilar"; exit 1; }
+      nuevo=$(find '"$here"'/src/irb120_rviz_panel -newer "$so" -name "*.[ch]pp" | head -3)
+      [[ -z "$nuevo" ]] || { echo "fuentes más nuevas que el panel compilado: ./brazo.sh compilar"; echo "$nuevo"; exit 1; }
+      echo "panel compilado: $so"'
+    paso "Módulos RAPID ≤ 4900 caracteres" bash -c '
+      for m in '"$here"'/src/irb120_control/rapid/rws_mover/LabJointRws.mod '"$here"'/src/irb120_control/rapid/rws_mover/LabJointRws_v4.mod '"$here"'/src/irb120_control/rapid/egm/LabEgm.mod; do
+        n=$(wc -c < "$m"); printf "  %-22s %5d\n" "$(basename "$m")" "$n"; [[ $n -le 4900 ]] || exit 1; done'
+    paso "Firewall no bloquea EGM (UDP 6510)" bash -c '
+      if grep -qs "^ENABLED=yes" /etc/ufw/ufw.conf; then
+        echo "ufw ACTIVO: los paquetes del IRC5 no llegarían. Abrir solo el puerto EGM para el robot:"
+        echo "  sudo ufw allow from 192.168.125.1 to any port 6510 proto udp"; exit 1; fi
+      echo "ufw desactivado: el puerto 6510/UDP queda libre"'
+    paso "Pruebas offline (brazo pruebas)" "$here/brazo.sh" pruebas
+    paso "Autoprueba EGM simulada (250 Hz)" "$here/brazo.sh" egm-prueba
+    printf '\n== Red del robot (informativo: en casa es normal que no esté)\n'
+    ip -br addr | grep -E '192\.168\.125\.' || echo "   sin interfaz en 192.168.125.x (conectar el cable al X2 Service en el laboratorio)"
+    printf '\n================ RESUMEN PRELAB ================\n'
+    for x in "${ok[@]}"; do echo "  BIEN   $x"; done
+    for x in "${mal[@]}"; do echo "  FALLA  $x"; done
+    if [[ ${#mal[@]} -eq 0 ]]; then echo "Todo listo para el laboratorio: seguir docs/PROTOCOLO_LABORATORIO_EGM.md"; exit 0; fi
+    echo "Corregir lo que FALLA antes de ir."; exit 1 ;;
   enlace)
     echo "== IP de la PC en la red del robot (192.168.125.x)"
     ip -br addr | grep -E '192\.168\.125\.' || echo "   NINGUNA: conectar el cable al puerto X2 Service y esperar el DHCP."
@@ -188,13 +241,14 @@ case "$cmd" in
     exec /usr/bin/python3 -m irb120_control.plc.simulador "$@" ;;
   egm|egm-prueba)
     # Modo EGM: nodo irb120_egm (UDP 4 ms) junto a la sesión RWS de siempre. docs/EGM_SEGUIMIENTO.md
-    simulado=0; sinrviz=0; configurar=0; vision=""; args=()
+    simulado=0; sinrviz=0; configurar=0; manual=0; vision=""; args=()
     [[ "$cmd" == egm-prueba ]] && { simulado=1; sinrviz=1; }
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --simulado) simulado=1 ;;
         --sin-rviz) sinrviz=1 ;;
         --configurar) configurar=1 ;;
+        --manual) manual=1 ;;
         --vision) vision="$2"; shift ;;
         *) args+=("$1") ;;
       esac
@@ -244,11 +298,17 @@ case "$cmd" in
       # en segundo plano + wait: una señal al script cierra todo enseguida (bash no espera al panel)
       "$here/iniciar.sh" panel --simulado "${extra[@]}" "${args[@]}" & pids+=($!)
       wait "${pids[-1]}" || true
+    elif [[ $manual == 1 ]]; then
+      echo "MANUAL REDUCIDO: Activar EGM en RViz → «Conceder» en el FlexPendant → habilitador + Start."
+      "$here/iniciar.sh" panel --analisis --host "$host" "${args[@]}"
     else
       "$here/iniciar.sh" panel --auto --analisis --host "$host" "${args[@]}"
     fi ;;
   egm-configurar)
-    exec "$here/iniciar.sh" egm_configurar --host "$host" --con-modulo "$@" ;;
+    set +e
+    "$here/iniciar.sh" egm_configurar --host "$host" --con-modulo "$@"; rc=$?
+    [[ $rc == 0 && " $* " != *" --solo-leer "* ]] && { mkdir -p "$here/../salidas/egm"; touch "$here/../salidas/egm/configurado_$host.ok"; }
+    exit $rc ;;
   egm-verificar)
     dominio=120; args=()
     for a in "$@"; do [[ "$a" == --simulado ]] && dominio=121 || args+=("$a"); done
@@ -259,53 +319,94 @@ case "$cmd" in
   celda)
     # Lado robot de la celda PROFINET. Real: dominio 120, requiere el panel (`brazo sesion`) en otra terminal.
     # --simulado: dominio 121 y TODO en esta orden (panel simulado + RViz + nodos + PLC simulado por TCP en localhost).
-    dominio=120; simulado=0; sinrviz=0; args=(); plcargs=(); cfg=""; color=""; hab=()
+    dominio=120; dominio_solicitado=""; simulado=0; sinrviz=0; args=(); plcargs=(); cfg=""; color=""; perfil=""; puerto=""; hab=()
     while [[ $# -gt 0 ]]; do
       case "$1" in
-        --simulado) simulado=1; dominio=121 ;;
+        --simulado) simulado=1 ;;
+        --dominio-simulado)
+          dominio_solicitado="${2:?Falta el número de --dominio-simulado}"
+          shift ;;
         --sin-rviz) sinrviz=1 ;;
         --ciclico) plcargs+=(--ciclico) ;;
         --emergencia-caja) plcargs+=(--emergencia-caja "$2"); shift ;;
         --config) cfg="$2"; shift ;;
-        --color) color="$2"; shift ;;
+        --color) color="${2:?Falta la fuente de --color}"; shift ;;
+        --vision-perfil) perfil="${2:?Falta el archivo de --vision-perfil}"; shift ;;
+        --puerto) puerto="${2:?Falta el número de --puerto}"; shift ;;
         --habilitar) hab=(--habilitar) ;;
         *) args+=("$1") ;;
       esac
       shift
     done
+    if [[ -n "$dominio_solicitado" ]]; then
+      if [[ $simulado != 1 || ! "$dominio_solicitado" =~ ^[1-9][0-9]{0,2}$ ]] \
+        || (( dominio_solicitado > 166 || dominio_solicitado == 120 )); then
+        echo "--dominio-simulado requiere --simulado y un entero de 1 a 166 distinto de 120" >&2
+        exit 2
+      fi
+    fi
+    if [[ $simulado == 1 ]]; then dominio="${dominio_solicitado:-121}"; fi
     source /opt/ros/jazzy/setup.bash
     export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=$dominio
-    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion:$here/src/irb120_vision${PYTHONPATH:+:$PYTHONPATH}"
     py="${ROS_PY312:-$HOME/ros_py312/bin/python}"
-    log="$here/../salidas/demo"; mkdir -p "$log"
+    directorio_log="salidas/demo"
+    [[ -z "$dominio_solicitado" ]] || directorio_log+="/dominio_$dominio"
+    log="$here/../$directorio_log"
+    mkdir -p "$log"
     cel=(); [[ -n "$cfg" ]] && cel+=(--config "$cfg")
-    [[ -n "$color" ]] && colarg=(--fuente "$color") || colarg=()
+    colarg=(); fuente_celda=(); procesos=()
+    trap 'if (( ${#procesos[@]} )); then kill "${procesos[@]}" 2>/dev/null || true; wait "${procesos[@]}" 2>/dev/null || true; fi' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    if [[ -n "$perfil" ]]; then
+      if [[ -n "$color" && "$color" != camara ]]; then
+        echo "--vision-perfil requiere la fuente camara" >&2
+        exit 2
+      fi
+      color=camara
+      captura=(--perfil "$perfil")
+      if [[ $simulado == 1 ]]; then
+        captura+=(--solo-reproduccion)
+      else
+        captura+=(--solo-v4l2)
+      fi
+      "$py" -m irb120_vision.captura "${captura[@]}" --validar-perfil
+      "$py" -m irb120_vision.captura "${captura[@]}" > "$log/celda_vision.log" 2>&1 &
+      procesos+=("$!")
+      colarg+=(--vision-perfil "$perfil")
+      echo "Visión CW activa. Perfil $perfil. Registro en $directorio_log/celda_vision.log"
+    fi
+    if [[ -n "$color" ]]; then
+      colarg+=(--fuente "$color")
+      fuente_celda+=(--fuente-color "$color")
+    fi
     if [[ $simulado == 1 ]]; then
       [[ -z "$cfg" ]] && cel=(--config "$here/src/irb120_control/config/celda_profinet_demo.yaml")
-      puerto=2000
-      echo "DEMO DE LA CELDA SIN ROBOT NI PLC (dominio 121). Registros en salidas/demo/celda_*.log"
-      echo "Habilitada al inicio; color simulado. Cambiar: ./brazo.sh celda-orden --simulado color negro | fuente manual"
-      "$py" -m irb120_control.celda_profinet.nodo_io "${cel[@]}" --modo tcp --puerto $puerto > "$log/celda_io.log" 2>&1 &
-      p1=$!
-      "$py" -m irb120_control.celda_profinet.nodo_celda "${cel[@]}" "${hab[@]}" > "$log/celda_robot.log" 2>&1 &
-      p2=$!
+      puerto="${puerto:-2000}"
+      echo "DEMO DE LA CELDA SIN ROBOT NI PLC (dominio $dominio). Registros en $directorio_log/celda_*.log"
+      echo "Fuente inicial: ${color:-la indicada en la configuración}."
+      "$py" -m irb120_control.celda_profinet.nodo_io "${cel[@]}" --modo tcp --puerto "$puerto" > "$log/celda_io.log" 2>&1 &
+      procesos+=("$!")
+      "$py" -m irb120_control.celda_profinet.nodo_celda "${cel[@]}" "${hab[@]}" "${fuente_celda[@]}" > "$log/celda_robot.log" 2>&1 &
+      procesos+=("$!")
       "$py" -m irb120_control.celda_profinet.color.nodo_color "${cel[@]}" "${colarg[@]}" > "$log/celda_color.log" 2>&1 &
-      p3=$!
+      procesos+=("$!")
       sleep 1
-      "$py" -m irb120_control.celda_profinet.plc_simulado --puerto $puerto "${plcargs[@]}" > "$log/celda_plc.log" 2>&1 &
-      p4=$!
-      trap 'kill $p1 $p2 $p3 $p4 2>/dev/null; wait 2>/dev/null' EXIT INT TERM
+      "$py" -m irb120_control.celda_profinet.plc_simulado --puerto "$puerto" "${plcargs[@]}" > "$log/celda_plc.log" 2>&1 &
+      procesos+=("$!")
       extra=(); [[ $sinrviz == 1 ]] && extra=(--no-rviz --no-browser)
+      [[ -z "$dominio_solicitado" ]] || extra+=(--dominio-simulado "$dominio")
       "$here/brazo.sh" simulado "${extra[@]}" "${args[@]}"
     else
       [[ -n "${plcargs[*]}" ]] && { echo "--ciclico y --emergencia-caja solo valen con --simulado"; exit 2; }
       echo "Lado robot de la celda (dominio 120). El panel debe estar abierto: ./brazo.sh sesion (otra terminal)."
-      "$py" -m irb120_control.celda_profinet.nodo_celda "${cel[@]}" "${hab[@]}" > "$log/celda_robot.log" 2>&1 &
-      p2=$!
+      "$py" -m irb120_control.celda_profinet.nodo_celda "${cel[@]}" "${hab[@]}" "${fuente_celda[@]}" > "$log/celda_robot.log" 2>&1 &
+      procesos+=("$!")
       "$py" -m irb120_control.celda_profinet.color.nodo_color "${cel[@]}" "${colarg[@]}" > "$log/celda_color.log" 2>&1 &
-      p3=$!
-      trap 'kill $p2 $p3 2>/dev/null; wait 2>/dev/null' EXIT INT TERM
+      procesos+=("$!")
       echo "Registros: salidas/demo/celda_robot.log y celda_color.log. Habilitar la celda desde RViz (pestaña «Celda»)."
+      [[ -z "$puerto" ]] || args+=(--puerto "$puerto")
       "$py" -m irb120_control.celda_profinet.nodo_io "${cel[@]}" "${args[@]}"
     fi ;;
   celda-orden)
@@ -329,10 +430,29 @@ case "$cmd" in
   compilar)
     source /opt/ros/jazzy/setup.bash
     cd "$here"
-    exec colcon build --packages-select irb120_rviz_panel "$@" ;;
+    # La inspección de setup.py de esta versión de colcon también usa distutils
+    # en un subproceso. Limitar esa ruta de módulos al comando de compilación.
+    export PYTHONPATH="$PYTHONPATH:/usr/lib/python3/dist-packages"
+    herramienta_ros "$(command -v colcon)" build --packages-select irb120_rviz_panel irb120_vision "$@" ;;
+  vision)
+    for argumento in "$@"; do
+      if [[ "$argumento" == --buzon-simulado || "${1:-}" == escena ]]; then
+        source /opt/ros/jazzy/setup.bash
+        break
+      fi
+    done
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.banco "$@" ;;
+  vision-ros)
+    source /opt/ros/jazzy/setup.bash
+    if [[ -f "$here/install/local_setup.bash" ]]; then
+      source "$here/install/local_setup.bash"
+    fi
+    herramienta_ros /opt/ros/jazzy/bin/ros2 "$@" ;;
   pruebas)
     export PYTHONDONTWRITEBYTECODE=1
-    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion:$here/src/irb120_vision${PYTHONPATH:+:$PYTHONPATH}"
     py="${ROS_PY312:-$HOME/ros_py312/bin/python}"; [[ -x "$py" ]] || py=python3
     cd "$here"
     "$py" -m unittest discover -s src/irb120_control/test -p 'test_r[we]*.py' \
@@ -345,6 +465,7 @@ case "$cmd" in
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda_profinet*.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_egm*.py' \
-      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_vision_seguimiento.py' ;;
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_vision_seguimiento.py' \
+      && (source /opt/ros/jazzy/setup.bash && "$py" -m unittest discover -s src/irb120_vision/test -p 'test_*.py') ;;
   *) echo "Comando desconocido: $cmd"; echo; ayuda; exit 2 ;;
 esac

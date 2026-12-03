@@ -114,7 +114,7 @@ PestanaEgm::PestanaEgm(QWidget * padre)
   filaBotones->addWidget(activar_);
   filaBotones->addWidget(retener_);
   deslizador_ = new QSlider(Qt::Horizontal);
-  deslizador_->setRange(1, 30);
+  deslizador_->setRange(1, 100);   // misma escala que el panel: 100 % = 60 °/s
   deslizador_->setValue(10);
   valorVelocidad_ = new QLabel(QStringLiteral("10 %"));
   valorVelocidad_->setMinimumWidth(40);
@@ -148,7 +148,8 @@ PestanaEgm::PestanaEgm(QWidget * padre)
       publicarOrden(activo_ ? QStringLiteral("desactivar") : QStringLiteral("activar"));
     });
   connect(retener_, &QPushButton::clicked, this, [this]() {
-      publicarOrden(retenido_ ? QStringLiteral("soltar") : QStringLiteral("retener"));
+      // el botón sigue a la retención MANUAL (orden del operador), no a la espera normal sin orden
+      publicarOrden(retener_->property("manual").toBool() ? QStringLiteral("soltar") : QStringLiteral("retener"));
     });
   // La velocidad se publica 250 ms después del último cambio (no a cada píxel del deslizador).
   pausaVelocidad_.setSingleShot(true);
@@ -300,12 +301,16 @@ void PestanaEgm::refrescar()
     latencia_->setText(numero(egm_.value("latencia_ms"), 1, QStringLiteral(" ms")));
     const double perdidos = egm_.value("perdidos").toDouble();
     paquetes_->setText(QStringLiteral("%1 / %2").arg(entero(egm_.value("paquetes")), entero(egm_.value("perdidos"))));
-    paquetes_->setStyleSheet(perdidos > 0 ? ROJO : QString());
-    retencion_->setText(retenido_ ? QStringLiteral("SÍ") : QStringLiteral("no"));
-    retencion_->setStyleSheet(retenido_ ? ROJO : QString());
+    const double totales = egm_.value("paquetes").toDouble();
+    paquetes_->setStyleSheet(totales > 0 && perdidos / totales > 0.01 ? ROJO : QString());   // > 1 % perdidos
+    // «En espera» = sin orden en curso: el robot mantiene su postura (normal, no es una falla).
+    const bool espera = egm_.value("en_espera").toBool();
+    retencion_->setText(!retenido_ ? QStringLiteral("no") : espera ? QStringLiteral("en espera") : QStringLiteral("SÍ"));
+    retencion_->setStyleSheet(!retenido_ ? QString() : espera ? GRIS : ROJO);
     const QString motivo = egm_.value("motivo_retencion").toString();
-    motivo_->setText(motivo.isEmpty() ? QStringLiteral("—") : motivo);
-    motivo_->setStyleSheet(motivo.isEmpty() ? QString() : ROJO);
+    motivo_->setText(motivo.isEmpty() ? QStringLiteral("—")
+                     : espera ? QStringLiteral("sin orden en curso: mantiene la postura") : motivo);
+    motivo_->setStyleSheet(motivo.isEmpty() ? QString() : espera ? GRIS : ROJO);
     error_->setText(numero(egm_.value("error_seguimiento_deg"), 2, QStringLiteral(" °")));
     velocidad_->setText(numero(egm_.value("velocidad_pct"), 0, QStringLiteral(" %")));
     fuente_->setText(texto(egm_.value("fuente")));
@@ -317,7 +322,9 @@ void PestanaEgm::refrescar()
       l->setStyleSheet(QString());
     }
     activar_->setText(activo_ ? QStringLiteral("Desactivar") : QStringLiteral("Activar EGM"));
-    retener_->setText(retenido_ ? QStringLiteral("Soltar") : QStringLiteral("Retener"));
+    const bool manual = egm_.value("retenido_manual").toBool();
+    retener_->setProperty("manual", manual);
+    retener_->setText(manual ? QStringLiteral("Soltar") : QStringLiteral("Retener"));
     // El deslizador sigue al valor del nodo salvo que el operador lo esté moviendo.
     const QJsonValue vel = egm_.value("velocidad_pct");
     if (vel.isDouble() && !deslizador_->isSliderDown() && !pausaVelocidad_.isActive()) {

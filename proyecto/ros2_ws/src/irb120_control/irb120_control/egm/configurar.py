@@ -92,6 +92,40 @@ def comprobar(filas, dispositivo, ip_pc, puerto):
     return 'ausente', f'no existe el dispositivo UDPUC «{dispositivo}»'
 
 
+OPCIONES = '/rw/system/options'
+SISTEMA = '/rw/system'
+MARCAS_EGM = ('689-1', 'externally guided motion')
+
+
+def opcion_egm(sesion, base, timeout=5.):
+    """¿Tiene el controlador la opción 689-1 Externally Guided Motion? Solo lectura.
+
+    Devuelve ('si'|'no'|'desconocido', detalle). Nunca lanza: si RWS no da la lista, 'desconocido'."""
+    try:
+        r = sesion.get(base + OPCIONES, params={'json': '1'}, timeout=timeout, allow_redirects=False)
+    except Exception as exc:
+        return 'desconocido', f'no se pudo leer {OPCIONES}: {exc}'
+    if r.status_code != 200:
+        return 'desconocido', f'GET {OPCIONES}: HTTP {r.status_code}'
+    texto = r.text.lower()
+    if any(m in texto for m in MARCAS_EGM):
+        linea = next((l for l in re.findall(r'"([^"]*(?:689|guided motion)[^"]*)"', r.text, re.I)), '689-1')
+        return 'si', linea
+    if '"option"' in texto or 'options' in texto:
+        return 'no', 'la lista de opciones del controlador no incluye 689-1 Externally Guided Motion'
+    return 'desconocido', 'respuesta de opciones sin formato reconocible'
+
+
+def version_robotware(sesion, base, timeout=5.):
+    """RobotWare del controlador (texto) o None. Solo lectura."""
+    try:
+        r = sesion.get(base + SISTEMA, params={'json': '1'}, timeout=timeout, allow_redirects=False)
+        m = re.search(r'"rwversion(?:name)?"\s*:\s*"([^"]+)"', r.text) if r.status_code == 200 else None
+        return m.group(1) if m else None
+    except Exception:
+        return None
+
+
 def leer(sesion, base, timeout=5.):
     r = sesion.get(base + INSTANCIAS, params={'json': '1'}, timeout=timeout, allow_redirects=False)
     if r.status_code != 200:
@@ -168,6 +202,14 @@ def configurar(sesion, base, host, dispositivo='ROB_1', puerto=6510, ip_pc=None,
     """Devuelve {'estado': 'ok'|'ausente'|'distinto'|'cargado'|'pendiente_reinicio'|'verificado', 'ip_pc': …}."""
     ip_pc = ip_pc or detectar_ip_pc(host, interfaces)
     echo(f'IP de la PC en la red del robot: {ip_pc}')
+    rw = version_robotware(sesion, base)
+    if rw:
+        echo(f'RobotWare: {rw}')
+    opcion, detalle_opcion = opcion_egm(sesion, base)
+    echo(f'Opción EGM (689-1): {opcion} ({detalle_opcion}).')
+    if opcion == 'no':
+        raise Refused('El controlador NO tiene la opción 689-1 Externally Guided Motion: EGM no puede funcionar en '
+                      'este robot. Seguir con el modo RWS (brazo sesion) y consultarlo con el docente.')
     estado, detalle = comprobar(leer(sesion, base), dispositivo, ip_pc, puerto)
     echo(f'Configuración UDPUC: {estado} ({detalle}).')
     if estado == 'ok' or solo_leer:

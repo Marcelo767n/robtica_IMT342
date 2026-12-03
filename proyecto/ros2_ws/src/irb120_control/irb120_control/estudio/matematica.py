@@ -9,6 +9,7 @@ import io
 import os
 import re
 import shutil
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -395,21 +396,28 @@ def _fig_mathtext(latex, tamano, color, fondo):
     return fig
 
 
+# El intérprete de fórmulas de matplotlib (mathtext/pyparsing) NO es seguro entre hilos: el Estudio dibuja en
+# hilos de fondo y dos dibujos a la vez corrompían el análisis («ParseException … at char 0»). Se serializa.
+DIBUJO = threading.RLock()
+
+
 def figura_bloque(bloque, tamano=18, oscuro=False, usetex=None):
     """Figure (sin pyplot) con el LaTeX del bloque, del tamaño justo del contenido.
 
     usetex=None -> usar_latex(); True/False fuerza la ruta (False = respaldo mathtext).
     """
     color, fondo = OSCURO if oscuro else CLARO
-    if usetex is None:
-        usetex = usar_latex()
-    elif usetex:
-        usetex = _prueba_usetex()
-    return (_fig_usetex if usetex else _fig_mathtext)(bloque.latex, tamano, color, fondo)
+    with DIBUJO:
+        if usetex is None:
+            usetex = usar_latex()
+        elif usetex:
+            usetex = _prueba_usetex()
+        return (_fig_usetex if usetex else _fig_mathtext)(bloque.latex, tamano, color, fondo)
 
 
 def png_bloque(bloque, ruta, tamano=18, oscuro=False, usetex=None):
-    figura_bloque(bloque, tamano, oscuro, usetex).savefig(ruta, dpi=DPI, facecolor='auto')
+    with DIBUJO:
+        figura_bloque(bloque, tamano, oscuro, usetex).savefig(ruta, dpi=DPI, facecolor='auto')
     return ruta
 
 
@@ -421,6 +429,7 @@ def png_bytes_bloque(bloque, tamano=18, oscuro=False, usetex=None):
     clave = (bloque.latex, tamano, bool(oscuro), usar_latex() if usetex is None else bool(usetex))
     if clave not in _CACHE_PNG:
         buf = io.BytesIO()
-        figura_bloque(bloque, tamano, oscuro, usetex).savefig(buf, format='png', dpi=DPI, facecolor='auto')
+        with DIBUJO:
+            figura_bloque(bloque, tamano, oscuro, usetex).savefig(buf, format='png', dpi=DPI, facecolor='auto')
         _CACHE_PNG[clave] = buf.getvalue()
     return _CACHE_PNG[clave]

@@ -10,6 +10,7 @@ import argparse
 import json
 import math
 import time
+from uuid import uuid4
 
 import rclpy
 from rclpy.node import Node
@@ -42,6 +43,7 @@ class NodoCelda(Node):
         self.fuente_color, self.etapa_plc = cfg['color']['fuente'], 0
         self.ultimas_salidas, self.t_salidas = None, 0.
         self.ultimo_estado = {}
+        self.sesion = uuid4().hex
         self.pub_salidas = self.create_publisher(String, '/irb120/celda/robot_salidas', 10)
         self.pub_solicitud = self.create_publisher(String, '/irb120/celda/color_solicitud', 10)
         self.pub_orden = self.create_publisher(String, '/irb120/panel/orden', 10)
@@ -72,7 +74,7 @@ class NodoCelda(Node):
 
     def _color(self, msg):
         d = _json(msg)
-        if d is not None:
+        if d is not None and d.get('sesion', self.sesion) == self.sesion:
             self.color = d
             self.fuente_color = d.get('fuente', self.fuente_color)
 
@@ -102,7 +104,12 @@ class NodoCelda(Node):
             self.get_logger().info(f'Orden al brazo: {json.dumps(o)[:200]}')
             self.pub_orden.publish(String(data=json.dumps(o)))
         for s in salida.color_solicitudes:
-            self.pub_solicitud.publish(String(data=json.dumps(s)))
+            self.pub_solicitud.publish(String(data=json.dumps({**s, 'sesion': self.sesion})))
+        if self.ultimo_estado.get('fase') == 'lectura' and salida.estado['fase'] != 'lectura':
+            self.color = None
+            self.pub_solicitud.publish(String(data=json.dumps({
+                'cancelar': True, 'sesion': self.sesion,
+            })))
         cuerpo = dict(salida.rb, fase_codigo=codigo_fase(salida.estado['fase']))
         if salida.pinza is not None:
             cuerpo[PINZA] = salida.pinza
@@ -122,10 +129,13 @@ def main(argv=None):
     p.add_argument('--config', default=None, help='YAML que se superpone a config/celda_profinet.yaml')
     p.add_argument('--habilitar', action='store_true', help='arranca habilitada (por defecto lo manda RViz)')
     p.add_argument('--carpeta', default='salidas/trayectorias', help='carpeta de trayectorias NN_*.json')
+    p.add_argument('--fuente-color', choices=('manual', 'simulado', 'camara'))
     args, resto = p.parse_known_args(argv)
     from irb120_conexion.rutas import PROJECT
     from irb120_control.celda import config as catalogo
     cfg = config.cargar(args.config)
+    if args.fuente_color:
+        cfg['color']['fuente'] = args.fuente_color
     rutas = catalogo.rutas({}, args.carpeta, PROJECT)
     archivo_de = lambda n: rutas[n].name if n in rutas else None
     rclpy.init(args=resto)

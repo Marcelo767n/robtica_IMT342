@@ -23,7 +23,10 @@ PERIODO_S = .02           # zanahoria a 50 Hz
 MEDIDA_VIGENCIA_S = .5
 LLEGADA_DEG = .02         # = ARRIVAL_DEG de rws_mover
 ASENTAMIENTO_S = 5.       # tiempo máximo para asentarse tras terminar la zanahoria
-EGM_VEL_POR_PCT = .3      # % del panel → % del limitador EGM (vel_max_deg_s 200 al 100 %): 60/200
+ADELANTO_DEG = 5.         # la zanahoria nunca va más de esto por delante de la postura medida
+ATASCO_S = 3.             # si el robot no sigue a la zanahoria durante esto, se rechaza el tramo
+NO_LLEGA_DEG = .5         # tras asentarse, más error que esto = no llegó (retenido, límite…)
+EGM_VEL_POR_PCT = 1.      # misma escala que el panel: 100 % = 60 °/s (config/egm.yaml vel_max_deg_s)
 
 
 def perfil(u):
@@ -128,11 +131,18 @@ class MoverEgm:
     def step_limit(self):
         return 360.
 
+    def ready(self, state):
+        """Con EGM solo importa lo que impide mover por EGM: motores encendidos y no manual al 100 %.
+
+        Los avisos sobre el módulo LabJointRws (variante, AUTO…) no afectan al movimiento por EGM."""
+        problemas = self.interno.ready(state)
+        return [p for p in problemas if p.startswith(('motores', 'modo manual 100'))]
+
     # ---------- velocidad ----------
     def set_speed(self, pct):
         valor = self.interno.set_speed(pct)
         self.pct = int(valor)
-        self.publicar_orden({'accion': 'velocidad', 'valor': max(1., min(30., self.pct * EGM_VEL_POR_PCT))})
+        self.publicar_orden({'accion': 'velocidad', 'valor': max(1., min(100., self.pct * EGM_VEL_POR_PCT))})
         return valor
 
     # ---------- movimiento ----------
@@ -163,27 +173,41 @@ class MoverEgm:
                 return [a + (b - a) * s for a, b in zip(q0, goal)]
         self.seq += 1
         self.publicar_orden({'accion': 'soltar'})
-        echo(f'EGM {tipo}: {duracion:.1f} s al {self.pct} % → ' + ', '.join(f'{v:.3f}' for v in goal))
-        inicio = self.reloj()
-        limite = inicio + max(timeout, duracion + self.asentamiento_s)
+        echo(f'EGM {tipo}: ≈ {duracion:.1f} s al {self.pct} % → ' + ', '.join(f'{v:.3f}' for v in goal))
+        # La zanahoria avanza con el tiempo, pero SOLO si el robot la va siguiendo (a ≤ ADELANTO_DEG): nunca se
+        # escapa y el limitador del nodo nunca ve un salto. Si el robot no sigue (retenido, límite) se rechaza.
+        s, t_previo = 0., self.reloj()
+        t_avance = t_previo
         while True:
             self._cancelado(echo)
-            u = 1. if duracion <= 0 else (self.reloj() - inicio) / duracion
-            self.publicar_q(punto(perfil(u)))
-            if u >= 1.:
+            q = self._q()
+            ahora = self.reloj()
+            dt, t_previo = ahora - t_previo, ahora
+            actual = punto(perfil(s))
+            if max(abs(a - b) for a, b in zip(actual, q)) <= ADELANTO_DEG:
+                s = 1. if duracion <= 0 else min(1., s + dt / duracion)
+                t_avance = ahora
+            elif ahora - t_avance > ATASCO_S:
+                self.publicar_q(q)              # deja de tirar: el objetivo pasa a ser donde está
+                raise Refused(f'EGM: el robot no sigue la consigna desde hace {ATASCO_S:g} s (queda a '
+                              f'{max(abs(a - b) for a, b in zip(actual, q)):.1f}°). Ver el motivo en la pestaña '
+                              '«EGM» (retenido, límite, altura…).')
+            self.publicar_q(punto(perfil(s)))
+            if s >= 1.:
                 break
             self.sleep(PERIODO_S)
+        inicio = self.reloj()
         while True:                            # asentamiento: el objetivo ya es el destino
             self._cancelado(echo)
             self.publicar_q(list(goal))
             q = self._q()
             error = max(abs(a - b) for a, b in zip(q, goal))
-            if error <= self.llegada_deg:
+            if error <= self.llegada_deg or self.reloj() - inicio > self.asentamiento_s:
                 break
-            if self.reloj() > limite or self.reloj() - inicio > duracion + self.asentamiento_s:
-                break                          # move_tramo/move_to deciden si corrigen o rechazan
             self.sleep(PERIODO_S)
         echo(f'  falta {error:7.3f}° | robot: llegada (EGM)')
+        if error > NO_LLEGA_DEG:
+            raise Refused(f'EGM: el robot no llegó al destino (falta {error:.2f}°). Ver el motivo en la pestaña «EGM».')
         return {'seq': self.seq, 'code': 2, 'joints_deg': q, 'max_error_deg': error}
 
     def _cancelado(self, echo):

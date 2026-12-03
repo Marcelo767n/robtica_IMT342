@@ -107,14 +107,56 @@ class MoverEgmTests(unittest.TestCase):
         m, _, ords, interno = mover_instantaneo()
         m.set_speed(50)
         self.assertEqual(interno.pct, 50)
-        self.assertEqual(ords[-1], {'accion': 'velocidad', 'valor': 15.})
+        self.assertEqual(ords[-1], {'accion': 'velocidad', 'valor': 50.})   # misma escala que el panel
         m.set_speed(100)
-        self.assertEqual(ords[-1]['valor'], 30.)               # tope del modo EGM
+        self.assertEqual(ords[-1]['valor'], 100.)
 
     def test_no_llega_devuelve_error_para_que_move_tramo_decida(self):
-        m, *_ = mover_instantaneo(retraso=lambda q: [v - .5 for v in q])
+        m, *_ = mover_instantaneo(retraso=lambda q: [v - .3 for v in q])
         r = m.send([[5., 0., 0., 0., 30., 0.], [9e9] * 6], echo=lambda *_: None)
-        self.assertAlmostEqual(r['max_error_deg'], .5, places=6)
+        self.assertAlmostEqual(r['max_error_deg'], .3, places=6)     # pequeño: move_tramo corrige
+
+    def test_lejos_del_destino_rechaza(self):
+        m, *_ = mover_instantaneo(retraso=lambda q: [v - 2. for v in q])
+        with self.assertRaises(Refused) as ctx:
+            m.send([[5., 0., 0., 0., 30., 0.], [9e9] * 6], echo=lambda *_: None)
+        self.assertIn('no llegó', str(ctx.exception))
+
+    def test_movimiento_largo_al_60_no_se_escapa_ni_se_retiene(self):
+        """Caso del 28/11: J1 48°, J3 −53°… al 60 %. Antes la zanahoria se adelantaba > 40° y el nodo retenía."""
+        reloj = RelojFalso()
+        interno = SimulatedMover()
+        estado = {'q': list(REPOSO)}
+        adelantos = []
+
+        def robot_con_limite(q):        # sigue al objetivo a 36 °/s como máximo (el limitador del nodo)
+            paso = 36. * .02
+            estado['q'] = [a + max(-paso, min(paso, b - a)) for a, b in zip(estado['q'], q)]
+            adelantos.append(max(abs(a - b) for a, b in zip(q, estado['q'])))
+            m.medida(estado['q'])
+        m = MoverEgm(interno, robot_con_limite, lambda c: None, reloj=reloj, sleep=reloj.dormir)
+        m.pct = 60
+        m.medida(REPOSO)
+        destino = [48.35, 40.41, -53.06, -46.51, 63.12, 54.82]
+        r = m.send([destino, [9e9] * 6], echo=lambda *_: None)
+        self.assertLessEqual(r['max_error_deg'], .02)
+        self.assertLess(max(adelantos), 40.)            # nunca dispararía la regla de «salto» del nodo
+        self.assertLessEqual(max(adelantos), 5. + .72 + 1e-9)
+
+    def test_robot_que_no_sigue_rechaza_con_motivo(self):
+        reloj = RelojFalso()
+        m = MoverEgm(SimulatedMover(), lambda q: m.medida(REPOSO), lambda c: None, reloj=reloj, sleep=reloj.dormir)
+        m.medida(REPOSO)                                 # el robot se queda quieto (retenido)
+        with self.assertRaises(Refused) as ctx:
+            m.send([[40., 0., 0., 0., 30., 0.], [9e9] * 6], echo=lambda *_: None)
+        self.assertIn('no sigue la consigna', str(ctx.exception))
+
+    def test_listo_solo_mira_lo_que_importa_a_egm(self):
+        m, _, _, interno = mover_instantaneo()
+        interno.ready = lambda st: ['RAPID detenido: PP to Routine → ServidorPC, Start y pulsar «Iniciar»',
+                                    'ServidorPC no está activo (rbActivo=0): arrancarlo',
+                                    'motores motoroff: mantener el habilitador (manual) o Motors On (AUTO)']
+        self.assertEqual(m.ready({}), ['motores motoroff: mantener el habilitador (manual) o Motors On (AUTO)'])
 
     def test_camino_lineal_es_recto(self):
         np_, dh, _, transforms = kinematics()

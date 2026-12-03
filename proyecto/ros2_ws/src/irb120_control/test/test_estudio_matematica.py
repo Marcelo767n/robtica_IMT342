@@ -75,8 +75,9 @@ class BloquesTest(unittest.TestCase):
 class RenderTest(unittest.TestCase):
     def _png(self, bloque, **kw):
         buf = io.BytesIO()
-        fig = m.figura_bloque(bloque, tamano=14, **kw)
-        fig.savefig(buf, format='png', dpi=m.DPI)
+        with m.DIBUJO:   # matplotlib/mathtext no es seguro entre hilos (el Estudio dibuja en hilos de fondo)
+            fig = m.figura_bloque(bloque, tamano=14, **kw)
+            fig.savefig(buf, format='png', dpi=m.DPI)
         self.assertGreater(len(buf.getvalue()), 1000)
         self.assertGreater(fig.get_size_inches().min(), .3)
 
