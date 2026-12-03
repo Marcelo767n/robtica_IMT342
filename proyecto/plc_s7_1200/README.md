@@ -145,3 +145,9 @@ Con PLC real: poner la IP de la PC en `IpPC`; abrir el puerto 2000 TCP en el fir
 - Cablear el paro de emergencia y las protecciones de la celda por el circuito de seguridad del IRC5 (y, si se requiere, un relé/PLC de seguridad aparte).
 - La parada física del ejemplo usa contacto NC (`ParadaOK`): cable roto = parada.
 - Probar siempre primero en simulado y con velocidad baja.
+
+## Celda de clasificación (proyecto final IMT-343)
+
+- Traspaso para trabajar en Windows con TIA Portal: [`../docs/TRASPASO_WINDOWS_TIA_PORTAL.md`](../docs/TRASPASO_WINDOWS_TIA_PORTAL.md)
+- Emulador del lado robot para probar el PLC sin ROS: `herramientas/pc_robot_simulado.py`
+- Los archivos `FB_IRB120_PC.scl`, `UDT_IRB120_*.udt` y `OB1_ejemplo.scl` son del diseño TCP anterior (otro telegrama).
