@@ -6,6 +6,7 @@ y Marcelo Navarro. Estado y entregables: [README.md](README.md); contexto detall
 
 ## Reglas de trabajo
 
+- Para la **celda de clasificación IMT-343** y TIA Portal, trabaja en `proyectoPLC` y consulta el [traspaso PLC–Ubuntu](plc_s7_1200/TRASPASO_CLAUDE.md). La indicación de `main` del proyecto de robótica general no se aplica a ese trabajo.
 - Idioma: español en código, comentarios, documentos y mensajes de commit.
 - Git: repositorio `~/Documentos/robtica_IMT342` (GitHub `Marcelo767n/robtica_IMT342`), rama `main`; este proyecto vive en
   `proyecto/` (historial importado del repositorio anterior `robotica-IMT342`). No dejar trabajo en ramas `claude/*`. Sin línea de
