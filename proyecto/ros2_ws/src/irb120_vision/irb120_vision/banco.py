@@ -118,6 +118,39 @@ def cuadros_en(directorio):
     return cuadros
 
 
+def preparar_proyeccion(args):
+    from .objetivo import ProyeccionTapa
+
+    calibracion = getattr(args, 'calibracion', None)
+    z_mm = getattr(args, 'z_tapa_mm', None)
+    medidas_mm = getattr(args, 'tapa_mm', None)
+    if calibracion is None and z_mm is None and medidas_mm is None:
+        return None
+    if calibracion is None or z_mm is None or medidas_mm is None:
+        raise ValueError('La posición en Base requiere --calibracion, --z-tapa-mm y --tapa-mm juntos')
+    return ProyeccionTapa(calibracion, z_mm, medidas_mm, args.tolerancia_mm)
+
+
+def posicion_lectura(motor, resultado, proyeccion):
+    from .objetivo import comprobar_estabilidad
+
+    posicion = dict(centro_px=None, sello_cuadro_s=None, posicion_base=None,
+                    motivo_posicion='lectura_no_segura')
+    if resultado['resultado'] == 'no_seguro':
+        return posicion
+    _, centro, sello = motor.muestras_tapa[-1]
+    posicion.update(centro_px=centro.tolist(), sello_cuadro_s=sello, motivo_posicion='sin_calibracion')
+    if proyeccion is not None:
+        try:
+            mediciones = [proyeccion.medir(mascara) for mascara, _, _ in motor.muestras_tapa]
+            comprobar_estabilidad(mediciones)
+        except (ValueError, cv2.error) as exc:
+            posicion.update(motivo_posicion='geometria_rechazada', error_posicion=str(exc))
+        else:
+            posicion.update(posicion_base=mediciones[-1], motivo_posicion='ok')
+    return posicion
+
+
 def ajustar(args):
     perfil, base = cargar(args.perfil)
     salida = Path(args.salida).resolve()
@@ -156,7 +189,8 @@ def ajustar(args):
 
 def ensayar(args):
     perfil, base = cargar(args.perfil)
-    motor = Lectura(detector(perfil, base), perfil)
+    proyeccion = preparar_proyeccion(args)
+    motor = Lectura(detector(perfil, base), perfil, guardar_posicion=True)
     if args.rafaga:
         lista = {i: cuadros_en(d) for i,d in enumerate(args.rafaga, 1)}
         esperados = {}
@@ -176,6 +210,7 @@ def ensayar(args):
     if not lista or set(lista) != set(esperados) or any(v not in ('negro', 'blanco', 'no_seguro') for v in esperados.values()):
         raise ValueError('Cada parada debe tener una etiqueta esperada válida')
     aciertos = 0
+    rechazos_geometria = 0
     inicio = time.perf_counter()
     directorio = Path(args.evidencia) if args.evidencia else None
     if directorio:
@@ -193,7 +228,10 @@ def ensayar(args):
         resultado = motor.consultar(perfil['lectura']['plazo_local_s']+1)
         esperado = esperados.get(ident)
         aciertos += resultado['resultado'] == esperado
-        fila = dict(resultado, motivo=motor.motivo, ultimo_cuadro=ultimo_motivo, esperado=esperado)
+        posicion = posicion_lectura(motor, resultado, proyeccion)
+        rechazos_geometria += posicion['motivo_posicion'] == 'geometria_rechazada'
+        fila = dict(resultado, motivo=motor.motivo, ultimo_cuadro=ultimo_motivo, esperado=esperado,
+                    **posicion)
         print(json.dumps(fila, ensure_ascii=False))
         if directorio:
             # Foto anotada del último cuadro; la decisión agrega toda la ventana.
@@ -208,7 +246,9 @@ def ensayar(args):
             with (directorio / 'resultados.jsonl').open('a', encoding='utf-8') as f:
                 f.write(json.dumps(fila, ensure_ascii=False)+'\n')
     print(f'{aciertos}/{len(esperados)} etiquetas coinciden. Tiempo de procesamiento offline: {time.perf_counter()-inicio:.3f} s.')
-    return 0 if aciertos == len(esperados) else 1
+    if rechazos_geometria:
+        print(f'{rechazos_geometria} lecturas con geometría rechazada.')
+    return 0 if aciertos == len(esperados) and not rechazos_geometria else 1
 
 
 def probar_camara(args):
@@ -217,7 +257,8 @@ def probar_camara(args):
     perfil, base = cargar(args.perfil)
     if perfil['captura']['origen'] != 'v4l2':
         raise ValueError('probar-camara requiere un perfil v4l2')
-    motor = Lectura(detector(perfil, base), perfil)
+    proyeccion = preparar_proyeccion(args)
+    motor = Lectura(detector(perfil, base), perfil, guardar_posicion=True)
     evidencia = Path(args.evidencia).expanduser()
     evidencia.mkdir(parents=False, exist_ok=False)
     camara = None
@@ -256,6 +297,7 @@ def probar_camara(args):
     finally:
         if camara is not None:
             camara.cerrar()
+    posicion = posicion_lectura(motor, resultado, proyeccion)
     latencia = time.monotonic() - inicio
     if imagen is not None:
         guardar_png(evidencia / 'fotograma.png', imagen)
@@ -266,11 +308,20 @@ def probar_camara(args):
             if medicion.mascara_util is not None:
                 guardar_png(evidencia / 'mascara_util.png', medicion.mascara_util)
     fila = dict(resultado, motivo=motor.motivo, ultimo_motivo=ultimo_motivo,
-                latencia_s=round(latencia, 6), esperado=args.etiqueta, error=error)
+                latencia_s=round(latencia, 6), esperado=args.etiqueta, error=error, **posicion)
     with (evidencia / 'resultados.jsonl').open('x', encoding='utf-8') as archivo:
         archivo.write(json.dumps(fila, ensure_ascii=False) + '\n')
     print(json.dumps(fila, ensure_ascii=False))
-    return 1 if error or (args.etiqueta is not None and resultado['resultado'] != args.etiqueta) else 0
+    if error or posicion['motivo_posicion'] == 'geometria_rechazada':
+        return 1
+    return int(args.etiqueta is not None and resultado['resultado'] != args.etiqueta)
+
+
+def argumentos_posicion(parser, *, requeridos=False):
+    parser.add_argument('--calibracion', type=Path, required=requeridos, help='YAML de cámara a Base')
+    parser.add_argument('--z-tapa-mm', type=float, required=requeridos, help='Altura de la tapa en Base')
+    parser.add_argument('--tapa-mm', type=float, nargs=2, required=requeridos, metavar=('LARGO', 'ANCHO'))
+    parser.add_argument('--tolerancia-mm', type=float, default=8., help='Tolerancia en los lados de la tapa')
 
 
 def main(argv=None):
@@ -300,10 +351,7 @@ def main(argv=None):
     origen.add_argument('--directo', action='store_true')
     objetivo.add_argument('--buzon-simulado', action='store_true')
     objetivo.add_argument('--perfil', type=Path, required=True)
-    objetivo.add_argument('--calibracion', type=Path, required=True)
-    objetivo.add_argument('--z-tapa-mm', type=float, required=True)
-    objetivo.add_argument('--tapa-mm', type=float, nargs=2, required=True, metavar=('LARGO', 'ANCHO'))
-    objetivo.add_argument('--tolerancia-mm', type=float, default=8.)
+    argumentos_posicion(objetivo, requeridos=True)
     objetivo.add_argument('--rpy-grados', type=float, nargs=3)
     objetivo.add_argument('--desfase-z-mm', type=float)
     objetivo.add_argument('--referencia-grados', type=float, nargs=6)
@@ -311,6 +359,24 @@ def main(argv=None):
     prueba.add_argument('--perfil', required=True, type=Path)
     prueba.add_argument('--evidencia', required=True)
     prueba.add_argument('--etiqueta', choices=('negro', 'blanco', 'no_seguro'))
+    argumentos_posicion(prueba)
+    seguimiento = sub.add_parser('seguir', help='Seguir una caja y comprobar el TCP en el banco local')
+    seguimiento.add_argument('--perfil', type=Path, required=True)
+    fuente = seguimiento.add_mutually_exclusive_group(required=True)
+    fuente.add_argument('--directo', action='store_true')
+    fuente.add_argument('--rafaga', type=Path, help='Carpeta de PNG en orden de captura')
+    fuente.add_argument('--video', type=Path)
+    seguimiento.add_argument('--vista', action='store_true', help='Mostrar la máscara y las referencias del TCP')
+    seguimiento.add_argument('--evidencia', type=Path, help='Directorio nuevo para JSONL e imagen final')
+    seguimiento.add_argument('--max-cuadros', type=int)
+    seguimiento.add_argument('--salto-max-px', type=float, default=40., help='Salto máximo entre cuadros asociados')
+    seguimiento.add_argument('--desfase-tcp-mm', type=float, nargs=3, metavar=('DX', 'DY', 'DZ'))
+    seguimiento.add_argument('--rpy-tcp-grados', type=float, nargs=3, metavar=('ROLL', 'PITCH', 'YAW'))
+    seguimiento.add_argument('--yaw-relativo-caja-grados', type=float, help='Desfase respecto al eje largo de la tapa')
+    seguimiento.add_argument('--tcp-medido-mm', type=float, nargs=3, metavar=('X', 'Y', 'Z'))
+    seguimiento.add_argument('--rpy-tcp-medido-grados', type=float, nargs=3, metavar=('ROLL', 'PITCH', 'YAW'))
+    seguimiento.add_argument('--limite-alineacion-mm', type=float, help='Error máximo entre TCP objetivo y medido')
+    argumentos_posicion(seguimiento)
     sonda = sub.add_parser('sondear', help='Consultar controles y opcionalmente guardar un PNG')
     sonda.add_argument('--dispositivo', required=True)
     sonda.add_argument('--fotograma', help='Ruta nueva PNG en carpeta existente')
@@ -329,6 +395,7 @@ def main(argv=None):
         if orden == 'ensayar':
             p.add_argument('--rafaga', nargs='+')
             p.add_argument('--evidencia', help='directorio nuevo con resultados por parada')
+            argumentos_posicion(p)
     args = parser.parse_args(argumentos)
     try:
         if args.orden == 'montaje':
@@ -340,9 +407,13 @@ def main(argv=None):
             return medir_objetivo(args)
         if args.orden == 'probar-camara':
             return probar_camara(args)
+        if args.orden == 'seguir':
+            from .seguimiento import seguir
+            return seguir(args)
         if args.orden == 'sondear':
             sondear(args)
-        elif args.orden == 'ensayar':
+            return 0
+        if args.orden == 'ensayar':
             return ensayar(args)
         if args.orden == 'ajustar':
             ajustar(args)

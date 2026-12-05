@@ -4,7 +4,7 @@ from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 import numpy as np
-from irb120_vision.banco import sondear
+from irb120_vision.banco import main, sondear
 
 
 class CamaraFalsa:
@@ -15,6 +15,13 @@ class CamaraFalsa:
 
 
 class SondearTest(unittest.TestCase):
+    @patch('irb120_vision.banco.recibir_camara')
+    @patch('irb120_vision.banco.sondear')
+    def test_cli_termina_despues_del_sondeo(self, consultar, recibir):
+        self.assertEqual(main(['sondear', '--dispositivo', '/dev/video4']), 0)
+        consultar.assert_called_once()
+        recibir.assert_not_called()
+
     @patch('irb120_vision.banco.cv2.VideoCapture')
     def test_fotograma_sin_sobrescribir(self, abrir):
         camara = CamaraFalsa(); abrir.return_value = camara

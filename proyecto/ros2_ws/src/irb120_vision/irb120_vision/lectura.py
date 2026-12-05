@@ -6,11 +6,12 @@ from .segmentacion import validar_parametros
 
 
 class Lectura:
-    def __init__(self, segmentador, config):
+    def __init__(self, segmentador, config, *, guardar_posicion=False):
         self.segmentador = segmentador
         self.p = config
         self.lp = config['lectura']
         self.fp = config['fotometria']
+        self.guardar_posicion = guardar_posicion
         validar_parametros('lectura', self.lp)
         validar_parametros('fotometria', self.fp)
         n, votos = int(self.lp['cuadros']), int(self.lp['votos_minimos'])
@@ -24,6 +25,7 @@ class Lectura:
         self.ultimo_sello = None
         self.referencia = None
         self.mediciones = []
+        self.muestras_tapa = []
         self.resultado = None
         self.motivo = 'cancelado'
 
@@ -58,6 +60,7 @@ class Lectura:
         seg = self.segmentador.segmentar(bgr)
         if seg.motivo != 'ok':
             self.mediciones.clear()
+            self.muestras_tapa.clear()
             self.referencia = None
             self.motivo = seg.motivo
             return
@@ -71,6 +74,7 @@ class Lectura:
             desplazamiento = np.linalg.norm(centro-centro_anterior)
             if iou < self.lp['iou_estabilidad_min'] or desplazamiento > self.lp['desplazamiento_max_px']:
                 self.mediciones.clear()
+                self.muestras_tapa.clear()
                 self.referencia = (mask, centro)
                 self.motivo = 'movimiento'
                 return
@@ -78,6 +82,8 @@ class Lectura:
             self.referencia = (mask, centro)
         medicion = medir(bgr, seg.mascara, self.fp)
         self.mediciones.append(medicion)
+        if self.guardar_posicion and medicion.resultado in ('negro', 'blanco'):
+            self.muestras_tapa.append((seg.mascara, centro, sello))
         self.motivo = medicion.motivo
         if len(self.mediciones) < self.lp['cuadros']:
             return

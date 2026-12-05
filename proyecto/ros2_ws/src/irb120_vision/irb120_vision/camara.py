@@ -1,7 +1,42 @@
 """Captura física V4L2 con comprobación de controles al abrir."""
+import fcntl
 import math
+import os
+import struct
 
 import cv2
+
+# VIDIOC_G_CTRL y VIDIOC_S_CTRL operan sobre struct v4l2_control (id y valor).
+OBTENER_CONTROL = 0xC008561B
+FIJAR_CONTROL = 0xC008561C
+CONTROLES_NATIVOS = {
+    'exposicion_auto': 0x009A0901,
+    'ganancia_auto': 0x00980912,
+    'balance_auto': 0x0098090C,
+    'exposicion': 0x00980911,
+    'ganancia': 0x00980913,
+}
+
+
+def aplicar_controles_nativos(dispositivo, valores):
+    try:
+        fd = os.open(dispositivo, os.O_RDWR | os.O_NONBLOCK)
+    except OSError as exc:
+        raise RuntimeError(f'No se pudieron abrir los controles de {dispositivo}: {exc.strerror}') from exc
+    try:
+        for nombre, control in CONTROLES_NATIVOS.items():
+            valor = valores[nombre]
+            try:
+                fcntl.ioctl(fd, FIJAR_CONTROL, struct.pack('Ii', control, valor))
+                respuesta = fcntl.ioctl(fd, OBTENER_CONTROL, struct.pack('Ii', control, 0))
+            except OSError as exc:
+                raise RuntimeError(f'Falló el control V4L2 {nombre}: {exc.strerror}') from exc
+            real = struct.unpack('Ii', respuesta)[1]
+            if real != valor:
+                raise RuntimeError(f'Control V4L2 {nombre}: solicitado {valor}, leído {real}')
+    finally:
+        os.close(fd)
+
 
 class CamaraV4L2:
     def __init__(self, perfil):
@@ -12,21 +47,31 @@ class CamaraV4L2:
         if (not isinstance(resolucion, list) or len(resolucion) != 2
                 or any(type(x) is not int or x <= 0 for x in resolucion)):
             raise ValueError('captura.resolucion_px requiere ancho y alto enteros positivos')
-        for nombre in ('exposicion_modo_manual', 'exposicion_manual', 'ganancia', 'balance_blancos_k'):
-            valor = perfil.get(nombre)
-            if type(valor) not in (int, float) or not math.isfinite(valor):
-                raise ValueError(f'captura.{nombre} requiere un valor numérico del driver')
         self.resolucion = tuple(resolucion)
+        self.nativos = perfil.get('controles_v4l2')
+        if self.nativos is None:
+            for nombre in ('exposicion_modo_manual', 'exposicion_manual', 'ganancia', 'balance_blancos_k'):
+                valor = perfil.get(nombre)
+                if type(valor) not in (int, float) or not math.isfinite(valor):
+                    raise ValueError(f'captura.{nombre} requiere un valor numérico del driver')
+        elif (not isinstance(self.nativos, dict) or set(self.nativos) != set(CONTROLES_NATIVOS)
+              or any(type(v) is not int or not 0 <= v < 2**31 for v in self.nativos.values())
+              or self.nativos['exposicion_auto'] != 1
+              or any(self.nativos[k] != 0 for k in ('ganancia_auto', 'balance_auto'))):
+            raise ValueError('controles_v4l2 exige exposición y ganancia nativas y desactivar los tres automatismos')
         self.controles = (
             (cv2.CAP_PROP_FRAME_WIDTH, 'ancho', resolucion[0], 0),
             (cv2.CAP_PROP_FRAME_HEIGHT, 'alto', resolucion[1], 0),
             (cv2.CAP_PROP_FPS, 'fps', perfil['fps'], 0.1),
-            (cv2.CAP_PROP_AUTO_EXPOSURE, 'exposición manual V4L2', perfil['exposicion_modo_manual'], 0.001),
-            (cv2.CAP_PROP_AUTO_WB, 'balance de blancos manual', 0, 0),
-            (cv2.CAP_PROP_EXPOSURE, 'exposición', perfil['exposicion_manual'], 0.01),
-            (cv2.CAP_PROP_GAIN, 'ganancia', perfil['ganancia'], 0.01),
-            (cv2.CAP_PROP_WB_TEMPERATURE, 'balance de blancos', perfil['balance_blancos_k'], 1),
         )
+        if self.nativos is None:
+            self.controles += (
+                (cv2.CAP_PROP_AUTO_EXPOSURE, 'exposición manual V4L2', perfil['exposicion_modo_manual'], 0.001),
+                (cv2.CAP_PROP_AUTO_WB, 'balance de blancos manual', 0, 0),
+                (cv2.CAP_PROP_EXPOSURE, 'exposición', perfil['exposicion_manual'], 0.01),
+                (cv2.CAP_PROP_GAIN, 'ganancia', perfil['ganancia'], 0.01),
+                (cv2.CAP_PROP_WB_TEMPERATURE, 'balance de blancos', perfil['balance_blancos_k'], 1),
+            )
         ganancia_fija = perfil.get('ganancia_fija', False)
         balance_fijo = perfil.get('balance_blancos_fijo', False)
         if type(ganancia_fija) is not bool or type(balance_fijo) is not bool:
@@ -55,7 +100,14 @@ class CamaraV4L2:
                     if not math.isclose(real, valor, rel_tol=0, abs_tol=tol):
                         raise RuntimeError(f'control {nombre}: solicitado {valor}, leído {real}')
                     self.efectivos[nombre] = real
-            except (RuntimeError, cv2.error):
+                if self.nativos is not None:
+                    # Verifica los controles con el sensor en marcha. Algunos drivers
+                    # devuelven el valor en caché antes de iniciar el flujo.
+                    if not self.captura.read()[0]:
+                        raise RuntimeError('No se pudo iniciar el flujo de la cámara')
+                    aplicar_controles_nativos(self.dispositivo, self.nativos)
+                    self.efectivos.update(self.nativos)
+            except (RuntimeError, OSError, cv2.error):
                 self.cerrar()
                 raise
         ok, imagen = self.captura.read()

@@ -5,6 +5,7 @@ from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 import cv2
+import yaml
 from irb120_vision.banco import probar_camara
 from irb120_vision.perfil import cargar
 
@@ -41,6 +42,9 @@ class PruebaCamara(unittest.TestCase):
             self.assertTrue((p/'mascara_util.png').exists())
             fila = json.loads((p/'resultados.jsonl').read_text())
             self.assertEqual(fila['resultado'], 'negro')
+            self.assertGreater(fila['centro_px'][0], 110)
+            self.assertEqual(fila['motivo_posicion'], 'sin_calibracion')
+            self.assertIsNone(fila['posicion_base'])
             self.assertGreaterEqual(fila['latencia_s'], 0)
             self.assertTrue(CamaraFalsa.instancia.cerrada)
             with self.assertRaises(FileExistsError): probar_camara(self.args)
@@ -51,7 +55,49 @@ class PruebaCamara(unittest.TestCase):
             self.assertEqual(probar_camara(self.args), 0)
             fila=json.loads((Path(self.args.evidencia)/'resultados.jsonl').read_text())
             self.assertEqual(fila['motivo'], 'plazo_vencido')
+            self.assertIsNone(fila['centro_px'])
+            self.assertIsNone(fila['posicion_base'])
             self.assertTrue(CamaraFalsa.instancia.cerrada)
+
+    def preparar_calibracion(self, lados):
+        self.args.calibracion = Path(self.tmp.name) / 'calibracion.yaml'
+        self.args.calibracion.write_text(yaml.safe_dump({
+            'version': 1, 'marco_base': 'base_link', 'marco_camara': 'camara_optica',
+            'unidad_traslacion': 'm',
+            'T_base_camara': [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, .3], [0, 0, 0, 1]],
+            'intrinsecos': {
+                'modelo': 'opencv_pinhole', 'resolucion_px': [224, 144],
+                'matriz_camara': [[200, 0, 112], [0, 200, 72], [0, 0, 1]],
+                'distorsion': [0, 0, 0, 0, 0],
+            },
+        }), encoding='utf-8')
+        self.args.z_tapa_mm = 100.
+        self.args.tapa_mm = lados
+        self.args.tolerancia_mm = 2.
+
+    def test_color_y_posicion_calibrada(self):
+        self.preparar_calibracion([69, 42])
+        with patch('irb120_vision.banco.cargar', return_value=(self.perfil, self.directorio)), \
+                patch('irb120_vision.camara.CamaraV4L2', CamaraFalsa):
+            self.assertEqual(probar_camara(self.args), 0)
+        fila = json.loads((Path(self.args.evidencia) / 'resultados.jsonl').read_text())
+        self.assertEqual(fila['resultado'], 'negro')
+        self.assertEqual(fila['motivo_posicion'], 'ok')
+        medida = fila['posicion_base']
+        self.assertEqual(medida['marco'], 'base_link')
+        for valor, esperado in zip(medida['centro_tapa_mm'], (.5, -1., 100.)):
+            self.assertAlmostEqual(valor, esperado, places=3)
+
+    def test_geometria_incompatible_conserva_color_y_rechaza_posicion_calibrada(self):
+        self.preparar_calibracion([120, 80])
+        with patch('irb120_vision.banco.cargar', return_value=(self.perfil, self.directorio)), \
+                patch('irb120_vision.camara.CamaraV4L2', CamaraFalsa):
+            self.assertEqual(probar_camara(self.args), 1)
+        fila = json.loads((Path(self.args.evidencia) / 'resultados.jsonl').read_text())
+        self.assertEqual(fila['resultado'], 'negro')
+        self.assertEqual(fila['motivo_posicion'], 'geometria_rechazada')
+        self.assertIsNotNone(fila['centro_px'])
+        self.assertIsNone(fila['posicion_base'])
 
     def test_fallo_cierra_y_registra(self):
         CamaraFalsa.fallo = True

@@ -78,31 +78,57 @@ def estimar_tapa(mascara, K, dist, T, z_mm, medidas_mm, tolerancia_mm):
             'rectangularidad': float(cobertura), 'vertices_xy_mm': vertices.tolist()}
 
 
+class ProyeccionTapa:
+    def __init__(self, calibracion, z_mm, medidas_mm, tolerancia_mm):
+        if (not np.isfinite([z_mm, *medidas_mm, tolerancia_mm]).all()
+                or min(medidas_mm) <= 0 or tolerancia_mm <= 0):
+            raise ValueError('Indica altura de tapa, lados positivos y tolerancia en mm')
+        datos, self.T = leer_extrinsecos(calibracion)
+        self.K, self.dist, self.resolucion = leer_intrinsecos(datos['intrinsecos'])
+        self.zona = datos.get('envolvente_medida_mm')
+        self.z_mm = z_mm
+        self.medidas_mm = medidas_mm
+        self.tolerancia_mm = tolerancia_mm
+
+    def medir(self, mascara):
+        if list(mascara.shape[::-1]) != self.resolucion:
+            raise ValueError('La resolución de la imagen difiere de la calibración')
+        medida = estimar_tapa(mascara, self.K, self.dist, self.T, self.z_mm,
+                              self.medidas_mm, self.tolerancia_mm)
+        if self.zona:
+            vertices = np.asarray(medida['vertices_xy_mm'])
+            if (np.any(vertices < np.asarray(self.zona['min'])[:2])
+                    or np.any(vertices > np.asarray(self.zona['max'])[:2])):
+                raise ValueError('La tapa excede la envolvente XY de calibración')
+        return medida
+
+
+def comprobar_estabilidad(mediciones):
+    centros = np.array([m['centro_tapa_mm'] for m in mediciones])
+    if np.max(np.linalg.norm(centros - centros[0], axis=1)) > 3.:
+        raise ValueError('El centro de la tapa varía más de 3 mm entre cuadros')
+    angulos = [m['yaw_eje_largo_mod_180_deg'] for m in mediciones]
+    if any(a is not None for a in angulos):
+        if any(a is None for a in angulos) or any(abs((a - angulos[0] + 90) % 180 - 90) > 5
+                                                  for a in angulos):
+            raise ValueError('La orientación de la tapa es inestable')
+
+
 def objetivo(args):
     from .banco import detector
     from .perfil import cargar, leer_imagen
 
     perfil, base = cargar(args.perfil)
-    datos, T = leer_extrinsecos(args.calibracion)
-    K, dist, tam = leer_intrinsecos(datos['intrinsecos'])
+    proyeccion = ProyeccionTapa(args.calibracion, args.z_tapa_mm, args.tapa_mm, args.tolerancia_mm)
     segmentador = detector(perfil, base)
-    zona = datos.get('envolvente_medida_mm')
 
     def estimar(imagen):
-        if list(imagen.shape[:2][::-1]) != tam:
+        if list(imagen.shape[:2][::-1]) != proyeccion.resolucion:
             raise ValueError('La resolución de la imagen difiere de la calibración')
         segmento = segmentador.segmentar(imagen)
         if segmento.mascara is None:
             raise ValueError(f'Segmentación rechazada: {segmento.motivo}')
-        medida = estimar_tapa(
-            segmento.mascara, K, dist, T, args.z_tapa_mm, args.tapa_mm, args.tolerancia_mm,
-        )
-        if zona:
-            vertices = np.asarray(medida['vertices_xy_mm'])
-            if (np.any(vertices < np.asarray(zona['min'])[:2])
-                    or np.any(vertices > np.asarray(zona['max'])[:2])):
-                raise ValueError('La tapa excede la envolvente XY de calibración')
-        return medida
+        return proyeccion.medir(segmento.mascara)
 
     if args.directo:
         from .camara import CamaraV4L2
@@ -117,14 +143,7 @@ def objetivo(args):
         finally:
             camara.cerrar()
         salida = mediciones[-1]
-        centros = np.array([m['centro_tapa_mm'] for m in mediciones])
-        if np.max(np.linalg.norm(centros - centros[0], axis=1)) > 3.:
-            raise ValueError('El centro de la tapa varía más de 3 mm entre cuadros')
-        angulos = [m['yaw_eje_largo_mod_180_deg'] for m in mediciones]
-        if any(a is not None for a in angulos):
-            if any(a is None for a in angulos) or any(abs((a - angulos[0] + 90) % 180 - 90) > 5
-                                                      for a in angulos):
-                raise ValueError('La orientación de la tapa es inestable')
+        comprobar_estabilidad(mediciones)
         salida['cuadros_estables'] = len(mediciones)
     else:
         salida = estimar(leer_imagen(args.imagen.parent, args.imagen.name))

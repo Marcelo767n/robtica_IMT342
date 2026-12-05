@@ -73,6 +73,46 @@ Con el perfil ajustado, coloca una caja detenida frente a CW y mide una lectura 
 
 Repite con la caja blanca y con una escena de baja certeza. Usa un directorio nuevo por parada. Conserva las capturas y el resultado para comparar errores de color, lecturas rechazadas y tiempos. El comando toma una sola lectura y opera desde la laptop sin ROS ni PLC. Al terminar libera el dispositivo.
 
+`probar-camara` y `ensayar` devuelven juntos el color y `centro_px` (`u, v` en la imagen original). El centro corresponde al último cuadro que votó por el color aceptado. `sello_cuadro_s` usa el reloj monotónico local en cámara y el tiempo relativo de la ráfaga en reproducción. Una lectura `no_seguro` devuelve ambas posiciones vacías.
+
+Para añadir posición métrica al mismo resultado, usa el YAML de calibración cámara–base y las medidas de la tapa. Puedes medir una caja en vivo o ensayar el mismo caso a partir de una ráfaga guardada con `ensayar --rafaga`. Los valores del ejemplo se sustituyen por los medidos.
+
+```bash
+./brazo.sh vision probar-camara --perfil /ruta/sesion/ajustada.yaml \
+  --evidencia /ruta/sesion/camara_con_posicion_01 \
+  --calibracion /ruta/sesion/camara_base.yaml --z-tapa-mm 120 --tapa-mm 140 90
+```
+
+`posicion_base` contiene el centro XYZ en mm y el ángulo del eje largo en grados, módulo 180°. Si la tapa es casi cuadrada, el ángulo queda vacío. Una proyección rechazada conserva la evidencia de color y píxeles, devuelve `posicion_base: null`, registra la causa y hace que el comando termine con código 1. Sin el YAML de calibración, la lectura entrega el centro en píxeles y marca `sin_calibracion`.
+
+## Seguimiento y alineación del TCP en laboratorio
+
+`seguir` busca una sola tapa dentro de la ROI en cada cuadro. Mantiene su ID mientras haya detecciones consecutivas con solapamiento y el salto entre centros quede dentro de `--salto-max-px`. Si se pierde la máscara, aparece otra candidata o se interrumpe la secuencia, la siguiente detección empieza con otro ID. La posición en píxeles se actualiza aunque la caja se mueva. El color se decide con la ventana de votos del perfil y `estable` indica que el centro y la máscara se mantuvieron dentro de las tolerancias. Con calibración, la estabilidad incluye la posición y el ángulo en Base. El resultado se emite como JSON por cuadro. Con `--evidencia` también se guardan `seguimiento.jsonl` y `ultimo_cuadro.png` en un directorio nuevo.
+
+**1. Ensaya el encuadre y el seguimiento.** Monta la cámara rígida sobre CW, encuadra el recorrido de una caja completa con margen y ajusta la ROI. Registra el fondo vacío y ajusta los umbrales con ambos colores según las secciones anteriores. Con ese perfil puedes mover una pieza a mano y ver su centro en vivo desde `ros2_ws`. `q` o `Esc` cierran la vista. Para repetir una prueba sustituye `--directo` por `--video archivo.mp4` o `--rafaga carpeta_de_png`. La resolución de las imágenes debe coincidir con la del fondo.
+
+```bash
+./brazo.sh vision seguir --directo --vista \
+  --perfil /ruta/cw/ajustada.yaml --evidencia /ruta/cw/seguimiento_01
+```
+
+**2. Registra cámara y ABB en el mismo marco.** Calibra los intrínsecos con el [AprilGrid imprimible](../../../output/pdf/aprilgrid_cw_a4.pdf) a la resolución y enfoque de trabajo. Con la cámara ya fijada, mide en Base ABB puntos repartidos por toda la ROI y reserva otros para verificar la transformación. Mide también la Z de la tapa en Base, su largo y su ancho. Para señalar referencias con la herramienta, configura primero el TCP físico de la pinza en el controlador y registra las coordenadas de ese punto. [Procedimiento y comandos de calibración](CALIBRACION_CAMARA_BASE.md) · [Correspondencias con AprilGrid](MONTAJE_Y_OBJETIVOS_CW.md)
+
+**3. Haz coincidir el objetivo y la herramienta.** Pasa el perfil calibrado, las dimensiones de la tapa y el desfase del TCP deseado respecto al centro de la tapa. Los tres componentes del desfase están expresados en ejes de Base. Configura los ángulos roll, pitch y yaw del TCP en Base. Si la pinza debe girar con la caja, añade `--yaw-relativo-caja-grados` con el desfase deseado respecto al eje largo de la tapa. La solución se toma módulo 180° cerca del yaw de referencia. Ante una tapa casi cuadrada, el código necesita una orientación fija o una referencia que permita distinguir el giro.
+
+Cuando tengas un TCP medido en Base en una comprobación estática, pásalo con `--tcp-medido-mm`. La ventana dibuja la cruz amarilla del objetivo y la cruz azul del TCP medido si ambos se proyectan dentro de la imagen. El JSON da el desplazamiento desde el TCP medido al objetivo y la magnitud del error. Define el límite con la tolerancia real de la pinza. Con `--rpy-tcp-medido-grados` también calcula la diferencia angular. Introduce ambos RPY con la convención `Rz(yaw) · Ry(pitch) · Rx(roll)`. La lectura medida es fija y debe actualizarse si cambia la postura. Para comprobar la proyección de forma independiente, contrasta la cruz azul con la punta real visible de la herramienta. Repite la comprobación en varios puntos de la ROI y registra el error.
+
+```bash
+# Ejemplo de formato. Reemplaza cotas, pose, desfase y límite con tus medidas.
+./brazo.sh vision seguir --directo --vista --perfil /ruta/cw/ajustada.yaml \
+  --calibracion /ruta/cw/camara_base.yaml --z-tapa-mm 120 --tapa-mm 140 90 \
+  --desfase-tcp-mm 0 0 20 --rpy-tcp-grados 180 0 0 \
+  --tcp-medido-mm 310 -125 142 --limite-alineacion-mm 3 \
+  --evidencia /ruta/cw/alineacion_01
+```
+
+El JSON contiene `tcp_objetivo` cuando hay color confirmado, proyección válida y una caja estable. Los cuadros en movimiento siguen produciendo observaciones de posición. Conserva la misma calibración y verifica el error tras cualquier cambio de soporte, resolución o enfoque. Este banco prepara y muestra la pose del TCP en `base_link`.
+
 ## Calibración de la cámara respecto al ABB
 
 `brazo vision calibrar` estima los intrínsecos, calcula la transformada cámara–base y convierte puntos a `base_link`. El flujo usa una cámara fija y archivos de medidas con puntos reservados para verificar el ajuste. [Guía de calibración y plantillas CSV](CALIBRACION_CAMARA_BASE.md)
@@ -83,4 +123,4 @@ Repite con la caja blanca y con una escena de baja certeza. Usa un directorio nu
 
 ## Límites
 
-La referencia de cinta vacía y los umbrales dependen de la posición, exposición y luz. El método clásico puede perder una caja oscura sobre una cinta similar; máscaras parciales, formas incompatibles, recorte del sensor, color saturado y ventanas inestables se rechazan. El backend ONNX es opcional, requiere archivo local y SHA-256, y debe verificarse contra su exportación real antes de usarlo. La salida es una observación de color; no es una pose ni una orden de movimiento. El ensayo con celda y tiempos reales requiere validación independiente.
+La referencia de cinta vacía y los umbrales dependen de la posición, exposición y luz. El método clásico puede perder una caja oscura sobre una cinta similar; máscaras parciales, formas incompatibles, recorte del sensor, color saturado y ventanas inestables se rechazan. El backend ONNX es opcional, requiere archivo local y SHA-256, y debe verificarse contra su exportación real antes de usarlo. La lectura local entrega el color y la posición observada de la tapa. El ensayo con celda y tiempos reales requiere validación independiente.
