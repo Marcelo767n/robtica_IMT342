@@ -1,4 +1,42 @@
-# PLC S7-1200 ↔ PC ↔ IRB 120 · fuentes SCL para TIA Portal
+# PLC S7-1200 ↔ PC ↔ IRB 120
+
+## Recibir el telegrama de la celda en Ubuntu
+
+Trabaja desde la raíz del repositorio completo en la rama `proyectoPLC`. La PC Ubuntu debe tener la IP `192.168.125.69` en la red de la mesa. El PLC `192.168.125.30` inicia una conexión TCP al puerto `2000` de Ubuntu. Comprueba la interfaz con `ip -br -4 addr`.
+
+Con Python 3 puedes ver lo que envía el PLC sin instalar ROS ni paquetes Python adicionales:
+
+```bash
+python3 proyecto/plc_s7_1200/herramientas/recibir_plc.py
+```
+
+El receptor muestra los **cuatro bytes en hexadecimal**, la etapa, el bit de vida y las cuatro señales `PLC_*` de cada trama. Por ejemplo, `80 01 00 03` significa caja lista para lectura, vida en `1` y etapa `3`. El intercambio usa dos palabras de 16 bits en orden big-endian. El diagnóstico devuelve el bit de vida y mantiene **`RB_Listo=0`** para que esta comprobación no habilite la marcha normal. Termina con `Ctrl+C`.
+
+Si el PLC no llega a conectarse, confirma que Ubuntu escucha con `ss -ltn 'sport = :2000'`. Si UFW está activo y bloquea el tráfico, permite TCP 2000 desde `192.168.125.30` en la interfaz de la mesa.
+
+### Comprobación local sin PLC
+
+Abre el receptor con el destino local:
+
+```bash
+python3 proyecto/plc_s7_1200/herramientas/recibir_plc.py --host 127.0.0.1
+```
+
+Desde otra terminal, envía una trama de ejemplo y lee la respuesta de 4 bytes:
+
+```bash
+python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",2000),2); s.sendall(bytes.fromhex("80 01 00 03")); print(s.makefile("rb").read(4).hex(" ")); s.close()'
+```
+
+El receptor debe mostrar `80 01 00 03` y `PLC_CajaEnLectura=1`. La respuesta será `80 00 00 00` o `00 00 00 00`, según el bit de vida que corresponda a ese envío.
+
+### Integración con ROS 2
+
+Cierra el diagnóstico antes de abrir el nodo ROS. Ambos servidores usan el puerto `2000`. Con el entorno ROS 2 Jazzy del repositorio preparado, abre `bash brazo.sh sesion` y `bash brazo.sh celda` en terminales distintas dentro de `proyecto/ros2_ws`. `celda` ejecuta el nodo TCP real, que publica las señales del PLC y envía las respuestas de la máquina de estados del robot. Consulta la [guía del lado Ubuntu e IRC5](../docs/celda_profinet/IRC5_ROBOT.md) para los requisitos del robot y la habilitación desde RViz.
+
+## Referencia anterior de órdenes del IRB 120
+
+El resto de este documento describe las fuentes SCL y el protocolo anterior de órdenes de trayectoria. Para recibir los datos de la mesa de clasificación usa el comando de arriba.
 
 > **Estado: pendiente de compilar en TIA Portal.** No hay compilador TIA en el entorno de desarrollo; la sintaxis se revisó a mano
 > (ver «Puntos a verificar»). Contrato de telegramas: `../docs/PLC_S7_1200.md`.
@@ -149,5 +187,6 @@ Con PLC real: poner la IP de la PC en `IpPC`; abrir el puerto 2000 TCP en el fir
 ## Celda de clasificación (proyecto final IMT-343)
 
 - Traspaso para trabajar en Windows con TIA Portal: [`../docs/TRASPASO_WINDOWS_TIA_PORTAL.md`](../docs/TRASPASO_WINDOWS_TIA_PORTAL.md)
-- Emulador del lado robot para probar el PLC sin ROS: `herramientas/pc_robot_simulado.py`
+- Diagnóstico TCP de la mesa para Ubuntu: [`herramientas/recibir_plc.py`](herramientas/recibir_plc.py)
+- Emulador de respuestas del robot para pruebas de secuencia: `herramientas/pc_robot_simulado.py`
 - Los archivos `FB_IRB120_PC.scl`, `UDT_IRB120_*.udt` y `OB1_ejemplo.scl` son del diseño TCP anterior (otro telegrama).
