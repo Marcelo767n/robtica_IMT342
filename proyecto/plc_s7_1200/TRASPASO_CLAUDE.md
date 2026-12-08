@@ -1,5 +1,7 @@
 # Traspaso de la celda de clasificación IMT-343
 
+> **Actualización del 8 de diciembre de 2026:** el proyecto vigente es `comunicacion_SIM_2026-12-08/comunicacion_SIM.ap20`, y el HMI ya está terminado y probado en simulador. Los cambios y lo pendiente están en [CONSTANCIA_2026-12-08.md](CONSTANCIA_2026-12-08.md). Lo que sigue es el estado del 5 de diciembre.
+
 Actualizado el 5 de diciembre de 2026. La rama acordada es **`proyectoPLC`** en `Marcelo767n/robtica_IMT342`. El receptor y su guía quedaron en el commit `7c87627`. Comprueba el estado de Git antes de sincronizar. Las carpetas locales `celda/`, `ref_ejercicios/` y `tia_vci/` estaban sin seguimiento y quedaron fuera de ese commit.
 
 ## Proyecto de TIA Portal

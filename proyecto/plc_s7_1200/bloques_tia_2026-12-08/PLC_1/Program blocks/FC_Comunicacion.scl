@@ -1,0 +1,24 @@
+﻿FUNCTION "FC_Comunicacion" : Void
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+// =============================================================================
+// FC_Comunicacion - Llamar UNA vez por ciclo al INICIO de Main (OB1):   "FC_Comunicacion"();
+// Toma la configuracion de "DB_ConfigCom" y actualiza "DB_SenalesCelda".
+// No se genera un OB1 para no pisar el "Main" que ya tenga el proyecto.
+// =============================================================================
+
+BEGIN
+	
+	// Parada de emergencia: seta NC en I0.6 segun la guia de laboratorio (sin accionar = 1;
+	// accionada o cable cortado = 0). VERIFICAR en el tablero antes de usar.
+	"DB_SenalesCelda".PLC_Emergencia := "m_Emergencia";
+	
+	"DB_CeldaPC"(Conectar := "DB_ConfigCom".Conectar,
+	             IpPC := "DB_ConfigCom".IpPC,
+	             PuertoPC := "DB_ConfigCom".PuertoPC,
+	             InterfaceId := "DB_ConfigCom".InterfaceId,
+	             ConnID := "DB_ConfigCom".ConnID,
+	             Senales := "DB_SenalesCelda");
+	
+END_FUNCTION
+

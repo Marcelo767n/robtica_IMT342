@@ -1,5 +1,7 @@
 # PLC S7-1200 ↔ PC ↔ IRB 120
 
+> **Empieza por aquí:** [CONSTANCIA_2026-12-08.md](CONSTANCIA_2026-12-08.md) explica qué envía el PLC, qué responde la PC, cómo probarlo en Ubuntu y qué falta.
+
 ## Recibir el telegrama de la celda en Ubuntu
 
 Trabaja desde la raíz del repositorio completo en la rama `proyectoPLC`. La PC Ubuntu debe tener la IP `192.168.125.69` en la red de la mesa. El PLC `192.168.125.30` inicia una conexión TCP al puerto `2000` de Ubuntu. Comprueba la interfaz con `ip -br -4 addr`.

@@ -1,0 +1,51 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Document>
+  <Engineering version="V20" />
+  <SW.Types.PlcStruct ID="0">
+    <AttributeList>
+      <Interface><Sections xmlns="http://www.siemens.com/automation/Openness/SW/Interface/v5">
+  <Section Name="None">
+    <Member Name="Palabra0" Datatype="Word">
+      <Comment>
+        <MultiLanguageText Lang="en-US">bytes 0-1</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="Palabra1" Datatype="UInt">
+      <Comment>
+        <MultiLanguageText Lang="en-US">bytes 2-3</MultiLanguageText>
+      </Comment>
+    </Member>
+  </Section>
+</Sections></Interface>
+      <Name>UDT_Celda</Name>
+      <Namespace />
+    </AttributeList>
+    <ObjectList>
+      <MultilingualText ID="1" CompositionName="Comment">
+        <ObjectList>
+          <MultilingualTextItem ID="2" CompositionName="Items">
+            <AttributeList>
+              <Culture>en-US</Culture>
+              <Text> Telegrama "celda" (TCP, 4 bytes en cada sentido, big-endian = orden nativo de S7).
+ Contrato: docs/CELDA_PROFINET.md seccion 2. Se usa para PLC -> PC (tx) y PC -> PLC (rx).
+ Usar SOLO en un DB con ACCESO ESTANDAR (no optimizado): sin relleno, offsets pares.
+   Palabra0 (bytes 0-1): bits de senales + bit 15 = vida (alterna en cada envio)
+   Palabra1 (bytes 2-3): PLC -> PC = etapa GRAFCET ; PC -> PLC = fase del robot
+ .%X0 de la Word es el bit menos significativo (cae en el byte 1, bit 0 del cable).</Text>
+            </AttributeList>
+          </MultilingualTextItem>
+        </ObjectList>
+      </MultilingualText>
+      <MultilingualText ID="3" CompositionName="Title">
+        <ObjectList>
+          <MultilingualTextItem ID="4" CompositionName="Items">
+            <AttributeList>
+              <Culture>en-US</Culture>
+              <Text />
+            </AttributeList>
+          </MultilingualTextItem>
+        </ObjectList>
+      </MultilingualText>
+    </ObjectList>
+  </SW.Types.PlcStruct>
+</Document>

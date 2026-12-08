@@ -1,0 +1,100 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Document>
+  <Engineering version="V20" />
+  <SW.Blocks.GlobalDB ID="0">
+    <AttributeList>
+      <Interface><Sections xmlns="http://www.siemens.com/automation/Openness/SW/Interface/v5">
+  <Section Name="Static">
+    <Member Name="T_Lectura" Datatype="Time">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Posicionamiento frente a CW después de P6 (ajustar en la mesa)</MultiLanguageText>
+      </Comment>
+      <StartValue>T#500ms</StartValue>
+    </Member>
+    <Member Name="T_CZ" Datatype="Time">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Posicionamiento frente a CZ después de P3 (ajustar en la mesa)</MultiLanguageText>
+      </Comment>
+      <StartValue>T#500ms</StartValue>
+    </Member>
+    <Member Name="T_Fin" Datatype="Time">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Posicionamiento junto a MA después de P1 (ajustar en la mesa)</MultiLanguageText>
+      </Comment>
+      <StartValue>T#500ms</StartValue>
+    </Member>
+    <Member Name="T_CW" Datatype="Time">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Vástago de CW extendido</MultiLanguageText>
+      </Comment>
+      <StartValue>T#1500ms</StartValue>
+    </Member>
+    <Member Name="T_CZ_Empuje" Datatype="Time">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Vástago de CZ extendido</MultiLanguageText>
+      </Comment>
+      <StartValue>T#1500ms</StartValue>
+    </Member>
+    <Member Name="T_CX" Datatype="Time">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Vástago de CX extendido</MultiLanguageText>
+      </Comment>
+      <StartValue>T#1500ms</StartValue>
+    </Member>
+    <Member Name="T_Retorno" Datatype="Time">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Espera del retorno de cualquier cilindro</MultiLanguageText>
+      </Comment>
+      <StartValue>T#1s</StartValue>
+    </Member>
+    <Member Name="T_Vigilancia" Datatype="Time">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Falla si la caja no llega al sensor esperado</MultiLanguageText>
+      </Comment>
+      <StartValue>T#10s</StartValue>
+    </Member>
+    <Member Name="T_Robot" Datatype="Time">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Falla si el robot no entrega resultado</MultiLanguageText>
+      </Comment>
+      <StartValue>T#15s</StartValue>
+    </Member>
+    <Member Name="T_Retiro" Datatype="Time">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Falla si el robot no retira la caja o no sale de la zona</MultiLanguageText>
+      </Comment>
+      <StartValue>T#60s</StartValue>
+    </Member>
+  </Section>
+</Sections></Interface>
+      <MemoryLayout>Optimized</MemoryLayout>
+      <MemoryReserve>100</MemoryReserve>
+      <Name>DB_Receta</Name>
+      <Namespace />
+      <Number>11</Number>
+      <ProgrammingLanguage>DB</ProgrammingLanguage>
+    </AttributeList>
+    <ObjectList>
+      <MultilingualText ID="1" CompositionName="Comment">
+        <ObjectList>
+          <MultilingualTextItem ID="2" CompositionName="Items">
+            <AttributeList>
+              <Culture>en-US</Culture>
+              <Text>Tiempos de la secuencia, ajustables desde el HMI (4.8)</Text>
+            </AttributeList>
+          </MultilingualTextItem>
+        </ObjectList>
+      </MultilingualText>
+      <MultilingualText ID="3" CompositionName="Title">
+        <ObjectList>
+          <MultilingualTextItem ID="4" CompositionName="Items">
+            <AttributeList>
+              <Culture>en-US</Culture>
+              <Text />
+            </AttributeList>
+          </MultilingualTextItem>
+        </ObjectList>
+      </MultilingualText>
+    </ObjectList>
+  </SW.Blocks.GlobalDB>
+</Document>
