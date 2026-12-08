@@ -1,0 +1,61 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Document>
+  <Engineering version="V20" />
+  <SW.Blocks.InstanceDB ID="0">
+    <AttributeList>
+      <InstanceOfName>UDT_SenalesCelda</InstanceOfName>
+      <InstanceOfType>UDT</InstanceOfType>
+      <Interface><Sections xmlns="http://www.siemens.com/automation/Openness/SW/Interface/v5">
+  <Section Name="Static">
+    <Member Name="PLC_CajaEnLectura" Datatype="Bool" />
+    <Member Name="PLC_ModoCiclico" Datatype="Bool" />
+    <Member Name="PLC_ResultadoRecibido" Datatype="Bool" />
+    <Member Name="PLC_Emergencia" Datatype="Bool" />
+    <Member Name="Etapa_GRAFCET" Datatype="UInt" />
+    <Member Name="RB_Listo" Datatype="Bool" />
+    <Member Name="RB_ResNegro" Datatype="Bool" />
+    <Member Name="RB_ResBlanco" Datatype="Bool" />
+    <Member Name="RB_ResNoSeguro" Datatype="Bool" />
+    <Member Name="RB_RetiroCompleto" Datatype="Bool" />
+    <Member Name="RB_FueraDeZona" Datatype="Bool" />
+    <Member Name="Fase_Robot" Datatype="UInt" />
+    <Member Name="Resultado" Datatype="Int" />
+    <Member Name="FlancoRetiro" Datatype="Bool" />
+    <Member Name="Enlace_Robot" Datatype="Bool" />
+    <Member Name="FallaComunicacion" Datatype="Bool" />
+    <Member Name="ComEstado" Datatype="Int" />
+    <Member Name="ComStatusUltimo" Datatype="Word" />
+    <Member Name="VidaPLC" Datatype="Bool" />
+    <Member Name="VidaPC" Datatype="Bool" />
+  </Section>
+</Sections></Interface>
+      <MemoryLayout>Optimized</MemoryLayout>
+      <Name>DB_SenalesCelda</Name>
+      <Namespace />
+      <Number>3</Number>
+      <ProgrammingLanguage>DB</ProgrammingLanguage>
+    </AttributeList>
+    <ObjectList>
+      <MultilingualText ID="1" CompositionName="Comment">
+        <ObjectList>
+          <MultilingualTextItem ID="2" CompositionName="Items">
+            <AttributeList>
+              <Culture>en-US</Culture>
+              <Text> DB global con las senales de la celda (lo usan la secuencia y el HMI)</Text>
+            </AttributeList>
+          </MultilingualTextItem>
+        </ObjectList>
+      </MultilingualText>
+      <MultilingualText ID="3" CompositionName="Title">
+        <ObjectList>
+          <MultilingualTextItem ID="4" CompositionName="Items">
+            <AttributeList>
+              <Culture>en-US</Culture>
+              <Text />
+            </AttributeList>
+          </MultilingualTextItem>
+        </ObjectList>
+      </MultilingualText>
+    </ObjectList>
+  </SW.Blocks.InstanceDB>
+</Document>

@@ -1,0 +1,13 @@
+// Telegrama "celda" (TCP, 4 bytes en cada sentido, big-endian = orden nativo de S7).
+// Contrato: docs/CELDA_PROFINET.md seccion 2. Se usa para PLC -> PC (tx) y PC -> PLC (rx).
+// Usar SOLO en un DB con ACCESO ESTANDAR (no optimizado): sin relleno, offsets pares.
+//   Palabra0 (bytes 0-1): bits de senales + bit 15 = vida (alterna en cada envio)
+//   Palabra1 (bytes 2-3): PLC -> PC = etapa GRAFCET ; PC -> PLC = fase del robot
+// .%X0 de la Word es el bit menos significativo (cae en el byte 1, bit 0 del cable).
+TYPE "UDT_Celda"
+VERSION : 0.1
+   STRUCT
+      Palabra0 : Word;        // bytes 0-1
+      Palabra1 : UInt;        // bytes 2-3
+   END_STRUCT;
+END_TYPE

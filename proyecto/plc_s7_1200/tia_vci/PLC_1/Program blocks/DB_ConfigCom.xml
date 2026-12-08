@@ -1,0 +1,81 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<Document>
+  <Engineering version="V20"/>
+  <SW.Blocks.GlobalDB ID="0">
+    <AttributeList>
+      <Interface><Sections xmlns="http://www.siemens.com/automation/Openness/SW/Interface/v5">
+  <Section Name="Static">
+    <Member Name="IpPC" Datatype="Array[1..4] of Byte" Remanence="Retain">
+      <Comment>
+        <MultiLanguageText Lang="en-US">IPv4 del servidor TCP de la celda, 192.168.125.69.</MultiLanguageText>
+      </Comment>
+      <Subelement Path="1">
+        <StartValue>192</StartValue>
+      </Subelement>
+      <Subelement Path="2">
+        <StartValue>168</StartValue>
+      </Subelement>
+      <Subelement Path="3">
+        <StartValue>125</StartValue>
+      </Subelement>
+      <Subelement Path="4">
+        <StartValue>69</StartValue>
+      </Subelement>
+    </Member>
+    <Member Name="PuertoPC" Datatype="UInt" Remanence="Retain">
+      <Comment>
+        <MultiLanguageText Lang="en-US">puerto TCP del servidor en el PC</MultiLanguageText>
+      </Comment>
+      <StartValue>2000</StartValue>
+    </Member>
+    <Member Name="Conectar" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">FALSE = cerrar la conexion</MultiLanguageText>
+      </Comment>
+      <StartValue>TRUE</StartValue>
+    </Member>
+    <Member Name="InterfaceId" Datatype="HW_ANY">
+      <Comment>
+        <MultiLanguageText Lang="en-US">HW ID de la interfaz PROFINET de la CPU (verificar en TIA)</MultiLanguageText>
+      </Comment>
+      <StartValue>64</StartValue>
+    </Member>
+    <Member Name="ConnID" Datatype="CONN_OUC">
+      <Comment>
+        <MultiLanguageText Lang="en-US">ID de conexion unico en la CPU</MultiLanguageText>
+      </Comment>
+      <StartValue>1</StartValue>
+    </Member>
+  </Section>
+</Sections></Interface>
+      <MemoryLayout>Optimized</MemoryLayout>
+      <MemoryReserve>100</MemoryReserve>
+      <Name>DB_ConfigCom</Name>
+      <Namespace/>
+      <Number>2</Number>
+      <ProgrammingLanguage>DB</ProgrammingLanguage>
+    </AttributeList>
+    <ObjectList>
+      <MultilingualText ID="1" CompositionName="Comment">
+        <ObjectList>
+          <MultilingualTextItem ID="2" CompositionName="Items">
+            <AttributeList>
+              <Culture>en-US</Culture>
+              <Text>Configuración de la celda. PLC 192.168.125.30, HMI 192.168.125.67, robot 192.168.125.1 y PC 192.168.125.69:2000. Tras editar el destino, poner Conectar en FALSE y luego en TRUE para abrir la sesión con los parámetros nuevos.</Text>
+            </AttributeList>
+          </MultilingualTextItem>
+        </ObjectList>
+      </MultilingualText>
+      <MultilingualText ID="3" CompositionName="Title">
+        <ObjectList>
+          <MultilingualTextItem ID="4" CompositionName="Items">
+            <AttributeList>
+              <Culture>en-US</Culture>
+              <Text/>
+            </AttributeList>
+          </MultilingualTextItem>
+        </ObjectList>
+      </MultilingualText>
+    </ObjectList>
+  </SW.Blocks.GlobalDB>
+</Document>

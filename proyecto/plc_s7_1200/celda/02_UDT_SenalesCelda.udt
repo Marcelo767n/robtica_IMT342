@@ -1,0 +1,32 @@
+// Senales de la celda con los NOMBRES DEL CONTRATO (CELDA_PROFINET.md, tablas de la seccion 2).
+// La secuencia (GRAFCET) y el HMI leen/escriben SOLO esta estructura (en "DB_SenalesCelda").
+// El transporte (hoy TCP al PC Ubuntu) queda oculto dentro de FB_Celda_PC.
+TYPE "UDT_SenalesCelda"
+VERSION : 0.1
+   STRUCT
+      // ---- PLC -> PC (las escribe la secuencia / FC_Comunicacion)
+      PLC_CajaEnLectura : Bool;      // hay una caja detenida en la posicion de lectura
+      PLC_ModoCiclico : Bool;        // modo ciclico activo: el robot no retira la caja
+      PLC_ResultadoRecibido : Bool;  // el PLC ya tomo el resultado; el robot puede borrarlo
+      PLC_Emergencia : Bool;         // parada de emergencia activa en la mesa (= NOT I0.6)
+      Etapa_GRAFCET : UInt;          // etapa activa del GRAFCET (diagnostico, viaja en Palabra1)
+      // ---- PC -> PLC (las escribe FB_Celda_PC; FALSE si no hay enlace)
+      RB_Listo : Bool;               // robot en automatico y sin fallas
+      RB_ResNegro : Bool;
+      RB_ResBlanco : Bool;
+      RB_ResNoSeguro : Bool;
+      RB_RetiroCompleto : Bool;      // el robot retiro la caja negra
+      RB_FueraDeZona : Bool;         // brazo fuera de la zona de CW y de la cinta 2
+      Fase_Robot : UInt;             // 0 deshab, 1 espera_caja, 2 lectura, 3 resultado, 4 borrado, 5 retiro, 10 emergencia, 11 falla, 12 sin_enlace
+      // ---- Derivadas (las calcula FB_Celda_PC)
+      Resultado : Int;               // 0 ninguno, 1 negro, 2 blanco, 3 no seguro (dos o mas bits = 3, regla 5.4)
+      FlancoRetiro : Bool;           // pulso de 1 ciclo en el flanco de subida de RB_RetiroCompleto
+      Enlace_Robot : Bool;           // trama recibida < 1 s Y vida del PC cambio < 1 s
+      FallaComunicacion : Bool;      // alarma HMI: "Falla de comunicacion con robot"
+      // ---- Diagnostico
+      ComEstado : Int;               // 0 reposo, 1 conectando, 2 conectado, 3 desconectando, 4 espera reintento
+      ComStatusUltimo : Word;        // ultimo STATUS de error de TCON/TSEND/TRCV/TDISCON
+      VidaPLC : Bool;                // ultimo valor de la vida enviada
+      VidaPC : Bool;                 // ultimo valor de la vida recibida
+   END_STRUCT;
+END_TYPE

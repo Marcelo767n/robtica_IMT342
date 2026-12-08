@@ -1,0 +1,8 @@
+// DB de instancia de FB_Celda_PC (debe quedar NO optimizado, igual que el FB)
+DATA_BLOCK "DB_CeldaPC"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+"FB_Celda_PC"
+BEGIN
+END_DATA_BLOCK
