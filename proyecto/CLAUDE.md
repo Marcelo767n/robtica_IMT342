@@ -44,6 +44,26 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
 - Módulo RAPID `LabJointRws`: v4 probado en el IRC5; v5 (una orden por tramo, `MoveL`) sin probar en el robot.
   Respaldo: `brazo sesion --v4`. Módulo ≤ 4900 caracteres (RWS corta a 5000).
 
+## Estado de la celda IMT-343 y fase actual (9 de diciembre de 2026)
+
+- **Comunicación PLC ↔ PC probada con el equipo real** (8/12, sección 9 de
+  [plc_s7_1200/CONSTANCIA_2026-12-08.md](plc_s7_1200/CONSTANCIA_2026-12-08.md)): en los dos sentidos, sin cortes,
+  5 de 5 intercambios de color y un ciclo completo de caja blanca, con `pc_robot_simulado.py` como robot.
+- Red /24: PLC 192.168.125.30, PC 192.168.125.69, panel .67, IRC5 .1. El DHCP da otra IP a la PC: la .69 se agrega a
+  mano y se pierde al reiniciar (`sudo ip addr add 192.168.125.69/24 dev enx00e04c36006d`).
+- Arrancar la mesa: panel en AUTO (no FORZADO), «Falla: sin caja» ≥ 20000 ms, soltar la emergencia, **después**
+  RESET y luego marcha. Sin probar: negra, no segura, cíclico (CX), `brazo celda` con ROS y el robot. La tabla de
+  E/S exportada en `plc_s7_1200/bloques_tia_2026-12-08` tiene direcciones viejas: no cargarla al PLC.
+- **Fase actual: visión artificial** (paquete `ros2_ws/src/irb120_vision`; plan en `PLANO_NIVEL_1.md`). Detectar
+  solo la caja frente a CW, clasificarla en negro, blanco o `no_seguro`, dar sus coordenadas en `base_link` para el
+  robot y mostrarla en RViz.
+  - Cámara cenital: Sony PlayStation Eye, `/dev/v4l/by-id/usb-OmniVision_Technologies__Inc._USB_Camera-B4.09.24.1-video-index0`
+    (hoy `/dev/video4`). La cámara interna de la laptop es `/dev/video0`: no usarla.
+  - Sin GPU (Ryzen 5 5625U, 7 GB de RAM justos). OpenCV 4.13 y onnxruntime están en `~/ros_py312`; no hay torch ni
+    ultralytics.
+  - Una coordenada de visión nunca mueve el robot sola: entra al buzón del panel y el operador la envía.
+  - Antes de tocar `irb120_vision`, mirar `git status`: puede haber cambios sin commitear del usuario o de otra sesión.
+
 ## Particularidades de esta laptop
 
 - Tk/CustomTkinter se congela con ibus: el Estudio fija `XMODIFIERS=@im=none` (`estudio/__init__.py`); no quitarlo.
