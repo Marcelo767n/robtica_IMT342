@@ -22,6 +22,7 @@ fotometria:
   erosion_relativa_lado_menor: 0.05
   fraccion_util_min: 0.65
   dispersion_max: 12
+  croma_max: 20  # Distancia al eje neutro Lab. Ajustar con la iluminación real.
 lectura:
   cuadros: 7
   votos_minimos: 5
@@ -29,3 +30,9 @@ lectura:
   iou_estabilidad_min: 0.85
   edad_cuadro_max_ms: 300
   plazo_local_s: 3.0
+# Descomentar después de medir la altura de la tapa en Base ABB y calibrar CW.
+# geometria:
+#   calibracion: camara_base.yaml
+#   z_tapa_mm: null
+#   lados_tapa_mm: [null, null]
+#   tolerancia_mm: null

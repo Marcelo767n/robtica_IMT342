@@ -73,6 +73,20 @@ Con el perfil ajustado, coloca una caja detenida frente a CW y mide una lectura 
 
 Repite con la caja blanca y con una escena de baja certeza. Usa un directorio nuevo por parada. Conserva las capturas y el resultado para comparar errores de color, lecturas rechazadas y tiempos. El comando toma una sola lectura y opera desde la laptop sin ROS ni PLC. Al terminar libera el dispositivo.
 
+Una lectura con una caja estable incluye `centroide_px = [u, v]` de la máscara de la tapa.
+El origen está en la esquina superior izquierda de la imagen. Los colores cromáticos que
+superan el límite Lab y los grises intermedios se informan como `no_seguro`. Usa muestras
+de esos casos con la iluminación de la mesa al ajustar los umbrales.
+
+Después de calibrar, agrega la sección opcional `geometria` del perfil de ejemplo y completa
+la Z de la tapa en Base ABB, sus dos lados y la tolerancia, en milímetros. Verifica que
+`base_link` coincida con Base ABB. El ensayo con cámara y el resultado ROS de cada caja
+incluyen entonces `tapa.centro_tapa_mm`, los lados, el ángulo del eje largo si se distingue,
+y la matriz homogénea `tapa.T_base_camara` que lleva puntos de cámara óptica a base, con
+traslación en metros. La proyección usa los intrínsecos y el plano de la tapa a Z medida.
+Si se rechaza la geometría, el resultado conserva el color e indica `motivo_geometria`;
+la medida de la tapa se usa como dato de percepción.
+
 ## Calibración de la cámara respecto al ABB
 
 `brazo vision calibrar` estima los intrínsecos, calcula la transformada cámara–base y convierte puntos a `base_link`. El flujo usa una cámara fija y archivos de medidas con puntos reservados para verificar el ajuste. [Guía de calibración y plantillas CSV](CALIBRACION_CAMARA_BASE.md)

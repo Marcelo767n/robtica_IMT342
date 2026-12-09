@@ -1,10 +1,11 @@
 """Comprueba encuadre, proyección métrica y simetría del objetivo."""
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
 
-from irb120_vision.objetivo import altura_minima, estimar_tapa
+from irb120_vision.objetivo import LocalizadorTapa, altura_minima, estimar_tapa
 
 
 class ObjetivoTest(unittest.TestCase):
@@ -29,6 +30,17 @@ class ObjetivoTest(unittest.TestCase):
         mascara = np.zeros((480,640), np.uint8)
         cv2.fillConvexPoly(mascara, pix.reshape(4,2).round().astype(np.int32), 255)
         res = estimar_tapa(mascara, K, dist, T, 100, lados, 2)
+        datos = {'metodo': 'pnp', 'intrinsecos': {},
+                 'envolvente_medida_mm': {'min': [200, -220, 0], 'max': [360, -80, 100]}}
+        with patch('irb120_vision.objetivo.leer_extrinsecos', return_value=(datos, T)), \
+                patch('irb120_vision.objetivo.leer_intrinsecos', return_value=(K, dist, [640, 480])):
+            localizador = LocalizadorTapa('calibracion.yaml', 100, lados, 2)
+        localizada = localizador.medir(mascara)
+        np.testing.assert_allclose(localizada['T_base_camara'], T)
+        np.testing.assert_allclose(localizada['centro_tapa_mm'], res['centro_tapa_mm'])
+        self.assertEqual(localizada['unidad_traslacion_T'], 'm')
+        with self.assertRaisesRegex(ValueError, 'resolución'):
+            localizador.medir(mascara[:-1])
         np.testing.assert_allclose(res['centro_tapa_mm'], [*centro,100], atol=.6)
         self.assertGreater(res['rectangularidad'], .95)
         return res
