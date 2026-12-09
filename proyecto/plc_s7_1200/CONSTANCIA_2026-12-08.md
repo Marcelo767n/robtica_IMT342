@@ -190,6 +190,76 @@ El proyecto que se carga al PLC y al HMI está **solo en la laptop Windows**: `c
 PLCSIM no puede enviar TCP a otra PC con un S7-1200. Por eso el envío se probó con el PLC emulado.
 
 **Falta en la mesa**
-- PLC y panel reales, PC Ubuntu, ROS y robot.
+- Celda con ROS y robot. El PLC, el panel y la PC Ubuntu ya se probaron juntos: ver la sección 9.
 - Afinar los tiempos de Ajustes, que son valores iniciales y no tienen límite mínimo ni máximo.
 - Algunos textos propios del panel siguen en inglés (Login, User, Password).
+
+## 9. Pruebas en la mesa con el PLC real (8 de diciembre, 21:06 a 21:30)
+
+PLC y panel reales, con la PC Ubuntu haciendo de robot (`pc_robot_simulado.py`). El robot no se movió ni se leyó: solo se le hizo ping.
+
+### Red
+
+- El PLC, el panel y el IRC5 responden al ping. Puerto 2000 libre y cortafuegos de Ubuntu apagado.
+- La PC recibió la .203 por DHCP. Hubo que agregar la .69 a mano. Es temporal: se pierde al reiniciar o desconectar el adaptador.
+
+```bash
+sudo ip addr add 192.168.125.69/24 dev enx00e04c36006d
+```
+
+### Comunicación
+
+| Prueba | Resultado | Cómo se comprobó |
+|---|---|---|
+| PLC → PC, 4 minutos seguidos | 2238 telegramas en una sola conexión, sin cortes. Periodo medio 107 ms (79 a 134). La vida alternó siempre | registro de la PC |
+| Emergencia (bit 3) | pasa a 1 al presionar y a 0 al soltar | registro de la PC |
+| PC → PLC, seis señales y fase 7 | llegan al panel | vistas por el operador en el panel |
+| Intercambio del color, caja blanca | 5 de 5: pedido, `RB_ResBlanco`, `PLC_ResultadoRecibido` y borrado | registro de la PC |
+| Ciclo completo, caja blanca, modo normal y AUTO | 1 completo (21:28:47 a 21:29:31). Etapas 1, 2, 3, 4, 21, 22, 40, 41, 42, 45 y 0 | registro de la PC y operador |
+
+La etapa 20 no aparece en el registro porque dura menos que el periodo de envío.
+
+Antes de estas pruebas, una conexión se cerró a los 62 telegramas. No se repitió y la causa no está confirmada. Hipótesis: el programa de la PC no enviaba su vida, y el PLC cierra a los 6 s aproximadamente (según `celda/06_FB_Celda_PC.scl`; el PLC ejecuta la versión ladder).
+
+### Por qué no terminaron los otros intentos
+
+| Intento | Dónde paró | Causa |
+|---|---|---|
+| Primera marcha | no arrancó | faltaba RESET **después** de soltar la emergencia: la alarma queda guardada |
+| 21:18 | etapa 1, a los 10 s | la caja no llegó a P6. Causa sin confirmar: en los demás intentos llegó en 6 o 7 s |
+| 21:21 | etapa 30, a los 10 s | el PLC no pidió el color: todo indica que el panel seguía en FORZADO. Tomó la ruta de no segura y la caja no llegó a P3 a tiempo |
+| 21:23, 21:24, 21:25 y 21:25:51 | etapa 40, a los 10 s | la caja avanzaba, pero necesita 11 s para llegar a P2 |
+
+Con «Falla: sin caja» en 20000 ms, el ciclo terminó.
+
+### Tiempos medidos en el ciclo completo
+
+| Tramo | Tiempo |
+|---|---|
+| Inicio de la cinta 2 → P6 | 7 s |
+| CW retraído → P2 | 11 s |
+| P2 → P1 | 16 s |
+
+- **«Falla: sin caja»** (`T_Vigilancia`): 10000 ms no alcanza. Con 20000 funciona, con 4 s de margen. Se propone 25000, sin probar. Hay que dejarlo también en el proyecto de TIA: el valor inicial de `DB_Receta` sigue en 10 s y no es remanente.
+- Los tiempos de Ajustes van en **milisegundos**.
+- La etapa 45 duró 1 s: el PLC vuelve a reposo cuando P1 deja de ver la caja. Falta confirmar si la retiró el operador o si la caja se pasó de P1. En ese caso, bajar «Parar en MA».
+
+### Entradas y salidas comprobadas por el operador en la mesa
+
+| Entrada | Señal | Salida | Actuador |
+|---|---|---|---|
+| I0.0 a I0.5 | P1 a P6 | Q0.0 | cinta 1 (MA) |
+| I0.6 | marcha | Q0.1 | cinta 3 (MC) |
+| I0.7 | emergencia (NC) | Q0.2 | cinta 2 (MB) |
+| | | Q0.3 | CX |
+| | | Q0.4 | CZ |
+| | | Q0.5 | CW |
+
+> **No cargar los bloques exportados en esta carpeta sin corregirlos.** `bloques_tia_2026-12-08/PLC_1/PLC tags/Tabla_Celda.xml` tiene direcciones anteriores: emergencia I0.6, marcha I0.7, MB Q0.1, MC Q0.2, CW Q0.3 y CX Q0.5. El programa correcto se cargó al PLC a las 20:36 desde Windows y falta volver a exportarlo.
+
+### Qué sigue sin probar
+
+- Resultados negra y no segura, y pérdida de enlace en pleno ciclo.
+- Modo cíclico: CX no termina de salir (mecánico o de aire).
+- Celda con ROS (`brazo.sh celda`) y robot.
+- Zona prohibida y postura `fuera_de_zona` sin medir: `RB_FueraDeZona` todavía no es fiable. Además, según el programa exportado, **en FORZADO el cilindro CW empuja sin mirar esa señal**. Mantener el brazo lejos.
