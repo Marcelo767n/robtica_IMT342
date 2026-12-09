@@ -153,6 +153,7 @@ python3 plc_virtual.py
 
 **PLC**
 - **Pulsos de tiempo:** los temporizadores que se reiniciaban con su propia salida casi nunca daban el pulso. En el emulador, eso impedía establecer el enlace. Ahora la salida pasa por una marca, en el envío, el reinicio y las animaciones.
+- **Conexión que se cortaba sola:** en el laboratorio, el PLC real conectaba y cortaba a los 0,03 s sin enviar datos. Las marcas `pulsoEnvio` y `pulsoReinicio` de `FB_Celda_PC_LAD` eran temporales y no conservan su valor entre ciclos, así que la orden de reiniciar la conexión quedaba activa. Ahora son estáticas. Hay que cargar el bloque y su DB (`DB_CeldaPC_LAD`).
 - **Modo cíclico:** queda fijo mientras se lee la caja (etapas 3 y 4). Así el PLC y el robot deciden lo mismo aunque el operador lo cambie en ese momento.
 - **IP del PLC:** ahora es .30. Antes era .69, la misma que la PC Ubuntu.
 
@@ -166,7 +167,7 @@ python3 plc_virtual.py
 
 **Python**
 - `pc_robot_simulado.py`: modo `--manual` y resumen de los dos sentidos.
-- `plc_virtual.py`: nuevo, hace de PLC para probar sin la mesa.
+- `plc_virtual.py`: nuevo, hace de PLC para probar sin la mesa. Las variables temporales entran con un valor cualquiera (`--temporales 0` o `1`), para detectar el error de la conexión.
 
 ## 7. Archivos
 
@@ -189,7 +190,14 @@ El proyecto que se carga al PLC y al HMI está **solo en la laptop Windows**: `c
 
 PLCSIM no puede enviar TCP a otra PC con un S7-1200. Por eso el envío se probó con el PLC emulado.
 
+**Visto en el laboratorio (8 de diciembre)**
+- PLC, panel y robot responden al ping desde la IP .69.
+- El PLC real llama al puerto 2000. Con el bloque anterior cortaba enseguida, sin enviar telegramas.
+- El bloque corregido compila con 0 errores y 0 advertencias y pasa todos los casos del emulador.
+
 **Falta en la mesa**
-- PLC y panel reales, PC Ubuntu, ROS y robot.
+- Cargar el bloque corregido en el PLC real y comprobar el telegrama en los dos sentidos.
+- Confirmar el inicio de sesión en el panel real.
+- PC Ubuntu, ROS y robot.
 - Afinar los tiempos de Ajustes, que son valores iniciales y no tienen límite mínimo ni máximo.
 - Algunos textos propios del panel siguen en inglés (Login, User, Password).

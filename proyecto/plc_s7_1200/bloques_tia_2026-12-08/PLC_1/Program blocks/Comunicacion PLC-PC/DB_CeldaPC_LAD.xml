@@ -87,6 +87,16 @@
     <Member Name="tReinicio" Datatype="TON_TIME" Version="1.0" />
     <Member Name="sesion" Datatype="Bool" />
     <Member Name="reiniciar" Datatype="Bool" />
+    <Member Name="pulsoEnvio" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Pulso de un ciclo cada 100 ms para enviar</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="pulsoReinicio" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">Pulso de un ciclo para reiniciar la sesión</MultiLanguageText>
+      </Comment>
+    </Member>
   </Section>
 </Sections></Interface>
       <Name>DB_CeldaPC_LAD</Name>

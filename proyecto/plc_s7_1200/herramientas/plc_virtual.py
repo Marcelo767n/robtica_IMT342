@@ -98,12 +98,15 @@ class Tcp:
 class PLC:
     def __init__(self, carpeta, tcp):
         self.tcp, self.mem, self.bloques, self.t = tcp, {}, {}, 0.
+        self.temps, self.basura = {}, True           # las Temp NO conservan su valor: entran con basura
         self.etapas = {}                              # m_Etapas (MD30) solapa las marcas m_E*
         for f in sorted((carpeta / 'Program blocks').rglob('*.xml')):
             raiz = ET.parse(f).getroot()
             nombre = next(n.text for n in raiz.iter() if tag(n) == 'Name')
             if any(tag(n) == 'SW.Blocks.GlobalDB' for n in raiz.iter()):
                 self.cargar_db(nombre, raiz)
+            self.temps[nombre] = [m.get('Name') for sec in raiz.iter() if tag(sec) == 'Section' and sec.get('Name') == 'Temp'
+                                  for m in sec if tag(m) == 'Member' and m.get('Datatype') == 'Bool']
             self.bloques[nombre] = [r for r in map(self.red, raiz.iter('SW.Blocks.CompileUnit')) if r]
         for n in ET.parse(carpeta / 'PLC tags/Tabla_Celda.xml').getroot().iter('SW.Tags.PlcTag'):
             d = {tag(x): x.text for x in n.iter()}
@@ -192,6 +195,8 @@ class PLC:
             'Ge': operator.ge, 'Le': operator.le}
 
     def ejecutar(self, bloque, amb):
+        for n in self.temps.get(bloque, ()):
+            self.mem[f"{amb['pre']}.{n}"] = self.basura
         for red in self.bloques[bloque]:
             ops, partes, orden, entra, sale = red
             memo = {}
@@ -354,6 +359,7 @@ class Banco:
     def __init__(self, a):
         self.tcp = Tcp(a.ip, a.puerto)
         self.plc = PLC(Path(a.xml), self.tcp)
+        self.plc.basura = bool(getattr(a, 'temporales', 1))
         self.mesa = Mesa(self.plc)
         self.m = self.plc.mem
         self.m['Parada_Emergencia'] = True            # seta NC sin accionar
@@ -555,6 +561,7 @@ def main():
     a.add_argument('--ip', default='127.0.0.1')
     a.add_argument('--puerto', type=int, default=2000)
     a.add_argument('--caso', choices={**CASOS, **EXTRA})
+    a.add_argument('--temporales', type=int, choices=(0, 1), default=1, help='valor basura con que entran las Temp')
     a.add_argument('--xml', default=str(XML), help='carpeta PLC_1 exportada de TIA')
     a = a.parse_args()
     fallos = 0

@@ -85,14 +85,6 @@
     <Member Name="tReinicio" Datatype="TON_TIME" Version="1.0" />
     <Member Name="sesion" Datatype="Bool" />
     <Member Name="reiniciar" Datatype="Bool" />
-  </Section>
-  <Section Name="Temp">
-    <Member Name="cambio" Datatype="Bool">
-      <Comment>
-        <MultiLanguageText Lang="en-US">La vida del PC cambió en este ciclo</MultiLanguageText>
-      </Comment>
-    </Member>
-    <Member Name="enlace" Datatype="Bool" />
     <Member Name="pulsoEnvio" Datatype="Bool">
       <Comment>
         <MultiLanguageText Lang="en-US">Pulso de un ciclo cada 100 ms para enviar</MultiLanguageText>
@@ -103,6 +95,14 @@
         <MultiLanguageText Lang="en-US">Pulso de un ciclo para reiniciar la sesión</MultiLanguageText>
       </Comment>
     </Member>
+  </Section>
+  <Section Name="Temp">
+    <Member Name="cambio" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">La vida del PC cambió en este ciclo</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="enlace" Datatype="Bool" />
     <Member Name="envio" Datatype="Bool">
       <Comment>
         <MultiLanguageText Lang="en-US">Toca enviar en este ciclo</MultiLanguageText>
