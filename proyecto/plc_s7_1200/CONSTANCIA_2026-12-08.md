@@ -196,13 +196,8 @@ PLCSIM no puede enviar TCP a otra PC con un S7-1200. Por eso el envío se probó
 - El bloque corregido compila con 0 errores y 0 advertencias y pasa todos los casos del emulador.
 
 **Falta en la mesa**
-<<<<<<< HEAD
-- Cargar el bloque corregido en el PLC real y comprobar el telegrama en los dos sentidos.
-- Confirmar el inicio de sesión en el panel real.
-- PC Ubuntu, ROS y robot.
-=======
-- Celda con ROS y robot. El PLC, el panel y la PC Ubuntu ya se probaron juntos: ver la sección 9.
->>>>>>> f0fa224e4b14c447d43e37863b44099a35b71031
+- Celda con ROS y robot. El PLC con el bloque corregido, el panel y la PC Ubuntu ya se probaron juntos en los dos sentidos: ver la sección 9.
+- Confirmar el inicio de sesión de Operador y Administrator en el panel real (Supervisor se usó en la sección 9 para cambiar Ajustes).
 - Afinar los tiempos de Ajustes, que son valores iniciales y no tienen límite mínimo ni máximo.
 - Algunos textos propios del panel siguen en inglés (Login, User, Password).
 
@@ -238,7 +233,7 @@ PC → PLC: 7685 telegramas enviados, 5 resultado(s) confirmados por el PLC. FUN
 
 La etapa 20 no aparece en el registro porque dura menos que el periodo de envío.
 
-Antes de estas pruebas, una conexión se cerró a los 62 telegramas. No se repitió y la causa no está confirmada. Hipótesis: el programa de la PC no enviaba su vida, y el PLC cierra a los 6 s aproximadamente (según `celda/06_FB_Celda_PC.scl`; el PLC ejecuta la versión ladder).
+Antes de estas pruebas, con el bloque anterior, el PLC cortaba la conexión: en un caso a los 0,03 s sin enviar datos, y en otro después de 62 telegramas. El primero se explica por las marcas temporales de `FB_Celda_PC_LAD` (sección 6), corregidas en el bloque que se cargó a las 20:36. Del corte a los 62 telegramas no se confirmó la causa; con el bloque corregido no se repitió.
 
 ### Por qué no terminaron los otros intentos
 
