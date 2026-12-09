@@ -217,6 +217,13 @@ sudo ip addr add 192.168.125.69/24 dev enx00e04c36006d
 | Intercambio del color, caja blanca | 5 de 5: pedido, `RB_ResBlanco`, `PLC_ResultadoRecibido` y borrado | registro de la PC |
 | Ciclo completo, caja blanca, modo normal y AUTO | 1 completo (21:28:47 a 21:29:31). Etapas 1, 2, 3, 4, 21, 22, 40, 41, 42, 45 y 0 | registro de la PC y operador |
 
+Resumen del programa al cerrar los ciclos, con una sola conexión:
+
+```text
+PLC → PC: 7685 telegramas, 7684 cambios del bit de vida. FUNCIONA
+PC → PLC: 7685 telegramas enviados, 5 resultado(s) confirmados por el PLC. FUNCIONA
+```
+
 La etapa 20 no aparece en el registro porque dura menos que el periodo de envío.
 
 Antes de estas pruebas, una conexión se cerró a los 62 telegramas. No se repitió y la causa no está confirmada. Hipótesis: el programa de la PC no enviaba su vida, y el PLC cierra a los 6 s aproximadamente (según `celda/06_FB_Celda_PC.scl`; el PLC ejecuta la versión ladder).
