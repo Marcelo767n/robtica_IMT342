@@ -82,6 +82,8 @@ def calibrar_intrinsecos(fotos, columnas, filas, lado_m, *, min_vistas=8, rms_ma
         if esquinas is None:
             omitidas.append(str(foto))
             continue
+        # OpenCV puede devolver Nx2 o Nx1x2, según la versión.
+        esquinas = esquinas.reshape(-1, 1, 2)
         # Un tablero girado media vuelta puede invertir el orden de enumeración.
         if any(min(np.sqrt(np.mean(np.sum((prev - esquinas) ** 2, axis=2))),
                    np.sqrt(np.mean(np.sum((prev - esquinas[::-1]) ** 2, axis=2)))) < 1.
@@ -117,7 +119,7 @@ def _ajustar(patron, observaciones, rutas, omitidas, resolucion, rms_max_px):
     vistas = []
     for ruta, objeto, medida, rvec, tvec in zip(rutas, patron, observaciones, rotaciones, traslaciones):
         proyectada, _ = cv2.projectPoints(objeto, rvec, tvec, k, d)
-        residual = (proyectada - medida).reshape(-1, 2)
+        residual = proyectada.reshape(-1, 2) - medida.reshape(-1, 2)
         error = float(np.sqrt(np.mean(np.sum(residual ** 2, axis=1))))
         if not math.isfinite(error) or error > 2. * rms_max_px:
             raise ValueError(f'error de reproyección excesivo en {ruta}: {error:.3f} px')

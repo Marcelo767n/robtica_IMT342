@@ -535,6 +535,17 @@ def main(argv=None):
     vista_enc.add_argument('--exposicion', type=int, help='Reemplaza la exposición del perfil (0-255)')
     vista_enc.add_argument('--ganancia', type=int, help='Reemplaza la ganancia del perfil (0-63)')
     vista_enc.add_argument('--puerto', type=int, default=8090, help='Puerto local de la vista web (127.0.0.1)')
+    evaluar = sub.add_parser('evaluar', help='Evaluar el detector móvil sobre tomas grabadas (sin cámara)')
+    evaluar.add_argument('--perfil', type=Path, required=True)
+    evaluar.add_argument('--dataset', type=Path, required=True)
+    evaluar.add_argument('--conjunto', choices=('ajuste', 'reservado', 'todo'), required=True)
+    evaluar.add_argument('--salida', type=Path, required=True, help='Directorio nuevo')
+    evaluar.add_argument('--cada', type=int, default=1, help='Procesar 1 de cada N cuadros (1)')
+    estadist = sub.add_parser('estadisticas', help='Distribuciones y umbrales propuestos (solo conjunto de ajuste)')
+    estadist.add_argument('--perfil', type=Path, required=True)
+    estadist.add_argument('--dataset', type=Path, required=True)
+    estadist.add_argument('--salida', type=Path, required=True, help='Archivo JSON nuevo')
+    estadist.add_argument('--cada', type=int, default=1, help='Procesar 1 de cada N cuadros (1)')
     sonda = sub.add_parser('sondear', help='Consultar controles y opcionalmente guardar un PNG')
     sonda.add_argument('--dispositivo', required=True)
     sonda.add_argument('--fotograma', help='Ruta nueva PNG en carpeta existente')
@@ -584,6 +595,12 @@ def main(argv=None):
         if args.orden == 'encuadre':
             from .encuadre import encuadre
             return encuadre(args)
+        if args.orden == 'evaluar':
+            from .evaluador import evaluar as evaluar_conjunto
+            return evaluar_conjunto(args)
+        if args.orden == 'estadisticas':
+            from .evaluador import estadisticas
+            return estadisticas(args)
         if args.orden == 'sondear':
             sondear(args)
             return 0
