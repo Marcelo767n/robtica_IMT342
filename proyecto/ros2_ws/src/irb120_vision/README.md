@@ -35,7 +35,7 @@ Descubre identificadores con `ls -l /dev/v4l/by-id/` y `ls /dev/video*`. Conecta
 
 `--fotograma` es opcional; requiere carpeta existente y no sobrescribe el archivo. Valores cero pueden indicar control no soportado: las unidades y el soporte dependen del driver. Si está instalado `v4l2-ctl`, `v4l2-ctl -d /dev/videoN --list-ctrls-menus` aporta nombres y rangos adicionales. Elige un identificador persistente y verifica los controles de esa cámara. El paquete necesita un único proceso dueño de ella.
 
-Crea una carpeta para la sesión, copia `config/mesa.ejemplo.yaml` y completa `captura.dispositivo`, resolución, FPS, modo manual de exposición, exposición, ganancia y balance de blancos. Ajusta la ROI normalizada `[x0,y0,x1,y1]` a la zona de lectura y conserva la misma cámara y posición para el fondo y las paradas. Con ROS disponible en el entorno, puedes comprobar los controles realmente aplicados con:
+Crea una carpeta para la sesión, copia `config/mesa.ejemplo.yaml` y completa `captura.dispositivo`, resolución, FPS, modo manual de exposición, exposición, ganancia y balance de blancos. Usa `segmentacion.gaussiano_px: 5` para reducir el ruido antes de comparar con el fondo. Se aplica el mismo filtro al cuadro y a la referencia; la clasificación Lab usa los píxeles originales. Ajusta la ROI normalizada `[x0,y0,x1,y1]` a la zona de lectura y conserva la misma cámara y posición para el fondo y las paradas. Con ROS disponible en el entorno, puedes comprobar los controles realmente aplicados con:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -91,6 +91,14 @@ Una lectura con una caja estable incluye `centroide_px = [u, v]` de la máscara 
 El origen está en la esquina superior izquierda de la imagen. Los colores cromáticos que
 superan el límite Lab y los grises intermedios se informan como `no_seguro`. Usa muestras
 de esos casos con la iluminación de la mesa al ajustar los umbrales.
+
+Si la luz deja una dominante, mide una zona neutra sin saturación y añade las tres
+ganancias de canal en orden BGR como `fotometria.balance_bgr` al perfil. El valor
+por defecto conserva los canales originales. La comprobación de recorte usa el cuadro
+adquirido para que la corrección de color no oculte una saturación real.
+`segmentacion.sombra_similitud_max` activa el rechazo de zonas que pierden intensidad
+pero se parecen cromáticamente a la cinta. Déjalo en cero si la cinta y las cajas
+tienen cromaticidad similar. Repite el ajuste al cambiar la luz o la exposición.
 
 Después de calibrar, agrega la sección opcional `geometria` del perfil de ejemplo y completa
 la Z de la tapa en Base ABB, sus dos lados y la tolerancia, en milímetros. Verifica que

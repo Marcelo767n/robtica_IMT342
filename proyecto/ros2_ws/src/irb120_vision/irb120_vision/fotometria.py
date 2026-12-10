@@ -16,6 +16,11 @@ class Medicion:
     mascara_util: object
 
 
+def aplicar_balance_bgr(bgr, ganancias):
+    return np.rint(np.clip(bgr.astype(np.float32) * np.asarray(ganancias, dtype=np.float32),
+                          0, 255)).astype(np.uint8)
+
+
 def medir(bgr, mascara, parametros):
     def rechazo(motivo, util=None, fraccion=0., mediana=None, dispersion=None):
         return Medicion('no_seguro', 0., mediana, dispersion, fraccion, motivo, util)
@@ -35,7 +40,8 @@ def medir(bgr, mascara, parametros):
     total = int(np.count_nonzero(interior))
     if not total:
         return rechazo('interior_vacio')
-    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    color = aplicar_balance_bgr(bgr, p['balance_bgr']) if 'balance_bgr' in p else bgr
+    lab = cv2.cvtColor(color, cv2.COLOR_BGR2LAB)
     l = lab[:, :, 0].astype(np.float32) * (100.0 / 255.0)
     # Píxeles recortados del sensor y reflejos locales extremos no cuentan.
     clip = np.all(bgr >= int(p.get('saturacion_sensor_min', 255)), axis=2) | np.all(bgr <= int(p.get('recorte_oscuro_max', 0)), axis=2)

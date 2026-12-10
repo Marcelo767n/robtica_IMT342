@@ -15,6 +15,7 @@ segmentacion:
   diferencia_min: 18
   area_min_relativa: 0.035
   area_max_relativa: 0.75
+  gaussiano_px: 5  # Filtro de ruido para la segmentación; 1 lo desactiva.
   morfologia_px: 3
 fotometria:
   negro_L_max: null

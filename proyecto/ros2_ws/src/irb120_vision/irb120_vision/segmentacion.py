@@ -19,6 +19,11 @@ def validar_parametros(seccion, p):
         amin = numero('area_min_relativa', .03, 0.00001, 1)
         amax = numero('area_max_relativa', 1, 0.00001, 1)
         if amin >= amax: raise ValueError('áreas invertidas')
+        gaussiano = numero('gaussiano_px', 1, 1, 31, True)
+        if gaussiano % 2 != 1:
+            raise ValueError('gaussiano_px debe ser impar')
+        numero('sombra_similitud_max', 0, 0, 1)
+        numero('sombra_factor_min', .35, .05, .95)
         numero('morfologia_px', 3, 1, 99, True)
         numero('relacion_lados_max', 4, 1, 100)
         numero('solidez_min', .75, 0, 1)
@@ -37,6 +42,11 @@ def validar_parametros(seccion, p):
         numero('recorte_oscuro_max', 0, 0, 254, True)
         numero('fraccion_recorte_max', .2, 0, 1)
         numero('croma_max', 20, 0, 181)
+        ganancias = p.get('balance_bgr', [1., 1., 1.])
+        if (not isinstance(ganancias, (list, tuple)) or len(ganancias) != 3
+                or any(type(v) not in (float, int) or not np.isfinite(v) or not .25 <= v <= 4
+                       for v in ganancias)):
+            raise ValueError('balance_bgr requiere tres ganancias entre 0.25 y 4')
     elif seccion == 'lectura':
         n = numero('cuadros', None, 1, 1000, True)
         votos = numero('votos_minimos', None, 1, n, True)
@@ -75,9 +85,16 @@ class SegmentadorClasico:
         if referencia_bgr.dtype != np.uint8:
             raise ValueError('referencia BGR inválida')
         self.referencia = referencia_bgr.copy()
-        self.fondo_lab = cv2.cvtColor(self.referencia, cv2.COLOR_BGR2LAB).astype(np.float32)
         self.p = dict(parametros)
         validar_parametros('segmentacion', self.p)
+        self.gaussiano = int(self.p.get('gaussiano_px', 1))
+        self.fondo = self._suavizar(self.referencia)
+        self.fondo_lab = cv2.cvtColor(self.fondo, cv2.COLOR_BGR2LAB).astype(np.float32)
+
+    def _suavizar(self, bgr):
+        if self.gaussiano > 1:
+            return cv2.GaussianBlur(bgr, (self.gaussiano, self.gaussiano), 0)
+        return bgr
 
     def segmentar(self, bgr):
         if bgr is None or bgr.shape != self.referencia.shape or bgr.dtype != np.uint8:
@@ -87,10 +104,23 @@ class SegmentadorClasico:
         x0, y0, x1, y1 = int(x0*w), int(y0*h), int(x1*w), int(y1*h)
         if x1 <= x0 or y1 <= y0:
             return Segmentacion(None, 'roi_vacia', 0)
-        actual = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
-        diferencia = np.linalg.norm(actual - self.fondo_lab, axis=2)
+        roi = np.s_[y0:y1, x0:x1]
+        suavizada = self._suavizar(bgr)[roi]
+        actual = cv2.cvtColor(suavizada, cv2.COLOR_BGR2LAB).astype(np.float32)
+        diferencia = np.linalg.norm(actual - self.fondo_lab[roi], axis=2)
+        primer_plano = diferencia >= self.p['diferencia_min']
+        similitud_max = self.p.get('sombra_similitud_max', 0)
+        if similitud_max:
+            color = suavizada.astype(np.float32)
+            fondo = self.fondo[roi].astype(np.float32)
+            intensidad = color.sum(axis=2, keepdims=True)
+            factor = intensidad / np.maximum(fondo.sum(axis=2, keepdims=True), 1)
+            residuo = np.abs(color - fondo * factor).sum(axis=2) / np.maximum(intensidad[:, :, 0], 1)
+            factor = factor[:, :, 0]
+            sombra = (factor >= self.p.get('sombra_factor_min', .35)) & (factor < 1) & (residuo <= similitud_max)
+            primer_plano &= ~sombra
         bruto = np.zeros((h, w), np.uint8)
-        bruto[y0:y1, x0:x1] = (diferencia[y0:y1, x0:x1] >= self.p['diferencia_min']).astype(np.uint8) * 255
+        bruto[roi] = primer_plano.astype(np.uint8) * 255
         k = int(self.p.get('morfologia_px', 3))
         if k > 1:
             kernel = np.ones((k, k), np.uint8)
