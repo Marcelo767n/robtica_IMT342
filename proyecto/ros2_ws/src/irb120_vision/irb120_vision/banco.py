@@ -387,6 +387,12 @@ def main(argv=None):
     seguimiento.add_argument('--rpy-tcp-medido-grados', type=float, nargs=3, metavar=('ROLL', 'PITCH', 'YAW'))
     seguimiento.add_argument('--limite-alineacion-mm', type=float, help='Error máximo entre TCP objetivo y medido')
     argumentos_posicion(seguimiento)
+    vista_enc = sub.add_parser('encuadre', help='Ajustar altura, encuadre y luz de la cámara en vivo')
+    vista_enc.add_argument('--perfil', type=Path, required=True)
+    vista_enc.add_argument('--guardar', type=Path, help='Directorio de capturas (por defecto proyecto/salidas/vision/encuadre)')
+    vista_enc.add_argument('--exposicion', type=int, help='Reemplaza la exposición del perfil (0-255)')
+    vista_enc.add_argument('--ganancia', type=int, help='Reemplaza la ganancia del perfil (0-63)')
+    vista_enc.add_argument('--puerto', type=int, default=8090, help='Puerto local de la vista web (127.0.0.1)')
     sonda = sub.add_parser('sondear', help='Consultar controles y opcionalmente guardar un PNG')
     sonda.add_argument('--dispositivo', required=True)
     sonda.add_argument('--fotograma', help='Ruta nueva PNG en carpeta existente')
@@ -420,6 +426,9 @@ def main(argv=None):
         if args.orden == 'seguir':
             from .seguimiento import seguir
             return seguir(args)
+        if args.orden == 'encuadre':
+            from .encuadre import encuadre
+            return encuadre(args)
         if args.orden == 'sondear':
             sondear(args)
             return 0

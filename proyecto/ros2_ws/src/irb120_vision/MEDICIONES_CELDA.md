@@ -1,0 +1,123 @@
+# Mediciones y decisiones de la celda para visión
+
+Registro con fecha de lo medido y de lo decidido. Lo que no se midió queda como **PENDIENTE**.
+Las cifras dicen de dónde salen: *medido* (instrumento y quién), *leído de foto* o *catálogo*.
+
+## 9 de diciembre de 2026
+
+### Objetivo de visión (corregido por el usuario)
+
+- Detectar objetos de **cualquier forma**, negros o blancos, que **se mueven** por la cinta. Lo fijo
+  (partes negras de la mesa, cables, soportes) no se detecta.
+- El color (`negro`, `blanco`, `no_seguro`) se decide **mientras el objeto avanza**, antes de que la
+  cinta se detenga en el sensor de CW.
+- Negro: el robot lo recoge y, al terminar, se avisa al PLC. Blanco: se avisa al PLC.
+- Lo que importa: el color, las coordenadas en `base_link` y cómo puede agarrarlo la pinza.
+- **Todas las posiciones salen de la cámara calibrada.** El escaneo 3D del iPhone
+  (`proyecto/scaneo/`) queda solo como referencia visual.
+
+### Cámara
+
+- Sony PlayStation Eye (driver ov534), montada en el **aro de luz sobre trípode**, junto a la mesa.
+  Ruta: `/dev/v4l/by-id/usb-OmniVision_Technologies__Inc._USB_Camera-B4.09.24.1-video-index0`.
+
+### Cámara: etapa 2 (primer encuadre, antes de ajustar altura y luz)
+
+Comprobado leyendo el driver por ioctl (sin `v4l2-ctl`):
+
+- Modos: YUYV y Bayer GRBG; **640×480 a 60/50/40/30/15 fps** y **320×240 de 30 a 187 fps**.
+- Controles: exposición 0–255, ganancia 0–63, exposición automática (menú: 0 auto, 1 manual),
+  ganancia automática, balance de blancos automático (solo encendido/apagado; **no hay ganancias
+  rojo/azul manuales**), frecuencia de red (0 apagado, 1 = 50 Hz), brillo, contraste, saturación,
+  nitidez, volteo.
+- Con `controles_v4l2` (exposición manual 100, ganancia 20, ganancia y balance automáticos
+  apagados) los valores leídos coinciden con los pedidos. A 640×480 y 60 fps pedidos se midieron
+  **54,2 fps** en 120 cuadros.
+- Dominante verde-amarilla: el blanco de la mesa da BGR ≈ (110, 188, 165). Dejar el balance
+  automático encendido 3 s y bloquearlo no la corrige (dos repeticiones, BGR medio ≈ 35/112/97).
+  Con balance por software (`fotometria.balance_bgr`) a partir de ese blanco, las ganancias son
+  **(1,72; 1,00; 1,14)**. Hay que recalcularlas con el encuadre y la luz definitivos.
+- L* del cuadro: p5 = 3, p50 = 52, p95 = 71; sin píxeles saturados. Imágenes en
+  `proyecto/salidas/vision/2026-12-09/encuadre_0*.png`.
+
+### Cámara: exposición y ganancia elegidas (luz de la sala, que no se puede cambiar)
+
+Escena: cubo blanco y cubo negro quietos sobre la cinta inferior; cámara subida (ve toda la celda).
+Barrido a través de `brazo vision encuadre` (dueño único de la cámara): exposición
+{40, 60, 80, 100, 130, 160, 200, 255} × ganancia {0, 10, 20, 32, 45, 63}, un cuadro crudo por
+combinación; L* calculado con el balance (1,72; 1,00; 1,14).
+
+| exp | gan | blanco: canal máx. p99 | L* blanco | L* cinta | L* negro | % píxeles saturados |
+| --- | --- | --- | --- | --- | --- | --- |
+| 60 | 32 | 182 | 70,7 | 60,5 | 0,4 | 0,05 |
+| 100 | 20 | 216 | 82,1 | 72,8 | 0,7 | 0,02 |
+| 130 | 20 | 244 | 91,2 | 80,2 | 1,3 | 0,28 |
+| 80 | 32 | 253 | 95,5 | 84,2 | 1,5 | 0,21 |
+| 60 | 45 | 237 | 92,2 | 82,6 | 0,5 | 0,66 |
+
+Estabilidad (12 cuadros seguidos con la escena quieta, media ± desviación):
+
+| exp | gan | L* blanco | L* cinta | L* negro | blanco p99 máx. |
+| --- | --- | --- | --- | --- | --- |
+| 60 | 45 | 97,7 ± 2,6 | 91,2 ± 5,1 | 1,3 ± 0,7 | 255 (recorta) |
+| **100** | **20** | **83,1 ± 3,0** | **72,3 ± 2,8** | **0,8 ± 0,1** | **230** |
+| 60 | 32 | 80,8 ± 4,4 | 69,3 ± 4,1 | 0,5 ± 0,1 | 222 |
+
+**Elegido: exposición 100, ganancia 20.** El blanco queda unos 25 niveles por debajo del recorte
+en el peor cuadro; la variación entre cuadros es la menor de las tres (la luz parpadea: ±3 a ±4 L*
+con exposiciones cortas); el negro queda en L* ≈ 1. Limitación medida: el blanco está solo unos
+11 L* por encima de la cinta amarilla, así que la segmentación no puede depender solo de L*
+(usará la diferencia de color contra el fondo y el movimiento). Desenfoque por movimiento: PENDIENTE
+medir con la cinta en marcha. Con este encuadre un cubo de ≈ 5 cm ocupa ≈ 27 px (≈ 1,9 mm/px,
+estimado; se medirá con la calibración).
+
+### Cámara: ajuste final de la etapa 2 (lente en 56°)
+
+El usuario giró el aro de la lente de la PS Eye al punto azul (56°, antes 75°) y reapuntó la cámara
+a la cinta inferior. Un cubo de ≈ 5 cm pasa de ≈ 27 px a ≈ 45 px (≈ 1,1 mm/px, estimado; la escala
+real sale de la calibración). Mismo barrido (exposición {60…160} × ganancia {10, 20, 32, 45}),
+descartando los primeros cuadros, tomados mientras se movía la cámara.
+
+Estabilidad (12 cuadros seguidos, escena quieta):
+
+| exp | gan | L* blanco | L* cinta | L* negro | blanco p99 máx. |
+| --- | --- | --- | --- | --- | --- |
+| 100 | 20 | 72,4 ± 2,8 | 63,0 ± 2,7 | 0,8 ± 0,1 | 206 |
+| **130** | **20** | **82,3 ± 1,2** | **72,2 ± 1,0** | **1,5 ± 0,1** | **227** |
+| 80 | 32 | 79,1 ± 4,0 | 68,9 ± 3,5 | 1,0 ± 0,3 | 223 |
+| 60 | 45 | 92,4 ± 4,9 | 83,0 ± 5,1 | 1,7 ± 0,7 | 255 (recorta) |
+
+**Elegido y guardado en el perfil de la sesión: exposición 130, ganancia 20, 640×480 a 60 fps,
+`balance_bgr: [1.603, 1.0, 1.136]`** (tapa del cubo blanco: 1,586/1/1,135; mesa blanca:
+1,620/1/1,137). Es la combinación con menor parpadeo entre cuadros (±1 L*) y sin recorte (28 niveles
+de margen). Sigue la limitación blanco–cinta: unos 10 L*. Cuadro de referencia:
+`proyecto/salidas/vision/2026-12-09/etapa2_final_lente56_e130_g20.png`.
+
+### Pinza
+
+| Dato | Valor | Fuente |
+| --- | --- | --- |
+| Modelo | SMC MHZ2-20S (paralela, simple efecto) | placa del cuerpo |
+| Separación interna de los dedos, cerrada | 49 mm | medido por el usuario |
+| Separación interna de los dedos, abierta | 60 mm | medido por el usuario |
+| Largo de los dedos desde el bloque de mordazas | ≈ 90 mm | leído de foto con regla (±3 mm) |
+| Largo total cuerpo + dedos | ≈ 155 mm | leído de foto con regla (±3 mm) |
+
+Consecuencia: un objeto se puede agarrar solo si su ancho en la dirección de cierre está entre
+**49 mm y 60 mm** (con margen práctico: unos 51 a 58 mm). La visión debe medir ese ancho y descartar
+el agarre si no cabe.
+
+### Objetos
+
+- Altura prevista: entre **60 y 100 mm** (indicada por el usuario; PENDIENTE medir cada objeto).
+- Se intentará estimar la altura con la cámara (paralaje del objeto en movimiento); hasta validarla
+  con objetos de altura conocida, el agarre usa una altura fija sobre la cinta.
+
+### Robot y mesa
+
+- Eje X de la base en posición 0: apunta desde el soporte azul **hacia la mesa, a lo largo de las
+  cintas** (leído de 3 fotos del robot en posición 0). Aproximado: el ángulo exacto sale de la
+  calibración cámara–base.
+- El robot levanta los objetos de la cinta; **nunca baja por debajo de la superficie de la cinta**.
+  Altura mínima del TCP sobre la mesa: PENDIENTE (sale de la calibración, más un margen).
+- Zona prohibida de `celda_profinet.yaml`: sigue PENDIENTE de medir.

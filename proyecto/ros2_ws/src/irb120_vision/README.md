@@ -109,6 +109,10 @@ traslación en metros. La proyección usa los intrínsecos y el plano de la tapa
 Si se rechaza la geometría, el resultado conserva el color e indica `motivo_geometria`;
 la medida de la tapa se usa como dato de percepción.
 
+## Encuadre y luz de la cámara cenital
+
+`./brazo.sh vision encuadre --perfil F.yaml [--guardar DIR] [--exposicion N] [--ganancia N] [--puerto 8090]` abre la cámara del perfil (v4l2 con `controles_v4l2`) y sirve la vista solo en `127.0.0.1`: abre http://127.0.0.1:8090 en el navegador (no requiere ventana OpenCV). Se ve la imagen en vivo con tercios, cruz central, ROI del perfil, fps, exposición, ganancia, L* p5/p50/p95 y % saturado. Botones y teclas: `s` guarda el cuadro crudo (PNG y JSON con controles y estadísticas, sin sobrescribir) en `--guardar` (por defecto `proyecto/salidas/vision/encuadre`); `+`/`-` exposición ±10 (0–255); `]`/`[` ganancia ±2 (0–63); `q`/Esc salir. Para el balance de blancos, arrastra un rectángulo sobre un parche blanco: se calcula `balance_bgr: [b, g, r]`, se aplica a la vista y se muestra para pegarlo en el perfil. Ctrl+C también termina; al salir se imprimen los valores finales.
+
 ## Seguimiento y alineación del TCP en laboratorio
 
 `seguir` busca una sola tapa dentro de la ROI en cada cuadro. Mantiene su ID mientras haya detecciones consecutivas con solapamiento y el salto entre centros quede dentro de `--salto-max-px`. Si se pierde la máscara, aparece otra candidata o se interrumpe la secuencia, la siguiente detección empieza con otro ID. La posición en píxeles se actualiza aunque la caja se mueva. El color se decide con la ventana de votos del perfil y `estable` indica que el centro y la máscara se mantuvieron dentro de las tolerancias. Con calibración, la estabilidad incluye la posición y el ángulo en Base. El resultado se emite como JSON por cuadro. Con `--evidencia` también se guardan `seguimiento.jsonl` y `ultimo_cuadro.png` en un directorio nuevo.
