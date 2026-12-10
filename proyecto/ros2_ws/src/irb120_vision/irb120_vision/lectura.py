@@ -1,14 +1,15 @@
 """Lectura por identificación, con reloj y cuadros inyectados; sin ROS."""
 import math
+import cv2
 import numpy as np
 from .fotometria import medir
 from .segmentacion import validar_parametros
 
 
 class Lectura:
-    def __init__(self, segmentador, config, *, guardar_posicion=False):
+    def __init__(self, segmentador, config, localizador=None, *, guardar_posicion=False):
         self.segmentador = segmentador
-        self.p = config
+        self.localizador = localizador
         self.lp = config['lectura']
         self.fp = config['fotometria']
         self.guardar_posicion = guardar_posicion
@@ -98,3 +99,9 @@ class Lectura:
                 self._terminar(elegidos[0].resultado, float(np.mean([m.confianza for m in elegidos])), 'ok')
             else:
                 self._terminar('no_seguro', 0., 'votos_insuficientes')
+        self.resultado['centroide_px'] = centro.tolist()
+        if self.localizador is not None:
+            try:
+                self.resultado['tapa'] = self.localizador.medir(seg.mascara)
+            except (ValueError, cv2.error) as exc:
+                self.resultado['motivo_geometria'] = str(exc)

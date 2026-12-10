@@ -103,6 +103,35 @@ class ProyeccionTapa:
         return medida
 
 
+class LocalizadorTapa:
+    """Mide en el plano de la tapa usando la calibración fija de CW."""
+
+    def __init__(self, ruta, z_mm, lados_mm, tolerancia_mm):
+        datos, self.T = leer_extrinsecos(ruta)
+        if datos.get('metodo') != 'pnp' or 'intrinsecos' not in datos:
+            raise ValueError('La localización RGB requiere calibración PnP con intrínsecos')
+        self.K, self.dist, self.tam = leer_intrinsecos(datos['intrinsecos'])
+        self.z_mm = z_mm
+        self.lados_mm = lados_mm
+        self.tolerancia_mm = tolerancia_mm
+        self.zona = datos.get('envolvente_medida_mm')
+
+    def medir(self, mascara):
+        if list(mascara.shape[::-1]) != self.tam:
+            raise ValueError('La resolución de la imagen difiere de la calibración')
+        medida = estimar_tapa(
+            mascara, self.K, self.dist, self.T, self.z_mm, self.lados_mm, self.tolerancia_mm,
+        )
+        if self.zona:
+            vertices = np.asarray(medida['vertices_xy_mm'])
+            if (np.any(vertices < np.asarray(self.zona['min'])[:2])
+                    or np.any(vertices > np.asarray(self.zona['max'])[:2])):
+                raise ValueError('La tapa excede la envolvente XY de calibración')
+        medida['T_base_camara'] = self.T.tolist()
+        medida['unidad_traslacion_T'] = 'm'
+        return medida
+
+
 def comprobar_estabilidad(mediciones):
     centros = np.array([m['centro_tapa_mm'] for m in mediciones])
     if np.max(np.linalg.norm(centros - centros[0], axis=1)) > 3.:
@@ -114,21 +143,45 @@ def comprobar_estabilidad(mediciones):
             raise ValueError('La orientación de la tapa es inestable')
 
 
+def localizador_del_perfil(perfil, base):
+    from .perfil import ruta_local
+
+    geometria = perfil.get('geometria')
+    if geometria is None:
+        return None
+    if not isinstance(geometria, dict):
+        raise ValueError('geometria debe ser un mapa YAML')
+    try:
+        ruta = ruta_local(base, geometria['calibracion'])
+        z = geometria['z_tapa_mm']
+        lados = np.asarray(geometria['lados_tapa_mm'], dtype=float)
+        tolerancia = geometria['tolerancia_mm']
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f'Configuración de geometría inválida: {exc}') from exc
+    if (lados.shape != (2,) or not np.isfinite(lados).all() or np.any(lados <= 0)
+            or type(z) not in (int, float) or not np.isfinite(z)
+            or type(tolerancia) not in (int, float) or not np.isfinite(tolerancia) or tolerancia <= 0):
+        raise ValueError('Geometría requiere Z finita, dos lados positivos y tolerancia positiva')
+    return LocalizadorTapa(ruta, z, lados, tolerancia)
+
+
 def objetivo(args):
     from .banco import detector
     from .perfil import cargar, leer_imagen
 
     perfil, base = cargar(args.perfil)
-    proyeccion = ProyeccionTapa(args.calibracion, args.z_tapa_mm, args.tapa_mm, args.tolerancia_mm)
+    localizador = LocalizadorTapa(
+        args.calibracion, args.z_tapa_mm, args.tapa_mm, args.tolerancia_mm,
+    )
     segmentador = detector(perfil, base)
 
     def estimar(imagen):
-        if list(imagen.shape[:2][::-1]) != proyeccion.resolucion:
+        if list(imagen.shape[:2][::-1]) != localizador.tam:
             raise ValueError('La resolución de la imagen difiere de la calibración')
         segmento = segmentador.segmentar(imagen)
-        if segmento.mascara is None:
+        if segmento.motivo != 'ok':
             raise ValueError(f'Segmentación rechazada: {segmento.motivo}')
-        return proyeccion.medir(segmento.mascara)
+        return localizador.medir(segmento.mascara)
 
     if args.directo:
         from .camara import CamaraV4L2

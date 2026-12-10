@@ -1,0 +1,8 @@
+// DB global con las senales de la celda (lo usan la secuencia y el HMI)
+DATA_BLOCK "DB_SenalesCelda"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+"UDT_SenalesCelda"
+BEGIN
+END_DATA_BLOCK

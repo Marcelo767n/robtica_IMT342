@@ -1,0 +1,17 @@
+// Configuracion de la comunicacion con el PC Ubuntu (ROS 2). Editable en linea o desde el HMI.
+// Si se cambia IpPC (o PuertoPC) en linea, FB_Celda_PC detecta el cambio, cierra la conexion y
+// reconecta sola (no hay que recompilar ni cargar). La IP PROPIA del PLC no esta en el programa.
+DATA_BLOCK "DB_ConfigCom"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR RETAIN
+      IpPC : Array[1..4] of Byte := [192, 168, 0, 100];   // PENDIENTE: IP del PC Ubuntu en la red de la mesa (valor de partida, confirmar)
+      PuertoPC : UInt := 2000;                            // puerto TCP del servidor en el PC
+   END_VAR
+   VAR
+      Conectar : Bool := TRUE;        // FALSE = cerrar la conexion
+      InterfaceId : HW_ANY := 64;     // HW ID de la interfaz PROFINET de la CPU (verificar en TIA)
+      ConnID : CONN_OUC := 1;         // ID de conexion unico en la CPU
+   END_VAR
+BEGIN
+END_DATA_BLOCK

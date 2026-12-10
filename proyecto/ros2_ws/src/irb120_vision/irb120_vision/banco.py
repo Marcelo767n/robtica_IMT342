@@ -187,10 +187,17 @@ def ajustar(args):
     print(json.dumps({'L_por_parada': niveles, 'perfil': str(salida)}, ensure_ascii=False))
 
 
+def lectura_del_perfil(perfil, base):
+    from .objetivo import localizador_del_perfil
+
+    return Lectura(detector(perfil, base), perfil, localizador_del_perfil(perfil, base),
+                   guardar_posicion=True)
+
+
 def ensayar(args):
     perfil, base = cargar(args.perfil)
     proyeccion = preparar_proyeccion(args)
-    motor = Lectura(detector(perfil, base), perfil, guardar_posicion=True)
+    motor = lectura_del_perfil(perfil, base)
     if args.rafaga:
         lista = {i: cuadros_en(d) for i,d in enumerate(args.rafaga, 1)}
         esperados = {}
@@ -240,6 +247,9 @@ def ensayar(args):
             if segmento.mascara is not None:
                 contornos, _ = cv2.findContours(segmento.mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 cv2.drawContours(vista, contornos, -1, (20,215,120), 2)
+            if 'centroide_px' in resultado:
+                centro = tuple(round(v) for v in resultado['centroide_px'])
+                cv2.drawMarker(vista, centro, (0, 150, 240), cv2.MARKER_CROSS, 16, 2)
             cv2.putText(vista, f"{ident} {resultado['resultado']}", (8,23),
                         cv2.FONT_HERSHEY_SIMPLEX, .55, (0,150,240), 2)
             guardar_png(directorio / f'{ident:03}.png', vista)
@@ -258,7 +268,7 @@ def probar_camara(args):
     if perfil['captura']['origen'] != 'v4l2':
         raise ValueError('probar-camara requiere un perfil v4l2')
     proyeccion = preparar_proyeccion(args)
-    motor = Lectura(detector(perfil, base), perfil, guardar_posicion=True)
+    motor = lectura_del_perfil(perfil, base)
     evidencia = Path(args.evidencia).expanduser()
     evidencia.mkdir(parents=False, exist_ok=False)
     camara = None

@@ -12,6 +12,7 @@ from irb120_vision.imagen_ros import (
     QOS_IMAGEN, TOPICO_IMAGEN, codificar, decodificar, marco_reproduccion,
 )
 from irb120_vision.lectura import Lectura
+from irb120_vision.objetivo import localizador_del_perfil
 from irb120_vision.perfil import cargar, leer_imagen
 from irb120_vision.segmentacion_onnx import crear_segmentador
 
@@ -46,6 +47,7 @@ class FuenteVision:
         self.nodo = nodo
         self.perfil, base = cargar(ruta)
         self.segmentador = preparar(self.perfil, base)
+        self.localizador = localizador_del_perfil(self.perfil, base)
         self.reproduccion = self.perfil['captura']['origen'] == 'reproduccion'
         self.edad_maxima = self.perfil['lectura']['edad_cuadro_max_ms'] / 1000.
         self.plazo = self.perfil['lectura']['plazo_local_s']
@@ -75,7 +77,7 @@ class FuenteVision:
         self.pendiente = ident
         self.vence = t + self.plazo
         self.sello_min = self._ros_ahora()
-        self.lectura = Lectura(self.segmentador, self.perfil)
+        self.lectura = Lectura(self.segmentador, self.perfil, self.localizador)
         self.lectura.solicitar(ident, t, sello_min=self.sello_min)
         self.ultimo_motivo = self.lectura.motivo
 
@@ -123,6 +125,10 @@ class FuenteVision:
             contornos = cv2.findContours(ult.mascara_util.astype('uint8'), cv2.RETR_EXTERNAL,
                                          cv2.CHAIN_APPROX_SIMPLE)[0]
             cv2.drawContours(bgr, contornos, -1, (40, 230, 100), 1)
+        centroide = (lectura.resultado or {}).get('centroide_px')
+        if centroide is not None:
+            centro = tuple(round(v) for v in centroide)
+            cv2.drawMarker(bgr, centro, (0, 150, 240), cv2.MARKER_CROSS, 16, 2)
         leyenda = str(lectura.motivo or 'midiendo')
         if ult is not None and ult.l_mediana is not None:
             leyenda += f' | L* {ult.l_mediana:.1f} | util {ult.fraccion_util:.0%}'

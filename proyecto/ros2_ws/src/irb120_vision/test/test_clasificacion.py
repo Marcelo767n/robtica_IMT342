@@ -65,6 +65,19 @@ class Clasificacion(unittest.TestCase):
         self.assertEqual(l.consultar(5.)['resultado'], 'no_seguro')
         l.cancelar(); self.assertIsNone(l.consultar(6.))
 
+    def test_centroide_de_caja_cromatica_y_solicitud_siguiente(self):
+        lectura = Lectura(self.segmentador, CFG)
+        lectura.solicitar(1, 0.)
+        imagen = self.imagen((10, 10, 220))
+        for sello in range(3):
+            lectura.agregar(imagen, sello, .5)
+        resultado = lectura.consultar(.5)
+        self.assertEqual(resultado['resultado'], 'no_seguro')
+        self.assertEqual(resultado['centroide_px'], [49.5, 39.5])
+        lectura.solicitar(2, 2.)
+        lectura.agregar(self.fondo, 3., 3.)
+        self.assertNotIn('centroide_px', lectura.consultar(6.))
+
     def test_votos_opuestos(self):
         l = Lectura(self.segmentador, CFG); l.solicitar(1, 0.)
         for i, nivel in enumerate([20, 220, 220]): l.agregar(self.imagen(nivel), i, .5)

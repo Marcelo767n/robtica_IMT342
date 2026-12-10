@@ -1,0 +1,233 @@
+﻿FUNCTION_BLOCK "FB_Celda_PC"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+// =============================================================================
+// FB_Celda_PC - Enlace S7-1200 <-> PC Ubuntu (ROS 2) para la celda de clasificacion de cajas.
+// Contrato: docs/CELDA_PROFINET.md (telegrama de 4 bytes en cada sentido, big-endian).
+// PENDIENTE DE COMPILAR EN TIA PORTAL (V17+). Sintaxis revisada a mano.
+//
+// Transporte: TCP, el PLC es CLIENTE (ActiveEstablished = TRUE), el PC es servidor (puerto 2000).
+// Patron: TCON + TSEND + TRCV + TDISCON con reintento cada 3 s. Sin bucles.
+// Buffers: "DB_Celda".tx y "DB_Celda".rx (DB NO optimizado). Este FB y su DB de instancia
+// tambien deben ser NO optimizados.
+//   PLC -> PC  Palabra0: %X0 CajaEnLectura, %X1 ModoCiclico, %X2 ResultadoRecibido,
+//                        %X3 Emergencia, %X15 vida (alterna en cada envio); Palabra1 = etapa
+//   PC -> PLC  Palabra0: %X0 Listo, %X1 Negro, %X2 Blanco, %X3 NoSeguro, %X4 RetiroCompleto,
+//                        %X5 FueraDeZona, %X15 vida PC; Palabra1 = fase del robot
+// =============================================================================
+   VAR_INPUT 
+      Conectar : Bool := TRUE;   // FALSE = cierra la conexion
+      IpPC : Array[1..4] of Byte;   // IP del PC (viene de DB_ConfigCom)
+      PuertoPC : UInt;   // puerto del servidor en el PC
+      InterfaceId : HW_ANY;   // HW ID de la interfaz PROFINET local
+      ConnID : CONN_OUC;   // ID de conexion; si TIA exige Word, usar Word
+   END_VAR
+
+   VAR_IN_OUT 
+      Senales : "UDT_SenalesCelda";   // senales de la celda (DB_SenalesCelda)
+   END_VAR
+
+   VAR 
+      est : "UDT_Celda";   // ultima trama recibida (copia de rx)
+      conn {InstructionName := 'TCON_IP_v4'; LibVersion := '1.0'} : TCON_IP_v4;
+      tcon {InstructionName := 'TCON'; LibVersion := '4.0'} : TCON;
+      tdiscon {InstructionName := 'TDISCON'; LibVersion := '2.1'} : TDISCON;
+      tsend {InstructionName := 'TSEND'; LibVersion := '4.0'} : TSEND;
+      trcv {InstructionName := 'TRCV'; LibVersion := '4.0'} : TRCV;
+      tTick {InstructionName := 'TON_TIME'; LibVersion := '1.0'} : TON_TIME;   // 100 ms entre envios
+      tTrama {InstructionName := 'TON_TIME'; LibVersion := '1.0'} : TON_TIME;   // 1 s sin recibir trama
+      tVida {InstructionName := 'TON_TIME'; LibVersion := '1.0'} : TON_TIME;   // 1 s sin cambio del bit de vida del PC
+      tReconectar {InstructionName := 'TON_TIME'; LibVersion := '1.0'} : TON_TIME;   // 5 s sin enlace estando conectado
+      tReintento {InstructionName := 'TON_TIME'; LibVersion := '1.0'} : TON_TIME;   // espera entre reintentos de conexion
+      rtRetiro {InstructionName := 'R_TRIG'; LibVersion := '1.0'} : R_TRIG;   // flanco de RB_RetiroCompleto
+      state : Int;   // 0 reposo, 1 conectando, 2 conectado, 3 desconectando, 4 espera reintento
+      reqTcon : Bool;
+      reqDiscon : Bool;
+      vidaTx : Bool;   // bit 15 que alterna en cada envio
+      vidaInit : Bool;   // ya se recibio una trama en esta conexion
+      vidaPrev : Bool;   // ultimo valor de la vida del PC
+      ipAct : Array[1..4] of Byte;   // IP y puerto con que se abrio la conexion actual
+      puertoAct : UInt;
+   END_VAR
+
+   VAR_TEMP 
+      cambio : Bool;   // la vida del PC cambio con la trama de este ciclo
+      ndr : Bool;   // llego una trama nueva
+      enlace : Bool;
+      sendNow : Bool;
+      cfgCambio : Bool;
+      nBits : Int;
+   END_VAR
+
+
+BEGIN
+	
+	// ---- 1. Maquina de estados de la conexion (lee resultados del ciclo anterior) ----
+	CASE #state OF
+	    0:  // reposo: espera Conectar
+	        IF #Conectar THEN
+	            #ipAct := #IpPC;                // se recuerda con que parametros se conecta
+	            #puertoAct := #PuertoPC;
+	            #reqTcon := TRUE;
+	            #state := 1;
+	        END_IF;
+	    1:  // conectando: REQ se mantiene hasta DONE o ERROR
+	        IF #tcon.DONE THEN
+	            #reqTcon := FALSE;
+	            #state := 2;
+	            #vidaInit := FALSE;
+	            #est.Palabra0 := 16#0000;       // descarta lo recibido en la conexion anterior
+	            #est.Palabra1 := 0;
+	        ELSIF #tcon.ERROR THEN
+	            #reqTcon := FALSE;
+	            #reqDiscon := TRUE;
+	            #state := 3;
+	        END_IF;
+	    2:  // conectado: si cambian IP o puerto (DB_ConfigCom) se reconecta sola
+	        #cfgCambio := (#IpPC[1] <> #ipAct[1]) OR (#IpPC[2] <> #ipAct[2])
+	        OR (#IpPC[3] <> #ipAct[3]) OR (#IpPC[4] <> #ipAct[4])
+	        OR (#PuertoPC <> #puertoAct);
+	        IF (NOT #Conectar) OR #cfgCambio OR #trcv.ERROR OR #tsend.ERROR OR #tReconectar.Q THEN
+	            #reqDiscon := TRUE;
+	            #state := 3;
+	        END_IF;
+	    3:  // desconectando
+	        IF #tdiscon.DONE OR #tdiscon.ERROR THEN
+	            #reqDiscon := FALSE;
+	            #state := 4;
+	        END_IF;
+	    4:  // espera antes de reintentar
+	        IF #tReintento.Q THEN
+	            #state := 0;
+	        END_IF;
+	    ELSE
+	        #state := 3;
+	        #reqDiscon := TRUE;
+	END_CASE;
+	#tReintento(IN := (#state = 4),
+	            PT := T#3s);
+	
+	// ---- 2. Recepcion: copia rx a est y detecta el cambio de vida del PC ------------
+	#ndr := (#state = 2) AND #trcv.NDR;
+	#cambio := FALSE;
+	IF #ndr THEN
+	    #est.Palabra0 := "DB_Celda".rx.Palabra0;
+	    #est.Palabra1 := "DB_Celda".rx.Palabra1;
+	    IF (NOT #vidaInit) OR (#est.Palabra0.%X15 <> #vidaPrev) THEN
+	        #cambio := TRUE;
+	        #vidaPrev := #est.Palabra0.%X15;
+	        #vidaInit := TRUE;
+	    END_IF;
+	END_IF;
+	
+	// ---- 3. Vigilancia del enlace (una sola llamada por ciclo a cada TON) -----------
+	// IN := FALSE en el ciclo en que llega la trama / cambia la vida: reinicia el TON.
+	#tTrama(IN := (#state = 2) AND (NOT #ndr),
+	        PT := T#1s);
+	#tVida(IN := (#state = 2) AND (NOT #cambio),
+	       PT := T#1s);
+	#enlace := (#state = 2) AND #vidaInit AND (NOT #tTrama.Q) AND (NOT #tVida.Q);
+	// 5 s sin enlace estando conectado: se desconecta y se reconecta (estado 2 -> 3)
+	#tReconectar(IN := (#state = 2) AND (NOT #enlace),
+	             PT := T#5s);
+	
+	// ---- 4. Senales del PC hacia la secuencia (fallo seguro sin enlace) -------------
+	IF #enlace THEN
+	    #Senales.RB_Listo := #est.Palabra0.%X0;
+	    #Senales.RB_ResNegro := #est.Palabra0.%X1;
+	    #Senales.RB_ResBlanco := #est.Palabra0.%X2;
+	    #Senales.RB_ResNoSeguro := #est.Palabra0.%X3;
+	    #Senales.RB_RetiroCompleto := #est.Palabra0.%X4;
+	    #Senales.RB_FueraDeZona := #est.Palabra0.%X5;
+	    #Senales.Fase_Robot := #est.Palabra1;
+	ELSE
+	    // Sin enlace todas las RB_* a FALSE; Fase_Robot conserva el ultimo valor (diagnostico)
+	    #Senales.RB_Listo := FALSE;
+	    #Senales.RB_ResNegro := FALSE;
+	    #Senales.RB_ResBlanco := FALSE;
+	    #Senales.RB_ResNoSeguro := FALSE;
+	    #Senales.RB_RetiroCompleto := FALSE;
+	    #Senales.RB_FueraDeZona := FALSE;
+	END_IF;
+	#Senales.Enlace_Robot := #enlace;
+	#Senales.VidaPC := #est.Palabra0.%X15;
+	#Senales.FallaComunicacion := #Conectar AND ((NOT #enlace) OR (NOT #Senales.RB_Listo));
+	
+	// ---- 5. Resultado filtrado (regla 5.4: dos o mas bits a la vez = no seguro) -----
+	#nBits := BOOL_TO_INT(#Senales.RB_ResNegro) + BOOL_TO_INT(#Senales.RB_ResBlanco)
+	+ BOOL_TO_INT(#Senales.RB_ResNoSeguro);
+	IF #nBits = 0 THEN
+	    #Senales.Resultado := 0;            // ninguno
+	ELSIF #nBits >= 2 THEN
+	    #Senales.Resultado := 3;            // no seguro
+	ELSIF #Senales.RB_ResNegro THEN
+	    #Senales.Resultado := 1;            // negro
+	ELSIF #Senales.RB_ResBlanco THEN
+	    #Senales.Resultado := 2;            // blanco
+	ELSE
+	    #Senales.Resultado := 3;            // no seguro
+	END_IF;
+	
+	// ---- 6. Flanco de subida de RB_RetiroCompleto (salida de un ciclo) --------------
+	#rtRetiro(CLK := #Senales.RB_RetiroCompleto);
+	#Senales.FlancoRetiro := #rtRetiro.Q;
+	
+	// ---- 7. Envio cada 100 ms: arma el telegrama PLC -> PC ---------------------------
+	#tTick(IN := (#state = 2) AND (NOT #tTick.Q),
+	       PT := T#100ms);   // Q = pulso de 1 ciclo
+	#sendNow := (#state = 2) AND #tTick.Q AND (NOT #tsend.BUSY);
+	IF #sendNow THEN
+	    #vidaTx := NOT #vidaTx;              // la vida alterna en CADA envio
+	    "DB_Celda".tx.Palabra0 := 16#0000;   // bits no usados = 0
+	    "DB_Celda".tx.Palabra0.%X0 := #Senales.PLC_CajaEnLectura;
+	    "DB_Celda".tx.Palabra0.%X1 := #Senales.PLC_ModoCiclico;
+	    "DB_Celda".tx.Palabra0.%X2 := #Senales.PLC_ResultadoRecibido;
+	    "DB_Celda".tx.Palabra0.%X3 := #Senales.PLC_Emergencia;
+	    "DB_Celda".tx.Palabra0.%X15 := #vidaTx;
+	    "DB_Celda".tx.Palabra1 := #Senales.Etapa_GRAFCET;
+	END_IF;
+	#Senales.VidaPLC := #vidaTx;
+	
+	// ---- 8. Llamadas de comunicacion (siempre, cada ciclo) ---------------------------
+	#conn.InterfaceId := #InterfaceId;
+	#conn.ID := #ConnID;
+	#conn.ConnectionType := 16#0B;          // TCP
+	#conn.ActiveEstablished := TRUE;        // el PLC es cliente
+	#conn.RemoteAddress.ADDR[1] := #ipAct[1];
+	#conn.RemoteAddress.ADDR[2] := #ipAct[2];
+	#conn.RemoteAddress.ADDR[3] := #ipAct[3];
+	#conn.RemoteAddress.ADDR[4] := #ipAct[4];
+	#conn.RemotePort := #puertoAct;
+	#conn.LocalPort := 0;
+	// Firmware: los campos de TCON_IP_v4 pueden variar segun la version; verificar en el editor de tipos.
+	
+	#tcon(REQ := #reqTcon,
+	      ID := #ConnID,
+	      CONNECT := #conn);
+	#tdiscon(REQ := #reqDiscon,
+	         ID := #ConnID);
+	#tsend(REQ := #sendNow,
+	       ID := #ConnID,
+	       LEN := 4,
+	       DATA := "DB_Celda".tx);
+	#trcv(EN_R := (#state = 2),
+	      ID := #ConnID,
+	      LEN := 4,
+	      ADHOC := FALSE,
+	      DATA := "DB_Celda".rx);
+	// LEN es UInt en S7-1200 (UDInt en S7-1500).
+	
+	// ---- 9. Diagnostico ----------------------------------------------------------------
+	#Senales.ComEstado := #state;
+	IF #tcon.ERROR THEN
+	    #Senales.ComStatusUltimo := #tcon.STATUS;
+	ELSIF #tsend.ERROR THEN
+	    #Senales.ComStatusUltimo := #tsend.STATUS;
+	ELSIF #trcv.ERROR THEN
+	    #Senales.ComStatusUltimo := #trcv.STATUS;
+	ELSIF #tdiscon.ERROR THEN
+	    #Senales.ComStatusUltimo := #tdiscon.STATUS;
+	END_IF;
+	
+END_FUNCTION_BLOCK
+

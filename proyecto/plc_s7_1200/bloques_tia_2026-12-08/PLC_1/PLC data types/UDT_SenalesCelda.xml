@@ -1,0 +1,126 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Document>
+  <Engineering version="V20" />
+  <SW.Types.PlcStruct ID="0">
+    <AttributeList>
+      <Interface><Sections xmlns="http://www.siemens.com/automation/Openness/SW/Interface/v5">
+  <Section Name="None">
+    <Member Name="PLC_CajaEnLectura" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">hay una caja detenida en la posicion de lectura</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="PLC_ModoCiclico" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">modo ciclico activo: el robot no retira la caja</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="PLC_ResultadoRecibido" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">el PLC ya tomo el resultado; el robot puede borrarlo</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="PLC_Emergencia" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">parada de emergencia activa en la mesa (= NOT I0.6)</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="Etapa_GRAFCET" Datatype="UInt">
+      <Comment>
+        <MultiLanguageText Lang="en-US">etapa activa del GRAFCET (diagnostico, viaja en Palabra1) ---- PC -&gt; PLC (las escribe FB_Celda_PC; FALSE si no hay enlace)</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="RB_Listo" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">robot en automatico y sin fallas</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="RB_ResNegro" Datatype="Bool" />
+    <Member Name="RB_ResBlanco" Datatype="Bool" />
+    <Member Name="RB_ResNoSeguro" Datatype="Bool" />
+    <Member Name="RB_RetiroCompleto" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">el robot retiro la caja negra</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="RB_FueraDeZona" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">brazo fuera de la zona de CW y de la cinta 2</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="Fase_Robot" Datatype="UInt">
+      <Comment>
+        <MultiLanguageText Lang="en-US">0 deshab, 1 espera_caja, 2 lectura, 3 resultado, 4 borrado, 5 retiro, 10 emergencia, 11 falla, 12 sin_enlace ---- Derivadas (las calcula FB_Celda_PC)</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="Resultado" Datatype="Int">
+      <Comment>
+        <MultiLanguageText Lang="en-US">0 ninguno, 1 negro, 2 blanco, 3 no seguro (dos o mas bits = 3, regla 5.4)</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="FlancoRetiro" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">pulso de 1 ciclo en el flanco de subida de RB_RetiroCompleto</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="Enlace_Robot" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">trama recibida &lt; 1 s Y vida del PC cambio &lt; 1 s</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="FallaComunicacion" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">alarma HMI: "Falla de comunicacion con robot" ---- Diagnostico</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="ComEstado" Datatype="Int">
+      <Comment>
+        <MultiLanguageText Lang="en-US">0 reposo, 1 conectando, 2 conectado, 3 desconectando, 4 espera reintento</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="ComStatusUltimo" Datatype="Word">
+      <Comment>
+        <MultiLanguageText Lang="en-US">ultimo STATUS de error de TCON/TSEND/TRCV/TDISCON</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="VidaPLC" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">ultimo valor de la vida enviada</MultiLanguageText>
+      </Comment>
+    </Member>
+    <Member Name="VidaPC" Datatype="Bool">
+      <Comment>
+        <MultiLanguageText Lang="en-US">ultimo valor de la vida recibida</MultiLanguageText>
+      </Comment>
+    </Member>
+  </Section>
+</Sections></Interface>
+      <Name>UDT_SenalesCelda</Name>
+      <Namespace />
+    </AttributeList>
+    <ObjectList>
+      <MultilingualText ID="1" CompositionName="Comment">
+        <ObjectList>
+          <MultilingualTextItem ID="2" CompositionName="Items">
+            <AttributeList>
+              <Culture>en-US</Culture>
+              <Text> Senales de la celda con los NOMBRES DEL CONTRATO (CELDA_PROFINET.md, tablas de la seccion 2).
+ La secuencia (GRAFCET) y el HMI leen/escriben SOLO esta estructura (en "DB_SenalesCelda").
+ El transporte (hoy TCP al PC Ubuntu) queda oculto dentro de FB_Celda_PC.</Text>
+            </AttributeList>
+          </MultilingualTextItem>
+        </ObjectList>
+      </MultilingualText>
+      <MultilingualText ID="3" CompositionName="Title">
+        <ObjectList>
+          <MultilingualTextItem ID="4" CompositionName="Items">
+            <AttributeList>
+              <Culture>en-US</Culture>
+              <Text />
+            </AttributeList>
+          </MultilingualTextItem>
+        </ObjectList>
+      </MultilingualText>
+    </ObjectList>
+  </SW.Types.PlcStruct>
+</Document>

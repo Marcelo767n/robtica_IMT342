@@ -14,9 +14,12 @@ irb120_profinet_io + irb120_celda_robot del repositorio, con el MISMO telegrama 
 
     python pc_robot_simulado.py                       # colores en secuencia negro, blanco, no_seguro…
     python pc_robot_simulado.py --colores blanco       # siempre blanco
+    python pc_robot_simulado.py --manual               # TÚ eliges con el teclado qué señales recibe el PLC
     python pc_robot_simulado.py --puerto 2000 --lectura 1 --retiro 4
 
-Imprime cada cambio de lo que manda el PLC y de lo que responde. Ctrl-C para salir.
+Imprime cada cambio de lo que manda el PLC y de lo que responde. Ctrl-C para salir y ver el resumen de los
+dos sentidos. NO mueve el robot, pero le dice al PLC que está listo y fuera de zona: usar con el robot real
+parado y lejos de la mesa, y cerrar antes `brazo celda` (mismo puerto).
 En el laboratorio, con el PC Ubuntu, se usa el nodo real: `brazo celda-io` (solo escucha) y `brazo celda`.
 """
 import argparse
@@ -24,6 +27,8 @@ import itertools
 import select
 import socket
 import struct
+import sys
+import threading
 import time
 
 PLC = ('PLC_CajaEnLectura', 'PLC_ModoCiclico', 'PLC_ResultadoRecibido', 'PLC_Emergencia')        # bits 0..3
@@ -86,27 +91,74 @@ class Robot:
             self.ir('espera_caja', ahora)
 
 
+AYUDA = '''Teclado (escribe y pulsa Enter):
+  1 RB_Listo   2 ResNegro   3 ResBlanco   4 ResNoSeguro   5 RetiroCompleto   6 FueraDeZona   (cada una se invierte)
+  f 7  manda la fase 7      0  todo a cero      q  salir y ver el resumen'''
+
+
+class Manual:
+    """Las señales hacia el PLC las pone el operador con el teclado. Empieza todo en 0."""
+
+    def __init__(self):
+        self.rb, self.fase, self.salir = {n: 0 for n in RB}, 0, False
+        threading.Thread(target=self.teclado, daemon=True).start()
+
+    def teclado(self):
+        for linea in sys.stdin:
+            c = linea.split()
+            if not c:
+                continue
+            if c[0] == 'q':
+                self.salir = True
+                return
+            if c[0] in '123456' and len(c[0]) == 1:
+                n = RB[int(c[0]) - 1]
+                self.rb = {**self.rb, n: 1 - self.rb[n]}
+            elif c[0] == '0':
+                self.rb, self.fase = {n: 0 for n in RB}, 0
+            elif c[0] == 'f' and len(c) == 2 and c[1].isdecimal() and int(c[1]) <= 32767:
+                self.fase = int(c[1])
+            else:
+                print(AYUDA)
+
+
+def resumen(recibidas, cambios_vida, enviadas, confirmados):
+    print('\n--- Resumen ---')
+    print(f'PLC → PC: {recibidas} telegramas, {cambios_vida} cambios del bit de vida. '
+          + ('FUNCIONA' if cambios_vida >= 3 else 'NO comprobado'))
+    print(f'PC → PLC: {enviadas} telegramas enviados, {confirmados} resultado(s) confirmados por el PLC. '
+          + ('FUNCIONA' if confirmados else 'Sin confirmar por el PLC: mira la columna ROBOT → PLC del HMI'))
+
+
 def main():
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')  # consola o archivo de Windows
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument('--host', default='0.0.0.0', help='IP donde escucha (127.0.0.1 = solo esta PC)')
     a.add_argument('--puerto', type=int, default=2000)
     a.add_argument('--colores', default='negro,blanco,no_seguro', help='secuencia que se repite')
     a.add_argument('--lectura', type=float, default=1., help='s que tarda en «leer» el color (< T_Robot 15 s)')
     a.add_argument('--retiro', type=float, default=4., help='s que dura el retiro de la caja negra')
+    a.add_argument('--manual', action='store_true', help='elegir con el teclado las señales hacia el PLC')
     a.add_argument('--duracion', type=float, default=0., help='s y sale (0 = hasta Ctrl-C)')
     args = a.parse_args()
     colores = [c.strip() for c in args.colores.split(',') if c.strip() in RES]
-    robot = Robot(itertools.cycle(colores or ['blanco']), args.lectura, args.retiro)
+    robot = Manual() if args.manual else Robot(itertools.cycle(colores or ['blanco']), args.lectura, args.retiro)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind(('0.0.0.0', args.puerto))
+    srv.bind((args.host, args.puerto))
     srv.listen(1)
     print(f'Esperando al PLC en el puerto {args.puerto} (el PLC conecta a la IP de este PC)…')
+    if args.manual:
+        print(AYUDA)
     con, buf, vida, t_envio = None, b'', False, 0.
     plc = {n: 0 for n in PLC}
     vida_plc, t_vida, t_trama, previo_plc, previo_rb = None, 0., 0., None, None
+    recibidas = cambios_vida = enviadas = confirmados = 0
     inicio = time.monotonic()
     try:
         while not args.duracion or time.monotonic() - inicio < args.duracion:
+            if args.manual and robot.salir:
+                break
             lect = [srv] + ([con] if con else [])
             for s in select.select(lect, [], [], .02)[0]:
                 if s is srv:
@@ -117,7 +169,10 @@ def main():
                     buf = b''
                     print(f'PLC conectado desde {dir_[0]}:{dir_[1]}')
                 else:
-                    datos = con.recv(4096)
+                    try:
+                        datos = con.recv(4096)
+                    except OSError:                  # el PLC corto la conexion de golpe
+                        datos = b""
                     if not datos:
                         print('PLC desconectado')
                         con.close()
@@ -127,11 +182,16 @@ def main():
                     while len(buf) >= 4:
                         p0, etapa = struct.unpack('>HH', buf[:4])
                         buf = buf[4:]
+                        recibido_antes = plc['PLC_ResultadoRecibido']
                         plc = {n: (p0 >> i) & 1 for i, n in enumerate(PLC)}
+                        recibidas += 1
+                        if plc['PLC_ResultadoRecibido'] and not recibido_antes and any(robot.rb[n] for n in RES.values()):
+                            confirmados += 1
                         v = bool(p0 & VIDA)
                         ahora = time.monotonic()
                         t_trama = ahora
                         if v != vida_plc:
+                            cambios_vida += vida_plc is not None
                             vida_plc, t_vida = v, ahora
                         foto = (tuple(plc.values()), etapa)
                         if foto != previo_plc:
@@ -141,14 +201,17 @@ def main():
                                   f'   [bytes {p0 >> 8:08b} {p0 & 255:08b}]')
             ahora = time.monotonic()
             enlace = con is not None and ahora - t_trama < 1. and ahora - t_vida < 1.
-            if enlace:
+            if enlace and not args.manual:
                 robot.paso(plc, ahora)
             if con and ahora - t_envio >= .1:                      # cada 100 ms, como el nodo real
                 t_envio, vida = ahora, not vida
-                fase = FASES[robot.fase] if enlace else FASES['sin_enlace']
+                fase = robot.fase if args.manual else FASES[robot.fase]
+                if not enlace:
+                    fase = FASES['sin_enlace']
                 rb = robot.rb if enlace else {**robot.rb, 'RB_Listo': 0}
                 try:
                     con.sendall(struct.pack('>HH', palabra(rb, RB, vida), fase))
+                    enviadas += 1
                 except OSError:
                     con = None
                 foto = (tuple(rb.values()), fase)
@@ -163,6 +226,7 @@ def main():
         if con:
             con.close()
         srv.close()
+        resumen(recibidas, cambios_vida, enviadas, confirmados)
 
 
 if __name__ == '__main__':

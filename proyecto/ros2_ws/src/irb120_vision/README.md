@@ -85,6 +85,22 @@ Para añadir posición métrica al mismo resultado, usa el YAML de calibración 
 
 `posicion_base` contiene el centro XYZ en mm y el ángulo del eje largo en grados, módulo 180°. Si la tapa es casi cuadrada, el ángulo queda vacío. Una proyección rechazada conserva la evidencia de color y píxeles, devuelve `posicion_base: null`, registra la causa y hace que el comando termine con código 1. Sin el YAML de calibración, la lectura entrega el centro en píxeles y marca `sin_calibracion`.
 
+### Posición desde el perfil (`geometria`)
+
+Una lectura con una caja estable incluye `centroide_px = [u, v]` de la máscara de la tapa.
+El origen está en la esquina superior izquierda de la imagen. Los colores cromáticos que
+superan el límite Lab y los grises intermedios se informan como `no_seguro`. Usa muestras
+de esos casos con la iluminación de la mesa al ajustar los umbrales.
+
+Después de calibrar, agrega la sección opcional `geometria` del perfil de ejemplo y completa
+la Z de la tapa en Base ABB, sus dos lados y la tolerancia, en milímetros. Verifica que
+`base_link` coincida con Base ABB. El ensayo con cámara y el resultado ROS de cada caja
+incluyen entonces `tapa.centro_tapa_mm`, los lados, el ángulo del eje largo si se distingue,
+y la matriz homogénea `tapa.T_base_camara` que lleva puntos de cámara óptica a base, con
+traslación en metros. La proyección usa los intrínsecos y el plano de la tapa a Z medida.
+Si se rechaza la geometría, el resultado conserva el color e indica `motivo_geometria`;
+la medida de la tapa se usa como dato de percepción.
+
 ## Seguimiento y alineación del TCP en laboratorio
 
 `seguir` busca una sola tapa dentro de la ROI en cada cuadro. Mantiene su ID mientras haya detecciones consecutivas con solapamiento y el salto entre centros quede dentro de `--salto-max-px`. Si se pierde la máscara, aparece otra candidata o se interrumpe la secuencia, la siguiente detección empieza con otro ID. La posición en píxeles se actualiza aunque la caja se mueva. El color se decide con la ventana de votos del perfil y `estable` indica que el centro y la máscara se mantuvieron dentro de las tolerancias. Con calibración, la estabilidad incluye la posición y el ángulo en Base. El resultado se emite como JSON por cuadro. Con `--evidencia` también se guardan `seguimiento.jsonl` y `ultimo_cuadro.png` en un directorio nuevo.

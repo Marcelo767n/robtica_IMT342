@@ -1,0 +1,11 @@
+// Buffers del telegrama: tx (PLC -> PC) y rx (PC -> PLC). DEBE ser NO optimizado (acceso estandar):
+// asi los 4 bytes van directo a TSEND/TRCV, sin Serialize, en orden big-endian.
+DATA_BLOCK "DB_Celda"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+   VAR
+      tx : "UDT_Celda";
+      rx : "UDT_Celda";
+   END_VAR
+BEGIN
+END_DATA_BLOCK
