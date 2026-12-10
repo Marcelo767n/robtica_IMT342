@@ -107,6 +107,56 @@ de margen). Sigue la limitación blanco–cinta: unos 10 L*. Cuadro de referenci
 - Pendiente probar: conectar la PS Eye a otro puerto USB (otro bus) para ver si 60 fps se vuelve
   estable.
 
+### Decisión de método (usuario)
+
+- Se usa **solo visión clásica** (OpenCV); no se entrena YOLO por falta de tiempo. La
+  cinta **se detiene sola** cuando el objeto pasa por el sensor de CW.
+- Las dos primeras ráfagas en movimiento se apartaron como `descartado_*_previo` y se
+  recapturan desde cero. En ellas el objeto paró en x ≈ 452 y x ≈ 558 px: hay que comprobar con
+  las nuevas tomas si el punto de parada del sensor es repetible.
+
+### Ráfagas en movimiento con disparo automático
+
+- `capturar --disparo` (espera a que el objeto entre a la ROI de la cinta inferior, con 1 s
+  previo) probado: con la cinta vacía no se dispara en 10 s; con un objeto se dispara al entrar.
+  Primer falso disparo causado por un cambio en la mesa (se retiró un cable): se recapturó el
+  fondo (`cinta_vacia.png`); el de las paradas quietas quedó como `cinta_vacia_paradas_quietas.png`.
+- `mov_negro_01`: el cubo entra en t = 1,08 s y avanza ≈ 210 px/s (≈ 210 mm/s estimado).
+  **La cinta NO se detuvo en el sensor de CW**: el cubo siguió hasta el final y se cayó
+  (confirmado por el usuario). PENDIENTE revisar el sensor/la lógica de parada del lado del PLC.
+
+### Conjunto de datos de la etapa 3 (`proyecto/salidas/vision/dataset_2026-12-09/`, sin versionar)
+
+Perfil `sesion_cw/perfil.yaml` (640×480 a 50 fps, exp 130, gan 20). Cada carpeta tiene PNG,
+`etiqueta.txt`, `nota.txt`, `tiempos.csv` y `meta.json` (salvo las paradas quietas antiguas, sin meta).
+Prefijo `res`/`resmov` = **reservada**: no se usa para ajustar, solo para la prueba final.
+
+| Grupo | Ajuste | Reservadas | Cuadros | Fondo de referencia |
+| --- | --- | --- | --- | --- |
+| Paradas quietas negras | est_negro_01, 02, 04, 06, 07, 08, 09 | res_negro_03, 05, 10 | 50 c/u | `cinta_vacia_paradas_quietas.png` |
+| Paradas quietas blancas | est_blanco_01, 02, 04, 06, 07, 08, 09 | res_blanco_03, 05, 10 | 50 c/u | `cinta_vacia_paradas_quietas.png` |
+| Movimiento negro | mov_negro_01–04 | resmov_negro_05, 06 | 400 c/u | `cinta_vacia.png` |
+| Movimiento blanco | mov_blanco_01–04 | resmov_blanco_05, 06 | 400 c/u | `cinta_vacia.png` |
+| Cinta vacía | neg_vacia_03 | — | 100 | `cinta_vacia_paradas_quietas.png` |
+| Negativos en secuencia | neg_mixto_01–06 | — | 400 c/u | `cinta_vacia.png` |
+
+Objetos: cubo negro y cubo blanco de 50 mm; prisma negro 150 × 25 × 90 mm (est_negro_09,
+res_negro_10; no agarrable); base blanca de la pinza (est_blanco_09, res_blanco_10; medidas
+PENDIENTE, ≈ 75 mm de lado estimado, no agarrable).
+
+Movimiento (vistazo con la diferencia contra el fondo, no el detector final): entrada por el borde
+izquierdo, avance a ≈ 190–220 px/s (≈ mm/s estimado), unos 100 cuadros en movimiento antes de la
+parada; detenido el centro tiembla 0,2–0,6 px. En mov_blanco_02 el centro salta entre x = 438 y 457
+porque la máscara del blanco se parte: caso a resolver en la etapa 4.
+
+Negativos en secuencia (6 ráfagas de 8 s, con pausas de ≈ 11 s sin grabar entre ráfagas): 01 cinta
+vacía; 02 mano y un objeto gris pequeño; 03 lata con etiqueta de colores; 04 disco rojo, cubo
+verde y mano; 05–06 pelota roja. **Faltan**: cable, negro y blanco juntos, objeto a medio entrar,
+sombra sin objeto, reflejo.
+
+Descartadas (cámara movida, encuadre anterior, cubo previo en la cinta,
+toma vacía y pruebas del disparo): borradas el 9/12 con permiso del usuario para liberar 1,2 GB de disco.
+
 ### Pinza
 
 | Dato | Valor | Fuente |

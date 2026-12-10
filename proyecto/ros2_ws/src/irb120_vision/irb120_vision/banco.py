@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import time
+from collections import deque
 from pathlib import Path
 
 import cv2
@@ -66,6 +67,68 @@ def escribir_tiempos(ruta, tiempos):
     ruta.write_text('\n'.join(lineas) + '\n', encoding='utf-8')
 
 
+DISPARO_CUADROS_SEGUIDOS = 3
+DISPARO_DESCARTE = 8
+
+
+class DetectorDisparo:
+    """Detecta un objeto sobre la cinta vacía; evalúa a media resolución (más liviano en espera).
+
+    Se recorta la ROI, se reduce a la mitad con INTER_AREA, se desenfoca 5x5 y se compara en Lab
+    con la referencia preprocesada una sola vez. Como el área baja a 1/4, el umbral también.
+    """
+
+    def __init__(self, perfil, base, area_px):
+        seg = perfil['segmentacion']
+        self.referencia = leer_imagen(base, seg['referencia_cinta'])
+        ancho, alto = perfil['captura']['resolucion_px']
+        if self.referencia.shape[:2] != (alto, ancho):
+            raise ValueError(f"La referencia de cinta mide {self.referencia.shape[1]}x{self.referencia.shape[0]} "
+                             f"y la captura {ancho}x{alto}; regenera la referencia con `fondo`")
+        x0, y0, x1, y1 = seg.get('roi_xyxy_relativa', (0, 0, 1, 1))
+        self.roi = np.s_[int(y0 * alto):int(y1 * alto), int(x0 * ancho):int(x1 * ancho)]
+        if self.referencia[self.roi].size == 0:
+            raise ValueError('La ROI del perfil queda vacía')
+        self.umbral = float(seg.get('diferencia_min', 18))
+        self.area_min = area_px / 4  # evaluación a media resolución
+        self.nucleo = np.ones((5, 5), np.uint8)
+        self.forma = (alto, ancho)
+        self.ref_lab = self._lab(self.referencia)
+
+    def _lab(self, bgr):
+        parte = bgr[self.roi]
+        parte = cv2.resize(parte, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+        parte = cv2.GaussianBlur(parte, (5, 5), 0)
+        return cv2.cvtColor(parte, cv2.COLOR_BGR2LAB).astype(np.float32)
+
+    def hay_objeto(self, bgr):
+        if bgr.shape[:2] != self.forma:
+            raise ValueError('La cámara entrega una resolución distinta a la del perfil')
+        dif = np.linalg.norm(self._lab(bgr) - self.ref_lab, axis=2)
+        mascara = (dif >= self.umbral).astype(np.uint8)
+        mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, self.nucleo)
+        n, _, stats, _ = cv2.connectedComponentsWithStats(mascara, connectivity=8)
+        return n > 1 and stats[1:, cv2.CC_STAT_AREA].max() >= self.area_min
+
+
+def esperar_disparo(cam, detector_d, previo_s, fps, espera_max_s, maximo):
+    """Lee la cámara hasta ver el objeto en 3 cuadros seguidos; devuelve (cuadros, tiempos, t_disparo)."""
+    previos = deque(maxlen=max(1, min(maximo, math.ceil(previo_s * fps))))
+    inicio = time.monotonic()
+    seguidos = 0
+    print(f'Esperando objeto (máx. {espera_max_s:g} s)…', flush=True)
+    while True:
+        imagen = cam.siguiente()
+        t = time.monotonic()
+        previos.append((imagen, t))
+        seguidos = seguidos + 1 if detector_d.hay_objeto(imagen) else 0
+        if seguidos >= DISPARO_CUADROS_SEGUIDOS:
+            print(f'Disparo en t={t - inicio:.2f} s', flush=True)
+            return [c for c, _ in previos], [x for _, x in previos], t
+        if t - inicio >= espera_max_s:
+            raise RuntimeError(f'No apareció ningún objeto en {espera_max_s:g} s; no se guardó nada')
+
+
 def recibir_camara(args):
     from .camara import CamaraV4L2
     perfil, base = cargar(args.perfil)
@@ -77,6 +140,19 @@ def recibir_camara(args):
         raise ValueError(f'Ya existe {destino}. Elige otra captura o perfil.')
     fps_pedido = perfil['captura']['fps']
     cuadros_n = cuadros_pedidos(args, fps_pedido)
+    disparo = bool(getattr(args, 'disparo', False))
+    detector_d = None
+    if disparo:
+        previo_s = getattr(args, 'previo_s', 1.0)
+        espera_max_s = getattr(args, 'espera_max_s', 60.0)
+        area_px = getattr(args, 'disparo_area_px', 1500)
+        if not math.isfinite(previo_s) or previo_s < 0:
+            raise ValueError('--previo-s no puede ser negativo')
+        if not math.isfinite(espera_max_s) or espera_max_s <= 0:
+            raise ValueError('--espera-max-s debe ser positivo')
+        if area_px <= 0:
+            raise ValueError('--disparo-area-px debe ser positivo')
+        detector_d = DetectorDisparo(perfil, base, area_px)
     destino.parent.mkdir(parents=True, exist_ok=True)
     cam = CamaraV4L2(perfil['captura'])
     # Publicar la ráfaga completa evita usar una captura interrumpida como evidencia.
@@ -84,12 +160,17 @@ def recibir_camara(args):
         sesion = Path(tmp) / 'lectura'
         sesion.mkdir()
         try:
-            for _ in range(8):
+            for _ in range(DISPARO_DESCARTE):
                 cam.siguiente()
             # Sin disco en el bucle: los cuadros se escriben al final para no bajar los fps.
             cuadros = []
             tiempos = []
-            for _ in range(cuadros_n):
+            t_disparo = None
+            if disparo:
+                cuadros, tiempos, t_disparo = esperar_disparo(cam, detector_d, previo_s, fps_pedido,
+                                                              espera_max_s, cuadros_n)
+                cuadros_previos = len(cuadros)
+            while len(cuadros) < cuadros_n:
                 cuadros.append(cam.siguiente())
                 tiempos.append(time.monotonic())
             efectivos = dict(getattr(cam, 'efectivos', {}) or {})
@@ -116,7 +197,11 @@ def recibir_camara(args):
                     'resolucion_px': [ancho, alto], 'fps_pedido': fps_pedido,
                     'fps_medido': fps_medido, 'dt_max_ms': dt_max, 'cuadros': len(cuadros),
                     'etiqueta': args.etiqueta, 'nota': nota or '',
+                    'disparo': disparo,
                     'fecha_hora': datetime.datetime.now().astimezone().isoformat(timespec='seconds')}
+            if disparo:
+                meta.update({'t_disparo_s': t_disparo - tiempos[0], 'cuadros_previos': cuadros_previos,
+                             'disparo_area_px': area_px, 'espera_max_s': espera_max_s})
             (sesion / 'meta.json').write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n',
                                               encoding='utf-8')
             sesion.rename(destino)
@@ -463,6 +548,14 @@ def main(argv=None):
             tam.add_argument('--cuadros', type=int, help='Cuadros de la ráfaga (15 si no se indica duración)')
             tam.add_argument('--segundos', type=float,
                              help=f'Duración de la ráfaga; cuadros = ceil(S*fps del perfil), máx. {MAX_CUADROS_RAFAGA}')
+            p.add_argument('--disparo', action='store_true',
+                           help='Esperar a que aparezca un objeto sobre la cinta antes de capturar')
+            p.add_argument('--previo-s', type=float, default=1.0,
+                           help='Segundos de cuadros previos al disparo que se conservan (1.0)')
+            p.add_argument('--disparo-area-px', type=int, default=1500,
+                           help='Área mínima (px, resolución completa) del objeto para disparar (1500)')
+            p.add_argument('--espera-max-s', type=float, default=60.0,
+                           help='Tiempo máximo de espera del disparo (60 s)')
             p.add_argument('--salida', required=True)
             p.add_argument('--etiqueta', required=True, choices=ETIQUETAS_EVALUABLES + ETIQUETAS_ESCENA)
             p.add_argument('--nota', help='Texto libre (forma, posición de parada, alto en mm...) para nota.txt')
