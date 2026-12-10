@@ -93,6 +93,20 @@ Estabilidad (12 cuadros seguidos, escena quieta):
 de margen). Sigue la limitación blanco–cinta: unos 10 L*. Cuadro de referencia:
 `proyecto/salidas/vision/2026-12-09/etapa2_final_lente56_e130_g20.png`.
 
+### Cámara: fps reales (etapa 3, ráfagas)
+
+- A 640×480 y 60 fps pedidos, los fps reales varían entre **24 y 58** de una apertura a otra, con
+  cualquier exposición (80 a 130). No depende de la exposición: se repitió con 80, 90 y 100.
+  La PS Eye comparte el bus USB 1 con la cámara interna y el Bluetooth (`lsusb -t`); YUYV
+  640×480×60 son ≈ 37 MB/s.
+- Estables, medidos dos veces: **640×480 a 30 fps → 30,0**; **a 50 fps → 49,2 y 48,8** (también con
+  exposición 130 y 150); 320×240 a 60 → 60,0; 320×240 a 120 → 99,9.
+- **Elegido: 640×480 a 50 fps.** Ráfaga real de 4 s con `brazo vision capturar --segundos 4`:
+  200 cuadros, **47,8 fps** de media, intervalo mediano 20 ms, 8 de 199 intervalos de ≈ 40 ms (un
+  cuadro perdido), máximo 60 ms. Memoria máxima del proceso: ≈ 264 MB (240 cuadros).
+- Pendiente probar: conectar la PS Eye a otro puerto USB (otro bus) para ver si 60 fps se vuelve
+  estable.
+
 ### Pinza
 
 | Dato | Valor | Fuente |

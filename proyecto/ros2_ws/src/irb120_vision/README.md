@@ -52,6 +52,12 @@ Ese comando abre la cámara; ejecútalo solo cuando la mesa esté preparada. Par
 
 Repite la captura en paradas independientes con ambos acabados y distintos lugares de parada. Reserva otras paradas completas para ensayo: repartir cuadros de una misma ráfaga entre ajuste y prueba no constituye una prueba independiente. Recoge también casos de ausencia, borde parcial, varias cajas, sombra y reflejo; etiquétalos `no_seguro` cuando corresponda.
 
+Para el conjunto de datos, `capturar` también registra objetos en movimiento por la cinta. Los cuadros se guardan en memoria durante la ráfaga y se escriben al final, de modo que no bajan los fps. Se admiten hasta 400 cuadros por ráfaga, `--segundos` en lugar de `--cuadros`, `--nota` y etiquetas de escena (`vacia, mano, cable, dos_objetos, parcial, sombra, reflejo, otro_objeto, movimiento_negro, movimiento_blanco`). La carpeta incluye `tiempos.csv` (`indice,t_monotonic_s,dt_ms`), `meta.json` y, si hay nota, `nota.txt`; al final se imprimen los fps medidos y el dt máximo. `ajustar` y `ensayar` solo aceptan carpetas `negro`, `blanco` o `no_seguro`.
+
+```bash
+./brazo.sh vision capturar --perfil /ruta/sesion/mesa.yaml --salida /ruta/sesion/mov_negro_01 --segundos 4 --etiqueta movimiento_negro --nota "cubo 50 mm, para en CW"
+```
+
 ## Ajustar y ensayar
 
 El ajuste recibe una o más carpetas por color y escribe un perfil nuevo junto al original, para mantener válidas las rutas relativas del fondo. Es necesario contar con suficientes cuadros válidos en cada parada y separación entre colores.

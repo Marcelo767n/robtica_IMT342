@@ -5,7 +5,7 @@ captura:
   origen: v4l2
   dispositivo: /dev/v4l/by-id/usb-OmniVision_Technologies__Inc._USB_Camera-B4.09.24.1-video-index0
   resolucion_px: [640, 480]
-  fps: 60
+  fps: 50  # 60 fps a 640x480 es inestable en esta laptop (24-58 fps medidos); 50 es estable
   controles_v4l2:
     exposicion_auto: 1
     ganancia_auto: 0

@@ -1,6 +1,8 @@
 """Banco de ensayo del puesto CW con imágenes locales y cámara V4L2."""
 import argparse
+import datetime
 import json
+import math
 import os
 import sys
 import tempfile
@@ -14,6 +16,12 @@ import yaml
 from .fotometria import medir
 from .lectura import Lectura
 from .perfil import cargar, leer_imagen
+
+
+ETIQUETAS_EVALUABLES = ('negro', 'blanco', 'no_seguro')
+ETIQUETAS_ESCENA = ('vacia', 'mano', 'cable', 'dos_objetos', 'parcial', 'sombra', 'reflejo',
+                    'otro_objeto', 'movimiento_negro', 'movimiento_blanco')
+MAX_CUADROS_RAFAGA = 400  # Los cuadros viven en memoria hasta el final de la ráfaga.
 
 
 def detector(perfil, base):
@@ -31,6 +39,33 @@ def guardar_png(ruta, imagen):
         f.write(datos.tobytes())
 
 
+def cuadros_pedidos(args, fps):
+    segundos = getattr(args, 'segundos', None)
+    cuadros = getattr(args, 'cuadros', None)
+    if segundos is not None:
+        if cuadros is not None:
+            raise ValueError('Usa --cuadros o --segundos, no ambos')
+        if not math.isfinite(segundos) or segundos <= 0:
+            raise ValueError('--segundos debe ser positivo')
+        cuadros = math.ceil(segundos * fps)
+    elif cuadros is None:
+        cuadros = 15
+    if cuadros < 1:
+        raise ValueError('Se necesita al menos un cuadro')
+    if args.orden == 'capturar' and cuadros > MAX_CUADROS_RAFAGA:
+        raise ValueError(f'Una ráfaga admite como máximo {MAX_CUADROS_RAFAGA} cuadros '
+                         f'(se pidieron {cuadros}); reduce --segundos o --cuadros')
+    return cuadros
+
+
+def escribir_tiempos(ruta, tiempos):
+    lineas = ['indice,t_monotonic_s,dt_ms']
+    for i, t in enumerate(tiempos):
+        dt = '' if i == 0 else f'{(t - tiempos[i - 1]) * 1000:.3f}'
+        lineas.append(f'{i},{t:.6f},{dt}')
+    ruta.write_text('\n'.join(lineas) + '\n', encoding='utf-8')
+
+
 def recibir_camara(args):
     from .camara import CamaraV4L2
     perfil, base = cargar(args.perfil)
@@ -40,9 +75,9 @@ def recibir_camara(args):
     destino = (base / perfil['segmentacion']['referencia_cinta']) if fondo else Path(args.salida)
     if destino.exists():
         raise ValueError(f'Ya existe {destino}. Elige otra captura o perfil.')
+    fps_pedido = perfil['captura']['fps']
+    cuadros_n = cuadros_pedidos(args, fps_pedido)
     destino.parent.mkdir(parents=True, exist_ok=True)
-    if args.cuadros < 1:
-        raise ValueError('Se necesita al menos un cuadro')
     cam = CamaraV4L2(perfil['captura'])
     # Publicar la ráfaga completa evita usar una captura interrumpida como evidencia.
     with tempfile.TemporaryDirectory(dir=destino.parent) as tmp:
@@ -51,22 +86,42 @@ def recibir_camara(args):
         try:
             for _ in range(8):
                 cam.siguiente()
-            cuadros_fondo = []
-            for i in range(args.cuadros):
-                imagen = cam.siguiente()
-                if fondo:
-                    cuadros_fondo.append(imagen)
-                else:
-                    guardar_png(sesion / f'{i:03}.png', imagen)
+            # Sin disco en el bucle: los cuadros se escriben al final para no bajar los fps.
+            cuadros = []
+            tiempos = []
+            for _ in range(cuadros_n):
+                cuadros.append(cam.siguiente())
+                tiempos.append(time.monotonic())
+            efectivos = dict(getattr(cam, 'efectivos', {}) or {})
         finally:
             cam.cerrar()
         if fondo:
             temporal = sesion / 'referencia.png'
-            guardar_png(temporal, np.median(cuadros_fondo, axis=0).astype(np.uint8))
+            guardar_png(temporal, np.median(cuadros, axis=0).astype(np.uint8))
             os.link(temporal, destino)
         else:
+            for i, imagen in enumerate(cuadros):
+                guardar_png(sesion / f'{i:03}.png', imagen)
+            escribir_tiempos(sesion / 'tiempos.csv', tiempos)
+            dts = np.diff(tiempos) if len(tiempos) > 1 else np.array([])
+            fps_medido = float(1 / dts.mean()) if dts.size else None
+            dt_max = float(dts.max() * 1000) if dts.size else None
+            nota = getattr(args, 'nota', None)
             (sesion / 'etiqueta.txt').write_text(args.etiqueta + '\n', encoding='utf-8')
+            if nota:
+                (sesion / 'nota.txt').write_text(nota + '\n', encoding='utf-8')
+            alto, ancho = cuadros[0].shape[:2]
+            meta = {'perfil': str(Path(args.perfil).expanduser().resolve()),
+                    'controles_efectivos': {k: float(v) for k, v in efectivos.items()},
+                    'resolucion_px': [ancho, alto], 'fps_pedido': fps_pedido,
+                    'fps_medido': fps_medido, 'dt_max_ms': dt_max, 'cuadros': len(cuadros),
+                    'etiqueta': args.etiqueta, 'nota': nota or '',
+                    'fecha_hora': datetime.datetime.now().astimezone().isoformat(timespec='seconds')}
+            (sesion / 'meta.json').write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n',
+                                              encoding='utf-8')
             sesion.rename(destino)
+            if fps_medido is not None:
+                print(f'{len(cuadros)} cuadros; fps medidos (media) {fps_medido:.1f}; dt máximo {dt_max:.1f} ms')
     print(destino)
 
 
@@ -164,7 +219,8 @@ def ajustar(args):
         for d in directorios:
             marca = Path(d) / 'etiqueta.txt'
             if marca.exists() and marca.read_text().strip() != etiqueta:
-                raise ValueError(f'La etiqueta de {d} no coincide con {etiqueta}')
+                raise ValueError(f'La etiqueta de {d} ("{marca.read_text().strip()}") no coincide con {etiqueta}; '
+                                 f'ajustar solo admite negro o blanco')
             valores = []
             for ruta in cuadros_en(d):
                 frame = leer_imagen(ruta.parent, ruta.name)
@@ -206,8 +262,9 @@ def ensayar(args):
             if not et.is_file():
                 raise ValueError(f'Falta etiqueta.txt en {d}')
             etiqueta = et.read_text(encoding='utf-8').strip()
-            if etiqueta not in ('negro', 'blanco', 'no_seguro'):
-                raise ValueError(f'Etiqueta inválida en {d}: {etiqueta}')
+            if etiqueta not in ETIQUETAS_EVALUABLES:
+                raise ValueError(f'La etiqueta de {d} es "{etiqueta}"; ensayar solo admite '
+                                 f'{", ".join(ETIQUETAS_EVALUABLES)} (las demás son para el conjunto de datos)')
             esperados[i] = etiqueta
     else:
         if perfil['captura']['origen'] != 'reproduccion':
@@ -399,11 +456,16 @@ def main(argv=None):
     for orden in ('fondo','capturar','ajustar','ensayar'):
         p = sub.add_parser(orden)
         p.add_argument('--perfil', required=True, type=Path)
-        if orden in ('fondo','capturar'):
+        if orden == 'fondo':
             p.add_argument('--cuadros', type=int, default=15)
         if orden == 'capturar':
+            tam = p.add_mutually_exclusive_group()
+            tam.add_argument('--cuadros', type=int, help='Cuadros de la ráfaga (15 si no se indica duración)')
+            tam.add_argument('--segundos', type=float,
+                             help=f'Duración de la ráfaga; cuadros = ceil(S*fps del perfil), máx. {MAX_CUADROS_RAFAGA}')
             p.add_argument('--salida', required=True)
-            p.add_argument('--etiqueta', required=True, choices=('negro','blanco','no_seguro'))
+            p.add_argument('--etiqueta', required=True, choices=ETIQUETAS_EVALUABLES + ETIQUETAS_ESCENA)
+            p.add_argument('--nota', help='Texto libre (forma, posición de parada, alto en mm...) para nota.txt')
         if orden == 'ajustar':
             p.add_argument('--negras', nargs='+', required=True)
             p.add_argument('--blancas', nargs='+', required=True)
