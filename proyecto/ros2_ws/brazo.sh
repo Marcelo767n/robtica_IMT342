@@ -100,6 +100,10 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh vision escena   mesa y cámara en RViz (dominio simulado por defecto)
     ./brazo.sh vision encuadre --perfil F.yaml
                                ajusta altura, encuadre y luz en vivo (abrir http://127.0.0.1:8090)
+    ./brazo.sh vision estadisticas --perfil F.yaml --dataset DIR --salida X.json
+                               distribuciones L*/croma/área del conjunto de ajuste y umbrales propuestos
+    ./brazo.sh vision evaluar --perfil F.yaml --dataset DIR --conjunto {ajuste,reservado,todo} --salida DIRNUEVO
+                               detector móvil sobre tomas grabadas: aciertos, latencias e imágenes anotadas
     ./brazo.sh vision-ros launch irb120_vision captura.launch.py perfil:=F.yaml
                                inicia captura desde el paquete compilado con el Python de ROS
     ./brazo.sh ayuda           esta ayuda y los pasos del FlexPendant
