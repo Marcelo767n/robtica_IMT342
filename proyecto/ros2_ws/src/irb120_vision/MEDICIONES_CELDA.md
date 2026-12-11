@@ -251,4 +251,7 @@ dibujar el recuadro si se mueve. Sin probar en vivo con la PS Eye (el 11/12 no e
 
 `brazo celda-prueba`: 43/43 escenarios con cuadros reales (21 tomas de color, prisma que no cabe,
 9 casos de no seguro y 12 de fallos). Color en 0,7 s tras `PLC_CajaEnLectura`; no seguro en 4,3 s.
-Pendiente probar el lazo con los nodos ROS y el panel (había una sesión del panel abierta).
+Lazo con los nodos ROS reales (`brazo celda --simulado --color camara`, PLC simulado por TCP, panel
+simulado y `brazo vision demo --rviz`), 190 s: negro 2/2 retiradas (≈ 46 s cada retiro, 13 órdenes al
+brazo), blanco 5/5 a CW, pelota roja 6/6 `no_seguro` (sin_objeto), sin cámara → `no_seguro` (sin_camara).
+El PLC real debe esperar el retiro más de 45 s + el movimiento (`t_retiro`).
