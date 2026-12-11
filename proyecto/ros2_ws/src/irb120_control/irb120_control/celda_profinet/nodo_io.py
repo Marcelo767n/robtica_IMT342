@@ -2,9 +2,10 @@
 
 Modo `tcp` (real): la PC es servidor TCP del PLC (telegrama «celda» de 4 B, ver telegrama.py), envía cada 100 ms.
 Modo `simulado`: sin red; usa /irb120/sim/plc_a_robot y /irb120/sim/robot_a_plc.
-Opcional: la pinza como DO del IRC5 por RWS (config `pinza.senal`; null = no se usa).
+La pinza es una DO del IRC5 por RWS (config `pinza.senal`; null = se EMULA con 0,2 s de retardo, ver pinza.py).
 
 Publica  /irb120/celda/plc_entradas  {"t","enlace","fuente","etapa_plc","senales","salidas_leidas","error"} (5 Hz y al cambiar)
+         /irb120/celda/pinza  {"pedida","leida","ok","error","simulada","configurada"} (2 Hz; la señal se relee tras escribir)
 Escucha  /irb120/celda/robot_salidas {"RB_…":0/1, "Pinza":0/1, "fase_codigo":n}
 
     python -m irb120_control.celda_profinet.nodo_io [--modo tcp|simulado] [--puerto 2000] [--config yaml]"""
@@ -19,11 +20,12 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 from irb120_control.celda_profinet import config
-from irb120_control.celda_profinet.reafirmador import Reafirmador
+from irb120_control.celda_profinet.pinza import PinzaIo
 from irb120_control.celda_profinet.senales import PINZA, PLC_SENALES, RB_SENALES, vacias
 from irb120_control.celda_profinet.telegrama import LARGO, EnlacePlc, TramaPlc, TramaRobot
 
 ENTRADAS, SALIDAS = '/irb120/celda/plc_entradas', '/irb120/celda/robot_salidas'
+PINZA_TOPICO = '/irb120/celda/pinza'
 SIM_PLC, SIM_ROBOT = '/irb120/sim/plc_a_robot', '/irb120/sim/robot_a_plc'
 
 
@@ -38,6 +40,7 @@ class NodoIo(Node):
         self.senales, self.etapa, self.error = vacias(PLC_SENALES), 0, ''
         self.ultimo_publicado, self.t_publicado = None, 0.
         self.pub = self.create_publisher(String, ENTRADAS, 10)
+        self.pub_pinza = self.create_publisher(String, PINZA_TOPICO, 10)
         self.create_subscription(String, SALIDAS, self._salidas, 10)
         if self.modo == 'tcp':
             from irb120_control.plc.transporte import Transporte
@@ -55,6 +58,7 @@ class NodoIo(Node):
             self.get_logger().info('Modo simulado: sin red (tópicos /irb120/sim/*).')
         self._iniciar_pinza()
         self.create_timer(.2, self._publicar)
+        self.create_timer(.5, self._publicar_pinza)
 
     # ---------- entradas ----------
     def _salidas(self, msg):
@@ -67,8 +71,8 @@ class NodoIo(Node):
         self.salidas = {n: int(bool(d.get(n))) for n in RB_SENALES}
         self.fase_codigo = int(d.get('fase_codigo', 0) or 0)
         self.t_salidas = time.monotonic()
-        if self.pinza is not None and PINZA in d:
-            self.pinza.fijar({PINZA: d[PINZA]})
+        if PINZA in d and d[PINZA] in (0, 1, True, False):
+            self.pinza.fijar(d[PINZA], time.monotonic())
 
     def _trama(self, trama):                         # hilo del transporte
         self.enlace_plc.registrar(trama)
@@ -113,30 +117,32 @@ class NodoIo(Node):
             self.ultimo_publicado, self.t_publicado = cuerpo, time.monotonic()
             self.pub.publish(String(data=json.dumps({'t': time.time(), **cuerpo})))
 
-    # ---------- pinza por RWS (opcional) ----------
+    # ---------- pinza (DO del IRC5 por RWS; emulada si no hay señal) ----------
     def _iniciar_pinza(self):
-        self.pinza = None
         p = self.cfg['pinza']
-        if not p.get('senal'):
-            return
-        from irb120_conexion.nodos.lectura_articular.puente_rws import build_base_url
-        from irb120_control.celda_profinet import rws_io
-        self.pinza = Reafirmador(1.)
-        cliente = rws_io.RwsIo(rws_io.abrir_sesion(p['usuario']), build_base_url(p['host']), p['red'],
-                               p['dispositivo'], p['timeout_s'])
-        threading.Thread(target=self._hilo_pinza, args=(cliente, p['senal']), daemon=True, name='pinza-rws').start()
+        cliente = None
+        if p.get('senal'):
+            from irb120_conexion.nodos.lectura_articular.puente_rws import build_base_url
+            from irb120_control.celda_profinet import rws_io
+            cliente = rws_io.RwsIo(rws_io.abrir_sesion(p['usuario']), build_base_url(p['host']), p.get('red'),
+                                   p.get('dispositivo'), p['timeout_s'])
+        self.pinza = PinzaIo(p.get('senal'), cliente, p['valor_cerrar'])
+        if cliente is None:
+            self.get_logger().warn('Pinza SIN señal (pinza.senal es null): emulada. Con robot real no se retira.')
+            self.create_timer(.05, lambda: self.pinza.paso(time.monotonic()))
+        else:
+            threading.Thread(target=self._hilo_pinza, daemon=True, name='pinza-rws').start()
+            self.get_logger().info(f"Pinza: DO «{p['senal']}» del IRC5 por RWS (cerrar = {p['valor_cerrar']}).")
 
-    def _hilo_pinza(self, cliente, senal):
+    def _hilo_pinza(self):
         while rclpy.ok():
-            ahora = time.monotonic()
-            for nombre, valor in self.pinza.pendientes(ahora):
-                try:
-                    cliente.escribir(senal, valor)
-                    self.pinza.confirmar(nombre, valor, ahora)
-                except Exception as exc:
-                    self.error = str(exc)
-                    self.get_logger().warn(f'Pinza: {exc}', throttle_duration_sec=5.)
+            self.pinza.paso(time.monotonic())
+            if self.pinza.error:
+                self.get_logger().warn(f'Pinza: {self.pinza.error}', throttle_duration_sec=5.)
             time.sleep(.1)
+
+    def _publicar_pinza(self):
+        self.pub_pinza.publish(String(data=json.dumps(self.pinza.estado())))
 
 
 def main(argv=None):

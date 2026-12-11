@@ -236,3 +236,19 @@ dibujar el recuadro si se mueve. Sin probar en vivo con la PS Eye (el 11/12 no e
    --altura-camara-mm H --imagen cuadro.png`: solo queda «medida» si las reservas fallan ≤ 5 mm.
 4. `brazo sesion --simulado` y `brazo vision cw --perfil F.yaml --rviz --simulado`: comprobar en RViz.
 5. Con el robot real: solo con el sí del usuario en el momento, el docente presente y la zona libre.
+
+### Pinza del equipo (CAD `proyecto/scaneo/Gripper.rar`, 11/12)
+
+- Piezas y posiciones extraídas de los archivos de SolidWorks: acople de 8 lóbulos (Ø 72 mm), soporte en
+  U, SMC MHZ2-20S (50 × 27,6 × 62,3 mm), dedos y garras (24 × 89 × 20 mm). Malla en
+  `irb120_control/meshes/pinza_mhz2_20s.stl` (marco tool0), usada en RViz.
+- Del CAD: puntas a **167,9 mm** de la cara del acople y **57 mm** de hueco entre garras (el usuario
+  midió 49 mm cerrada y 60 mm abierta). El TCP del proyecto está a 150 mm: el agarre ahora calcula la
+  altura de las PUNTAS (`agarre.punta_desde_brida_mm: 168`); antes los dedos habrían bajado 18 mm de más.
+  PENDIENTE: medir en el robot la distancia brida → puntas y el giro del montaje (`desfase_yaw_deg`).
+
+### Lazo visión → PLC → retiro (simulado, 11/12)
+
+`brazo celda-prueba`: 43/43 escenarios con cuadros reales (21 tomas de color, prisma que no cabe,
+9 casos de no seguro y 12 de fallos). Color en 0,7 s tras `PLC_CajaEnLectura`; no seguro en 4,3 s.
+Pendiente probar el lazo con los nodos ROS y el panel (había una sesión del panel abierta).

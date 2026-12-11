@@ -26,6 +26,8 @@ def preparar(folder, con_panel=True):
     from irb120_control.arranque import prepare_models
     folder = prepare_models(folder)
     gemelo_blanco(folder / 'medido.yaml')
+    for nombre in ('medido.yaml', 'objetivo.yaml'):
+        montar_pinza(folder / nombre)
     config = yaml.safe_load((folder / 'control.rviz').read_text())
     manager = config['Visualization Manager']
     names = {'rviz_default_plugins/InteractiveMarkers': 'CONTROL 3D · arrastrar la pose / clic derecho = menú',
@@ -84,6 +86,28 @@ def gemelo_blanco(params):
     root = ET.fromstring(ros['robot_description'])
     for color in root.findall('.//material/color'):
         color.set('rgba', '0.86 0.86 0.84 1')
+    ros['robot_description'] = ET.tostring(root, encoding='unicode')
+    params.write_text(yaml.safe_dump(values))
+
+
+MALLA_PINZA = Path(__file__).resolve().parents[2] / 'meshes' / 'pinza_mhz2_20s.stl'
+
+
+def montar_pinza(params):
+    """Cambia la pinza genérica del URDF por la del equipo (SMC MHZ2-20S, del CAD); el TCP no cambia."""
+    import xml.etree.ElementTree as ET
+    if not MALLA_PINZA.is_file():
+        return
+    values = yaml.safe_load(params.read_text())
+    ros = values['/**']['ros__parameters']
+    root = ET.fromstring(ros['robot_description'])
+    visual = root.find("./link[@name='gripper_link']/visual")
+    visual.find('./geometry/mesh').set('filename', f'file://{MALLA_PINZA}')
+    if params.stem == 'medido':   # oscura como la real; el objetivo conserva su naranja
+        material = visual.find('material')
+        material.clear()
+        material.set('name', 'pinza_mhz2')
+        ET.SubElement(material, 'color', rgba='0.22 0.23 0.26 1')
     ros['robot_description'] = ET.tostring(root, encoding='unicode')
     params.write_text(yaml.safe_dump(values))
 

@@ -94,13 +94,13 @@ class TestCaja(unittest.TestCase):
         self.assertEqual(ok[('agarre_flecha', 0)].puntos, [(0.45, 0.09, 0.43), (0.45, 0.09, 0.325)])
         self.assertEqual(ok[('pinza', 0)].color, M.VERDE)
         mal = por_ns(M.marcas_caja(inst(ag=agarre(False)), 100.))
-        self.assertEqual(mal[('pinza', 1)].color, M.ROJO)
+        self.assertEqual(mal[('pinza', 0)].color, M.ROJO)
         nocabe = por_ns(M.marcas_caja(inst(ag=agarre(True, False)), 100.))
         self.assertEqual(nocabe[('pinza', 0)].color, M.ROJO)
         self.assertNotIn(('pinza', 0), por_ns(M.marcas_caja(inst(ag=None), 100.)))
 
     def test_pinza_geometria(self):
-        pz = [m for m in M.pinza_marcas(agarre())]
+        pz = [m for m in M.pinza_marcas(agarre(), malla='')]     # esquemática: sin la malla del CAD
         self.assertEqual(len(pz), 3)
         placas = pz[:2]
         for m in placas:
@@ -114,6 +114,11 @@ class TestCaja(unittest.TestCase):
         self.assertAlmostEqual(placas[0].pos[2], 0.325 + 0.045)
         # el cuerpo está más arriba que las placas
         self.assertGreater(pz[2].pos[2], placas[0].pos[2] + 0.04)
+
+    def test_pinza_del_cad(self):
+        m, = M.pinza_marcas(agarre(), malla='file:///x.stl')
+        self.assertEqual((m.tipo, m.malla), (M.MALLA, 'file:///x.stl'))
+        np.testing.assert_allclose(m.pos, (0.45, 0.09, 0.325 + 0.150), atol=1e-9)   # la brida, 150 mm sobre el TCP
 
     def test_todo_con_lifetime(self):
         for m in M.marcas_caja(inst(), 100.):

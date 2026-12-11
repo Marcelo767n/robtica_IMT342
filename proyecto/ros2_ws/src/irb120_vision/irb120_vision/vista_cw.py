@@ -2,6 +2,7 @@
 from collections import deque
 import os
 from pathlib import Path
+import secrets
 import shutil
 import signal
 import time
@@ -153,6 +154,8 @@ class SesionCW(Sesion):
         self.referencia = referencia
         self.suavizador = SuavizadorPose(5)
         self.enviador, self._vueltas = None, 0     # enviador: lo instala PuenteRviz (botón «Enviar al buzón»)
+        self.token_confirmar = secrets.token_hex(8)   # solo lo lee la página (/estado): una página ajena no puede confirmar
+        self.confirmador, self.celda = None, None  # PuenteRviz: botón «Confirmar retiro» y estado de la celda
         self.pose = self.agarre = self.mov = self.sello = self.sello_pose = self.error_pose = None
         self.t_pose = self.t_mov = 0.
         self.ik, self.error_ik = None, None
@@ -284,7 +287,7 @@ class SesionCW(Sesion):
                 motivos += (err,)
         return MappingProxyType({'cuadro': cuadro, 'resultado': res, 'decision': MappingProxyType(info), 'pose': pose, 'agarre': agarre,
                                  'movimiento': mov, 'calibracion': None if calib is None else calib.estado, 'motivos': motivos,
-                                 'listo': not motivos, 'sello': sello, 'sello_pose': sello_pose})
+                                 'listo': not motivos, 'sello': sello, 'sello_pose': sello_pose, 'simulado': self.simulado})
 
     def _muestrear(self, res):
         if self.areas is None or res is None or res.clase not in ('negro', 'blanco'):
@@ -329,6 +332,12 @@ class SesionCW(Sesion):
             if self.enviador is None:
                 return self._msg('Sin RViz: lanza con --rviz para poder enviar al buzón del panel')
             return self._msg(self.enviador())
+        if ruta == '/confirmar_retiro':
+            if q.get('t', [''])[0] != self.token_confirmar:
+                return self._msg('NO confirmado: falta el permiso de la página (recárgala)')
+            if self.confirmador is None:
+                return self._msg('Sin RViz: lanza con --rviz para poder confirmar el retiro')
+            return self._msg(self.confirmador())
         if ruta == '/area_ref':
             with self.cond:
                 self.areas = [] if self.areas is None else None
@@ -346,6 +355,7 @@ class SesionCW(Sesion):
                  'ik': None if calib is None else (self.error_ik or 'ok'),
                  'camara_movida': None if snap['movimiento'] is None else snap['movimiento'].movida,
                  'camara_xy_supuesta': None if calib is None else calib.camara_xy_supuesta, 'rviz': self.enviador is not None,
+                 'celda': None if self.celda is None else self.celda(), 'token': self.token_confirmar,
                  'pose': None if pose is None else {
                      'nombre': pose.nombre, 'x': round(pose.centro_base_mm[0], 1), 'y': round(pose.centro_base_mm[1], 1),
                      'z': round(pose.centro_base_mm[2], 1), 'z_tapa': round(pose.z_tapa_mm, 1), 'yaw': round(pose.yaw_deg, 1),
@@ -380,10 +390,11 @@ button{margin:2px;padding:6px 10px}pre{background:#111;padding:8px;min-height:12
 <button onclick="dib()">Dibujar recuadro</button><button onclick="a('/area_ref')">Área de referencia</button>
 <button id="bp" onclick="modoPunto()">Puntos de calibración</button>
 <button id="be" onclick="a('/enviar')" style="display:none" title="Publica UNA pose de aproximación en el buzón del panel; no mueve el robot">Enviar al buzón</button>
+<button id="bc" onclick="if(confirm('¿Confirmas que el robot retire la caja negra? El brazo se moverá.'))a('/confirmar_retiro?t='+tok)" style="display:none" title="Autoriza UN retiro de caja negra que la celda esté esperando; el brazo se mueve">Confirmar retiro</button>
 <button onclick="a('/salir')">Salir (q)</button></div><pre id="t"></pre><pre id="p"></pre>
 <script>
 const im=document.getElementById('img'),cv=document.getElementById('cv'),t=document.getElementById('t');
-let pts=null,mp=false;
+let pts=null,mp=false,tok='';
 function modoPunto(){mp=!mp;pts=null;im.style.cursor=mp?'crosshair':'';document.getElementById('bp').style.background=mp?'#3a6':'';
 }
 function a(u){return fetch(u,{method:'POST'}).then(r=>r.text());}
@@ -407,7 +418,8 @@ setInterval(()=>fetch('/estado').then(r=>r.json()).then(s=>{
  '  L* '+f(s.L,1)+'  croma '+f(s.croma,1)+'\\nmotivo '+f(s.motivo)+'  detenido '+f(s.detenido)+'  posición '+
  (s.posicion?s.posicion.map(v=>v.toFixed(1)).join(', '):'-')+'\\nfps '+s.fps+'  cómputo '+s.ms+' ms  área '+s.area_min+'..'+s.area_max+
  (s.midiendo!==null?'\\nmidiendo área: '+s.midiendo+'/25':'')+(s.error?'\\n'+s.error:'')+'\\n'+s.mensaje+(s.activo?'':'\\n[sesión terminada]')+(mp?'\\nMODO PUNTOS: clic en un punto de la cinta cuya X, Y de base conozcas':'');
- const be=document.getElementById('be');be.style.display=s.rviz?'':'none';be.disabled=!s.listo;
+ tok=s.token;const be=document.getElementById('be');be.style.display=s.rviz?'':'none';be.disabled=!s.listo;
+ const bc=document.getElementById('bc');bc.style.display=s.rviz?'':'none';bc.disabled=!(s.celda&&s.celda.espera_confirmacion);bc.style.background=bc.disabled?'':'#c60';
  const p=document.getElementById('p'),q=s.pose,g=s.agarre,c=s.calibracion;
  if(c===null){p.innerHTML='<span class="mal">Sin calibración de cinta (cinta_base.yaml): no hay pose en base.  puntos '+f(s.puntos)+'</span>';return;}
  const cl=c==='medida'?'bien':'mal';
@@ -474,7 +486,10 @@ def vista_cw(args):
         puente = PuenteRviz(sesion, dominio, calib, perfil).iniciar()
         print(f'RViz: marcadores en /irb120/vision/objeto, escena en /irb120/vision/escena, imagen en /irb120/vision/imagen_anotada '
               f'(dominio {dominio}{", SIMULADO" if simulado else ""})')
-    signal.signal(signal.SIGTERM, lambda *a: sesion.parar.set())   # cierre limpio con `timeout` o kill
+    # Cierre limpio con Ctrl+C, `timeout` o kill. SIGINT se instala a mano: una orden lanzada en segundo plano desde un
+    # script (`cmd &`) hereda SIGINT ignorado y Python no levantaría KeyboardInterrupt (no se podría parar con kill -INT).
+    for senal in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(senal, lambda *a: sesion.parar.set())
     try:
         servir(sesion, args.puerto)
     finally:

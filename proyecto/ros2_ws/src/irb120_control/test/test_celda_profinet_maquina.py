@@ -29,6 +29,7 @@ def cfg_base(**cambios):
     cfg['zona']['cajas'] = CAJA_PROHIBIDA
     cfg['zona']['margen_m'] = .05
     cfg['retiro'] = [{'pinza': 1}, {'espera': 1.}, {'pinza': 0}]
+    cfg['pinza']['senal'] = 'DO_PINZA'      # pinza configurada: el retiro la exige (sin ella no se mueve)
     cfg.update(cambios)
     return cfg
 
@@ -42,11 +43,17 @@ class Banco:
         self.robot, self.q, self.q_edad, self.color = robot(), [0, 0, 0, 0, 30, 0], .1, None
         self.out, self.ordenes, self.solicitudes = None, [], []
         self.historial = []
+        self.pinza, self.auto_confirmar = None, True      # estado de la pinza (eco de lo pedido) y operador que confirma
 
     def paso(self, dt=.1, **plc):
         self.plc.update(plc)
         self.t += dt
-        self.out = self.m.tick(Entrada(self.t, dict(self.plc), self.enlace, self.robot, .1, self.q, self.q_edad, self.color))
+        if self.auto_confirmar and self.m.fase == 'retiro' and self.m._espera_conf:
+            self.m.confirmar_retiro()
+        self.out = self.m.tick(Entrada(self.t, dict(self.plc), self.enlace, self.robot, .1, self.q, self.q_edad, self.color,
+                                       pinza=self.pinza, pinza_edad=.1 if self.pinza else None))
+        if self.out.pinza is not None:
+            self.pinza = {'pedida': self.out.pinza, 'leida': self.out.pinza, 'ok': True, 'error': ''}
         self.ordenes += self.out.ordenes
         self.solicitudes += self.out.color_solicitudes
         self.historial.append(dict(self.out.rb))

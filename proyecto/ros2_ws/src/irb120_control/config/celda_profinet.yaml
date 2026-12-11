@@ -18,6 +18,7 @@ celda_profinet:
     red: DeviceNet
     dispositivo: d651            # PENDIENTE: red y dispositivo de la tarjeta de E/S del IRC5
     timeout_s: 0.5
+    valor_cerrar: 1              # PENDIENTE: valor del DO que CIERRA la pinza (SMC MHZ2-20S, simple efecto); abrir = el contrario
 
   tiempos:
     t_lectura_max_s: 10          # < T_Robot (15 s) del PLC
@@ -27,6 +28,9 @@ celda_profinet:
     edad_enlace_max_s: 1.5       # sin /plc_entradas durante este tiempo → sin enlace
     retiro_retardo_s: 0.6        # RB_FueraDeZona = 0 se escribe antes de mover
     t_paso_max_s: 120
+    t_pinza_s: 2.0               # el paso «pinza» espera la confirmación (relectura de la DO) hasta este tiempo
+    edad_pinza_max_s: 2.0        # /irb120/celda/pinza más vieja que esto no confirma nada
+    t_confirmar_max_s: 45        # espera máxima de «confirmar_retiro» del operador; si vence, falla
 
   zona:                          # cajas prohibidas en base_link [m]. PENDIENTE medir en la mesa (CW + cinta 2)
     pendiente_medir: true
@@ -35,18 +39,33 @@ celda_profinet:
       - {nombre: cw_provisional,      min: [0.15,  0.20, -0.05], max: [0.55,  0.60, 0.45]}
       - {nombre: cinta2_provisional,  min: [0.15, -0.60, -0.05], max: [0.55, -0.20, 0.45]}
 
-  posturas:                      # J1…J6 [°]
+  posturas:                      # J1…J6 [°]; null = PENDIENTE (bloquea el paso que la use)
     fuera_de_zona: [0, 0, 0, 0, 30, 0]      # PENDIENTE medir: postura de reposo fuera de CW y cinta 2
+    dejar: null                  # PENDIENTE: dónde dejar la caja negra retirada (fuera de la mesa)
 
   lectura: []                    # pasos antes de pedir el color (p. ej. ir a la cámara); vacío = sin movimiento
-  retiro:                        # PENDIENTE grabar en el panel (salidas/trayectorias/3N_*.json) y la señal de la pinza
-    - {trayectoria: 31}          # aproximar a la caja negra
-    - {pinza: 1}                 # cerrar
-    - {espera: 0.5}
-    - {trayectoria: 32}          # levantar y dejar fuera de la mesa
+
+  # Retiro de la caja negra con la cámara. Pasos: {pinza 0|1} · {espera s} · {posicion nombre} · {trayectoria NN} ·
+  # {vision aproximar|bajar|subir}. Los pasos «vision» usan el objetivo CONGELADO al dar el resultado negro
+  # (se calcula y valida todo el plan antes del primer movimiento; «bajar» y «subir» van en pasos de 20 mm).
+  # Se pueden sustituir por trayectorias grabadas: [{trayectoria: 31}, {pinza: 1}, {espera: 0.5}, {trayectoria: 32}, ...].
+  retiro:
     - {pinza: 0}                 # abrir
+    - {vision: aproximar}
+    - {vision: bajar}
+    - {pinza: 1}                 # cerrar
+    - {espera: 0.7}
+    - {vision: subir}
+    - {posicion: dejar}
+    - {pinza: 0}                 # soltar
     - {espera: 0.5}
     - {posicion: fuera_de_zona}
+  retiro_confirmar: true         # el operador debe confirmar (RViz / `brazo celda-orden confirmar_retiro` / botón de
+                                 # `brazo vision cw`) antes de mover. Con robot real NO se puede desactivar.
+  vision_retiro:
+    paso_z_mm: 20                # «bajar» y «subir» se parten en pasos de a lo sumo este avance en Z
+    salto_max_deg: 25            # salto articular máximo entre dos poses consecutivas de bajar/subir
+    edad_max_s: 1.0              # edad máxima de la lectura de visión que fija el objetivo
 
   color:
     fuente: manual               # manual · simulado · camara
@@ -62,3 +81,6 @@ celda_profinet:
       saturacion_max: 80         # más saturado → no seguro (no es gris)
       confianza_min: 0.5
       fotogramas: 5
+      plazo_s: 4.0               # FuenteCW (lectura de `brazo vision cw`): sin consenso a este plazo → no_seguro (< t_lectura_max_s)
+      lecturas_minimas: 5        # lecturas consecutivas iguales (y con la caja detenida) para contestar negro/blanco
+      edad_max_s: 0.5            # una lectura de visión más vieja que esto se descarta

@@ -33,6 +33,19 @@ class TestVista(unittest.TestCase):
         self.assertEqual(len({d['Name'] for d in config(True)['Visualization Manager']['Displays']}),
                          len(config(True)['Visualization Manager']['Displays']))   # nombres únicos
 
+    def test_pinza_del_equipo_en_el_modelo(self):
+        import xml.etree.ElementTree as ET
+        self.assertTrue(vista.MALLA_PINZA.is_file())
+        with tempfile.TemporaryDirectory() as d:
+            carpeta = vista.preparar(Path(d))
+            for nombre in ('medido', 'objetivo'):
+                urdf = yaml.safe_load((carpeta / f'{nombre}.yaml').read_text())['/**']['ros__parameters']['robot_description']
+                raiz = ET.fromstring(urdf)
+                malla = raiz.find("./link[@name='gripper_link']/visual/geometry/mesh").get('filename')
+                self.assertEqual(malla, f'file://{vista.MALLA_PINZA}')
+                tcp = raiz.find("./joint[@name='gripper_tcp_joint']/origin").get('xyz')
+                self.assertEqual(tcp, '0 0 0.15')   # el TCP del proyecto no cambia
+
     def test_paneles_y_geometria(self):
         c = config(True)
         self.assertEqual(c['Panels'], [{'Class': vista.PANEL_CLASS, 'Name': 'IRB 120'}])

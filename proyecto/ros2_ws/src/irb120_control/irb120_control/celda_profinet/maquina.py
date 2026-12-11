@@ -6,7 +6,9 @@ from collections import deque
 from dataclasses import dataclass, field
 import itertools
 
+from irb120_control.celda_profinet import retiro_vision
 from irb120_control.celda_profinet import zona as modulo_zona
+from irb120_control.celda_profinet.retiro_vision import ErrorRetiro
 from irb120_control.celda_profinet.secuencias import Secuencia
 from irb120_control.celda_profinet.senales import (BITS_RESULTADO, PLC_SENALES, RB_SENALES, RESULTADOS,
                                                    nivel, resultado_valido, vacias)
@@ -28,6 +30,10 @@ class Entrada:
     q: list | None = None                         # postura medida [°]
     q_edad: float | None = None
     color: dict | None = None                     # {"id", "resultado", "confianza", "fuente"}
+    vision: dict | None = None                    # /irb120/vision/lectura (la última recibida)
+    vision_edad: float | None = None              # segundos desde que llegó
+    pinza: dict | None = None                     # /irb120/celda/pinza {"pedida","leida","ok","error",…}
+    pinza_edad: float | None = None
 
 
 @dataclass
@@ -40,8 +46,14 @@ class Salida:
 
 
 class Maquina:
-    def __init__(self, cfg, archivo_de=lambda n: None, fk=modulo_zona.puntos_fk):
+    def __init__(self, cfg, archivo_de=lambda n: None, fk=modulo_zona.puntos_fk, ik=retiro_vision.ik_panel):
         t = cfg['tiempos']
+        self.t_pinza, self.edad_pinza, self.t_confirmar = t['t_pinza_s'], t['edad_pinza_max_s'], t['t_confirmar_max_s']
+        self.confirmar, self.vr, self.ik = bool(cfg['retiro_confirmar']), cfg['vision_retiro'], ik
+        self.pinza_configurada = bool(cfg['pinza'].get('senal'))
+        self.objetivo, self.objetivo_motivo, self.plan = None, '', None
+        self._vision, self._vision_edad, self._pinza_in = None, None, None
+        self._espera_conf, self._confirmada = False, False
         self.t_lectura, self.t_ack, self.retardo = t['t_lectura_max_s'], t['t_ack_max_s'], t['retiro_retardo_s']
         self.edad_medida, self.edad_estado, self.t_paso = t['edad_medida_max_s'], t['edad_estado_max_s'], t['t_paso_max_s']
         self.cajas, self.margen = cfg['zona']['cajas'], cfg['zona']['margen_m']
@@ -75,6 +87,15 @@ class Maquina:
             return
         self.falla = ''
         self._ir('emergencia' if self.plc['PLC_Emergencia'] else self._reposo(), 'Falla acusada por el operador.')
+
+    def confirmar_retiro(self):
+        """Confirmación del operador para UN retiro: solo vale si la máquina está esperándola ahora."""
+        if self.fase == 'retiro' and self._espera_conf and not self._confirmada:
+            self._confirmada = True
+            self._decir('Retiro confirmado por el operador.')
+            return True
+        self._decir('«confirmar_retiro» ignorada: no hay un retiro esperando confirmación.')
+        return False
 
     def tomar_log(self):
         salida, self._pendiente_log = self._pendiente_log, []
@@ -166,6 +187,8 @@ class Maquina:
         self._ordenes, self._solicitudes = [], []
         self._robot = e.robot if isinstance(e.robot, dict) else None
         self._enlace = bool(e.enlace)
+        self._vision, self._vision_edad = e.vision, e.vision_edad
+        self._pinza_in = None if not isinstance(e.pinza, dict) else dict(e.pinza, edad=e.pinza_edad)
         self._info = self._leer_robot(e)
         if self._enlace:
             self.plc = {n: nivel(e.plc.get(n, 0)) for n in PLC_SENALES}
@@ -272,6 +295,7 @@ class Maquina:
         self.rb['RB_RetiroCompleto'] = 0
         self._color_id, self._color_pedido, self._respondido = next(self._ids_color), False, False
         self._t_solicitud = -1e9
+        self.objetivo, self.objetivo_motivo, self.plan = None, '', None
         self.seq = Secuencia(self.pasos_lectura, self.archivo_de, self.posturas, lambda: next(self._ids), self.t_paso)
         self.seq.iniciar(e.t)
         self._ir('lectura', f'Caja en lectura (modo cíclico: {"sí" if self.ciclico else "no"}).')
@@ -302,6 +326,8 @@ class Maquina:
         self.rb[RESULTADOS[res]] = 1
         assert resultado_valido(self.rb)
         self.ultimo_resultado = res
+        if res == 'negro':
+            self._congelar_objetivo()
         self.contadores[{'negro': 'negras', 'blanco': 'blancas', 'no_seguro': 'no_seguras'}[res]] += 1
         self._ir('resultado', detalle)
 
@@ -315,20 +341,119 @@ class Maquina:
     def _fase_borrado(self, e):
         if not self.plc['PLC_ResultadoRecibido']:
             if self.ultimo_resultado == 'negro' and not self.ciclico:
-                self.seq = Secuencia(self.pasos_retiro, self.archivo_de, self.posturas, lambda: next(self._ids),
-                                     self.t_paso)
-                self._ir('retiro', 'Caja negra: retiro (RB_FueraDeZona = 0 antes de mover).')
+                self._iniciar_retiro(e)
             else:
                 self._ir('espera_caja', 'Ciclo terminado' + (' (modo cíclico: sin retiro).' if self.ciclico else '.'))
         elif e.t - self._t_fase > self.t_ack:
             self._fallar(f'PLC_ResultadoRecibido no bajó en {self.t_ack:g} s.')
 
+    # ---------- retiro ----------
+    def _usa_vision(self):
+        return any(isinstance(p, dict) and 'vision' in p for p in self.pasos_retiro)
+
+    def _congelar_objetivo(self):
+        """Objetivo de agarre FIJADO en el instante del resultado negro (solo si el retiro usa visión)."""
+        self.objetivo, self.objetivo_motivo, self.plan = None, '', None
+        if not self._usa_vision():
+            return
+        lec, edad = self._vision, None
+        if isinstance(lec, dict) and isinstance(lec.get('edad_s'), (int, float)) and self._vision_edad is not None:
+            edad = lec['edad_s'] + self._vision_edad
+        self.objetivo, self.objetivo_motivo = retiro_vision.objetivo_desde_lectura(
+            lec, edad, self._info['simulado'], self.vr['edad_max_s'])
+        self._decir('Objetivo de retiro congelado.' if self.objetivo else f'Sin objetivo de retiro: {self.objetivo_motivo}.')
+
+    def _validar_pasos(self):
+        """Todo lo comprobable antes de mover; devuelve el texto del primer fallo o None."""
+        simulado = self._info['simulado']
+        for i, paso in enumerate(self.pasos_retiro, 1):
+            if not isinstance(paso, dict) or len(paso) != 1:
+                return f'paso {i} del retiro mal formado: {paso!r}'
+            (tipo, valor), = paso.items()
+            if tipo == 'posicion':
+                q = self.posturas.get(valor)
+                if not (isinstance(q, (list, tuple)) and len(q) == 6):
+                    return (f'postura «{valor}» PENDIENTE (sin definir en posturas): hay que medirla/definirla antes de '
+                            'retirar')
+            elif tipo == 'trayectoria':
+                if not (isinstance(valor, int) and self.archivo_de(valor)):
+                    return f'trayectoria {valor!r} sin archivo NN_*.json (PENDIENTE grabarla en el panel)'
+            elif tipo == 'pinza':
+                if not (self.pinza_configurada or simulado):
+                    return 'pinza sin configurar (pinza.senal es null): PENDIENTE; con robot real no se retira sin pinza'
+            elif tipo == 'vision':
+                if valor not in ('aproximar', 'bajar', 'subir'):
+                    return f'paso vision «{valor}» desconocido'
+            elif tipo not in ('espera',):
+                return f'paso desconocido «{tipo}»'
+        return None
+
+    def _preparar_retiro(self, e):
+        """(plan, None) o (None, motivo): comprobaciones y plan COMPLETO de IK, sin mover nada."""
+        motivo = self._validar_pasos()
+        if motivo:
+            return None, motivo
+        if not self._usa_vision():
+            return {}, None
+        if self.objetivo is None:
+            return None, f'sin objetivo de visión válido: {self.objetivo_motivo}'
+        if not self._info['simulado'] and self.objetivo.get('calibracion') != 'medida':
+            return None, 'calibración de la cámara no medida con robot real'
+        if e.q is None or e.q_edad is None or e.q_edad > self.edad_medida:
+            return None, 'sin postura medida reciente del brazo para calcular el retiro'
+        cambio = self._cambio_en_escena()
+        if cambio:
+            return None, cambio
+        try:
+            return retiro_vision.planificar(self.objetivo, e.q, self.ik, self.vr['paso_z_mm'], self.vr['salto_max_deg']), None
+        except ErrorRetiro as exc:
+            return None, str(exc)
+        except Exception as exc:   # la IK nunca debe mover el robot por un fallo suyo
+            return None, f'error al calcular el retiro: {exc}'
+
+    def _cambio_en_escena(self):
+        """Con una lectura fresca, la caja debe seguir siendo la misma (si el operador la movió, no se retira)."""
+        lec, edad = self._vision, self._vision_edad
+        if not isinstance(lec, dict) or edad is None or not isinstance(lec.get('edad_s'), (int, float)):
+            return None
+        if lec['edad_s'] + edad >= self.vr['edad_max_s']:
+            return None
+        ag = lec.get('agarre') or {}
+        if lec.get('decision') != 'negro' or lec.get('id_pasada') != self.objetivo.get('id_pasada'):
+            return 'la caja negra ya no está en la lectura (se movió o se retiró) desde el resultado'
+        if isinstance(ag.get('aprox'), list) and len(ag['aprox']) == 6:
+            d = max(abs(a - b) for a, b in zip(ag['aprox'][:2], self.objetivo['aprox'][:2]))
+            if d > 15.:
+                return f'la caja se movió {d:.0f} mm desde el resultado'
+        return None
+
+    def _iniciar_retiro(self, e):
+        self.seq, self.plan, self._confirmada = None, None, False
+        self._espera_conf = self.confirmar or not self._info['simulado']
+        plan, motivo = self._preparar_retiro(e)
+        if motivo:
+            return self._fallar(f'Retiro imposible, sin mover el robot: {motivo}.')
+        self._ir('retiro', 'espera confirmación del operador' if self._espera_conf
+                 else 'Caja negra: retiro (RB_FueraDeZona = 0 antes de mover).')
+
     def _fase_retiro(self, e):
+        if self._espera_conf and not self._confirmada:
+            if e.t - self._t_fase > self.t_confirmar:
+                self._fallar(f'Sin confirmación del operador en {self.t_confirmar:g} s: retiro cancelado sin mover.')
+            return
         if e.t - self._t_fase < self.retardo:
             return                                                # deja tiempo a que RB_FueraDeZona = 0 llegue al PLC
-        if self.seq.estado == 'inactiva':
+        if self.seq is None:
+            plan, motivo = self._preparar_retiro(e)               # el plan se calcula otra vez con la postura de ahora
+            if motivo:
+                return self._fallar(f'Retiro imposible, sin mover el robot: {motivo}.')
+            self.plan = plan
+            exigir = self.pinza_configurada or self._info['simulado']
+            self.seq = Secuencia(self.pasos_retiro, self.archivo_de, self.posturas, lambda: next(self._ids),
+                                 self.t_paso, plan=plan, t_pinza_s=self.t_pinza if exigir else None,
+                                 edad_pinza_max_s=self.edad_pinza)
             self.seq.iniciar(e.t)
-        self._ordenes += self.seq.avanzar(e.t, self._robot)
+        self._ordenes += self.seq.avanzar(e.t, self._robot, self._pinza_in)
         if self.seq.estado == 'terminada':
             self.rb['RB_RetiroCompleto'] = 1
             self.contadores['retiros'] += 1
@@ -347,4 +472,9 @@ class Maquina:
                 'robot': {'conectado': i['conectado'], 'modo': i['modo'], 'motores': i['motores'],
                           'rapid': i['rapid'], 'ocupado': i['ocupado'], 'trayectoria': i['trayectoria']},
                 'ultimo_resultado': self.ultimo_resultado, 'ciclico': self.ciclico,
-                'contadores': dict(self.contadores), 'falla': self.falla, 'enlace': self._enlace}
+                'contadores': dict(self.contadores), 'falla': self.falla, 'enlace': self._enlace,
+                'espera_confirmacion': bool(self.fase == 'retiro' and self._espera_conf and not self._confirmada),
+                'objetivo_retiro': None if self.objetivo is None else {
+                    'aprox': self.objetivo['aprox'], 'agarre': self.objetivo['agarre'],
+                    'id_pasada': self.objetivo['id_pasada']},
+                'objetivo_motivo': self.objetivo_motivo}

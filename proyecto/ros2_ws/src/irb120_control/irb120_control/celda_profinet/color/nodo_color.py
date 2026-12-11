@@ -2,7 +2,11 @@
 
 Escucha  /irb120/celda/color_solicitud  {"id"}                       /irb120/celda/color_manual {"resultado"}
          /irb120/celda/orden            {"accion":"fuente_color","valor":"manual"|"simulado"|"camara"}
-Publica  /irb120/celda/color            {"id","resultado","confianza","fuente"}
+         /irb120/vision/lectura         lectura del detector CW (solo con la fuente «camara» sin --vision-perfil)
+Publica  /irb120/celda/color            {"id","resultado","confianza","fuente"[,"motivo"]}
+
+Fuente «camara»: con --vision-perfil usa la captura propia (FuenteVision); SIN perfil usa FuenteCW, que solo escucha
+las lecturas de `brazo vision cw` (la cámara tiene un solo dueño: ese proceso).
 
     python -m irb120_control.celda_profinet.color.nodo_color [--config celda_profinet.yaml] [--fuente manual]"""
 import argparse
@@ -29,6 +33,7 @@ class NodoColor(Node):
         self.create_subscription(String, '/irb120/celda/color_solicitud', self._solicitud, 10)
         self.create_subscription(String, '/irb120/celda/color_manual', self._manual, 10)
         self.create_subscription(String, '/irb120/celda/orden', self._orden, 10)
+        self.create_subscription(String, '/irb120/vision/lectura', self._lectura, 10)
         self.create_timer(.02 if perfil_vision else .1, self._tic)
         self.get_logger().info(f'Fuente de color: {self.fuente.nombre}')
 
@@ -36,7 +41,18 @@ class NodoColor(Node):
         if nombre == 'camara' and self.perfil_vision:
             from irb120_vision.fuente_ros import FuenteVision
             return FuenteVision(self, self.perfil_vision)
+        if nombre == 'camara':
+            from irb120_control.celda_profinet.color.fuente_cw import FuenteCW
+            c = self.cfg['camara']
+            return FuenteCW(c['plazo_s'], c['lecturas_minimas'], c['edad_max_s'])
         return fuentes.crear(nombre, self.cfg)
+
+    def _lectura(self, msg):
+        recibir = getattr(self.fuente, 'recibir', None)
+        if recibir is not None:
+            d = self._json(msg)
+            if d:
+                recibir(d, time.monotonic())
 
     def _cerrar_fuente(self):
         cerrar = getattr(self.fuente, 'cerrar', None)

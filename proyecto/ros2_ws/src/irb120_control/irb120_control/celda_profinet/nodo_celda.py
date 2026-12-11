@@ -1,7 +1,8 @@
 """Nodo ROS 2 `irb120_celda_robot`: envoltorio de la máquina de estados del lado robot (maquina.py).
 
 Escucha  /irb120/celda/plc_entradas · /irb120/panel/estado · /irb120/control/medido/joint_states (rad)
-         /irb120/celda/color · /irb120/celda/orden {"accion": habilitar|deshabilitar|acusar|fuente_color}
+         /irb120/celda/color · /irb120/celda/orden {"accion": habilitar|deshabilitar|acusar|fuente_color|confirmar_retiro}
+         /irb120/vision/lectura (objetivo del retiro con cámara) · /irb120/celda/pinza (confirmación de la pinza)
 Publica  /irb120/celda/robot_salidas (cambios y 1 Hz) · /irb120/celda/color_solicitud
          /irb120/panel/orden · /irb120/celda/estado (4 Hz). Tic a 10 Hz.
 
@@ -43,6 +44,7 @@ class NodoCelda(Node):
         self.fuente_color, self.etapa_plc = cfg['color']['fuente'], 0
         self.ultimas_salidas, self.t_salidas = None, 0.
         self.ultimo_estado = {}
+        self.vision = self.pinza = self.t_vision = self.t_pinza = None
         self.sesion = uuid4().hex
         self.pub_salidas = self.create_publisher(String, '/irb120/celda/robot_salidas', 10)
         self.pub_solicitud = self.create_publisher(String, '/irb120/celda/color_solicitud', 10)
@@ -53,6 +55,8 @@ class NodoCelda(Node):
         self.create_subscription(JointState, '/irb120/control/medido/joint_states', self._joints, 10)
         self.create_subscription(String, '/irb120/celda/color', self._color, 10)
         self.create_subscription(String, '/irb120/celda/orden', self._orden, 10)
+        self.create_subscription(String, '/irb120/vision/lectura', self._lectura, 10)
+        self.create_subscription(String, '/irb120/celda/pinza', self._pinza, 10)
         self.create_timer(1. / cfg['tick_hz'], self._tic)
         self.create_timer(.25, self._publicar_estado)
         self.get_logger().info(f"Celda del robot lista (habilitada: {self.maquina.habilitada}).")
@@ -78,6 +82,16 @@ class NodoCelda(Node):
             self.color = d
             self.fuente_color = d.get('fuente', self.fuente_color)
 
+    def _lectura(self, msg):
+        d = _json(msg)
+        if d is not None:
+            self.vision, self.t_vision = d, time.monotonic()
+
+    def _pinza(self, msg):
+        d = _json(msg)
+        if d is not None:
+            self.pinza, self.t_pinza = d, time.monotonic()
+
     def _orden(self, msg):
         d = _json(msg) or {}
         accion = d.get('accion')
@@ -87,6 +101,8 @@ class NodoCelda(Node):
             self.maquina.deshabilitar()
         elif accion == 'acusar':
             self.maquina.acusar()
+        elif accion == 'confirmar_retiro':
+            self.maquina.confirmar_retiro()
         elif accion == 'fuente_color':
             self.fuente_color = d.get('valor')
 
@@ -97,7 +113,8 @@ class NodoCelda(Node):
         edad = lambda t: None if t is None else ahora - t
         salida = self.maquina.tick(Entrada(
             t=ahora, plc=plc.get('senales') or {}, enlace=enlace, robot=self.estado_brazo, robot_edad=edad(self.t_estado),
-            q=self.q, q_edad=edad(self.t_q), color=self.color))
+            q=self.q, q_edad=edad(self.t_q), color=self.color,
+            vision=self.vision, vision_edad=edad(self.t_vision), pinza=self.pinza, pinza_edad=edad(self.t_pinza)))
         for linea in self.maquina.tomar_log():
             self.get_logger().info(linea)
         for o in salida.ordenes:

@@ -2,6 +2,7 @@
 celda_profinet:
   habilitar_al_inicio: true
   tiempos: {retiro_retardo_s: 0.6}
+  retiro_confirmar: false      # solo vale con el brazo simulado: con robot real siempre se pide confirmación
   posturas:
     fuera_de_zona: [0, 0, 0, 0, 30, 0]
     aproximar: [0, 20, 0, 0, 30, 0]

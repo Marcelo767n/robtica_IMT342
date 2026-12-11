@@ -98,6 +98,10 @@ Reglas que cumple el lado robot (las prueban las pruebas offline):
   ejecuta la secuencia de retiro (aproximar, cerrar pinza, levantar, dejar, abrir pinza, volver a la postura fuera
   de zona) y activa `RB_RetiroCompleto`, que **se mantiene hasta el siguiente flanco de subida de
   `PLC_CajaEnLectura`** o hasta una emergencia. El PLC debe usar el flanco de subida de `RB_RetiroCompleto`.
+- **Retiro con cámara y confirmación del operador (§7):** el retiro por defecto usa la lectura de visión, pide la
+  confirmación del operador antes de mover y cierra la pinza (§8). El telegrama no cambia: solo cambia cuánto tarda
+  `RB_RetiroCompleto` (hasta `t_confirmar_max_s` = 45 s esperando al operador + el movimiento; el `t_retiro` de la
+  rama A del PLC debe ser mayor, p. ej. 120 s).
 - **`RB_FueraDeZona`** se calcula con la cinemática directa de la postura **medida**: codo, centro de muñeca, brida
   y TCP deben estar fuera de las cajas prohibidas (zona de CW y de la cinta 2, con margen). Vale 0 si la medida
   tiene más de 1 s, si la celda está deshabilitada, durante la lectura con movimiento y durante el retiro.
@@ -121,8 +125,10 @@ Reglas que cumple el lado robot (las prueban las pruebas offline):
 | `/irb120/celda/color_solicitud` | `irb120_celda_robot` | `{"id": n}` |
 | `/irb120/celda/color`           | `irb120_color`       | `{"id": n, "resultado": "negro"\|"blanco"\|"no_seguro", "confianza": 0..1, "fuente": "manual"\|"simulado"\|"camara"}` |
 | `/irb120/celda/color_manual`    | panel RViz           | `{"resultado": "negro"\|"blanco"\|"no_seguro"}` (botones del operador) |
-| `/irb120/celda/orden`           | panel RViz           | `{"accion": "habilitar"\|"deshabilitar"\|"acusar"\|"fuente_color", "valor": …}` |
-| `/irb120/celda/estado`          | `irb120_celda_robot` | `{"fase", "detalle", "habilitada", "listo", "motivos_no_listo": [...], "fuera_de_zona", "plc": {...}, "robot": {...}, "ultimo_resultado", "ciclico", "contadores": {"negras", "blancas", "no_seguras", "retiros"}, "falla", "fuente_color", "enlace"}` a 4 Hz |
+| `/irb120/celda/orden`           | panel RViz · `brazo celda-orden` · página de `brazo vision cw` | `{"accion": "habilitar"\|"deshabilitar"\|"acusar"\|"confirmar_retiro"\|"fuente_color", "valor": …}` |
+| `/irb120/vision/lectura`        | `brazo vision cw --rviz` (puente) | lectura de la cámara a 10 Hz, ver §6 |
+| `/irb120/celda/pinza`           | `irb120_profinet_io` | `{"pedida","leida","ok","error","simulada","configurada"}` a 2 Hz (valores lógicos: 1 = cerrar), ver §8 |
+| `/irb120/celda/estado`          | `irb120_celda_robot` | `{"fase", "detalle", "habilitada", "listo", "motivos_no_listo": [...], "fuera_de_zona", "plc": {...}, "robot": {...}, "ultimo_resultado", "ciclico", "contadores": {"negras", "blancas", "no_seguras", "retiros"}, "falla", "fuente_color", "enlace", "espera_confirmacion", "objetivo_retiro", "objetivo_motivo"}` a 4 Hz |
 | `/irb120/sim/plc_a_robot`, `/irb120/sim/robot_a_plc` | simulación pura | solo pruebas sin red |
 
 Órdenes al brazo: el lado robot usa las del panel (`/irb120/panel/orden`: `trayectoria_ejecutar`, `posicion`,
@@ -135,12 +141,88 @@ usa, es una DO del IRC5 escrita por RWS (`rapid/celda/`).
 `borrado` (espera que baje `PLC_ResultadoRecibido`) → `retiro` (solo negra sin modo cíclico) → `espera_caja`.
 Además: `emergencia`, `falla` (requiere «acusar») y `sin_enlace`.
 
-## 6. Pendiente (solo el equipo, en la mesa)
+## 6. Fuente de color «camara»: la visión del detector CW
+
+La cámara tiene **un solo dueño**: el proceso `brazo vision cw --rviz` (dominio 120 real, 121 simulado). Ese proceso
+publica `/irb120/vision/lectura` y la celda solo la escucha; `brazo celda --color camara` (sin `--vision-perfil`) usa la
+fuente `FuenteCW` de `irb120_color`, que **no abre la cámara**. Con `--vision-perfil` se conserva la captura propia
+anterior (solo una de las dos puede tener la cámara).
+
+`/irb120/vision/lectura` (`std_msgs/String`, JSON, 10 Hz; función pura `puente_rviz.lectura_dict`):
+`{"seq", "decision" (negro|blanco|no_seguro|null), "clase", "motivo", "id_pasada", "detenido", "confianza",
+"calibracion" ("medida"|"provisional"), "camara_movida" (true|false|null), "simulado", "edad_s", "cuadro", "listo",
+"motivos": [...], "pose": {...}|null, "agarre": {"aprox": [6], "agarre": [6], "inclinacion", "alcanzable", "cabe"}|null}`.
+`edad_s` es la edad del último cuadro: si la cámara muere o no llegan cuadros nuevos **crece** y la fuente descarta
+la lectura. `confianza` no es una probabilidad medida: 1 con decisión estable que coincide con el cuadro, 0,5 si el
+cuadro actual no coincide, 0 sin decisión o no_seguro.
+
+Reglas de `FuenteCW` (`config: color.camara.plazo_s` = 4 s < `t_lectura_max_s`, `lecturas_minimas` = 5, `edad_max_s` = 0,5):
+
+- Tras la solicitud del id solo cuentan las lecturas **llegadas después** y con `edad_s` < 0,5 s (y un cuadro nuevo cada vez).
+- `negro`/`blanco`: 5 lecturas consecutivas con la misma decisión y `detenido`; `no_seguro`: 5 seguidas con esa decisión.
+- A `plazo_s` sin consenso: `no_seguro` con motivo `sin_camara`, `camara_movida`, `votos_mezclados`, `en_movimiento` o
+  `sin_objeto` (campo `motivo` de `/irb120/celda/color`). Negro y blanco alternados nunca dan un color.
+- Una respuesta por id; el mismo id no reinicia la cuenta; si repiten la solicitud ya contestada se reenvía la respuesta.
+
+## 7. Retiro de la caja negra con visión y confirmación del operador
+
+Pasos de `retiro` (config `celda_profinet.yaml`): `{pinza: 0|1}`, `{espera: s}`, `{posicion: nombre}`,
+`{trayectoria: NN}` (grabada, se conserva) y `{vision: aproximar|bajar|subir}`. Por defecto: abrir pinza, aproximar,
+bajar, cerrar, esperar 0,7 s, subir, ir a `dejar`, abrir, esperar 0,5 s, volver a `fuera_de_zona`.
+
+- **Objetivo congelado:** en el instante del resultado negro la celda toma el objetivo de la última lectura y no lo cambia.
+  Solo vale con decisión negro, `detenido`, agarre `alcanzable` y `cabe`, pose con tamaño no estimado, cámara no movida,
+  edad total < 1 s y `calibracion` «medida» (con el estado del brazo `simulado = true` se admite «provisional»).
+- **Plan completo antes de mover:** con IK de `irb120_control.panel.cinematica.solve_pose` respecto a la postura medida
+  se calculan aproximar, `bajar` y `subir` (pasos de ~20 mm en Z, misma orientación, una orden `enviar` por paso y se
+  espera cada una). Si algún IK falla o el salto articular entre dos poses consecutivas supera 25° en un eje, el
+  retiro **falla sin mover**.
+- **Confirmación (`retiro_confirmar: true`):** la fase `retiro` empieza con el detalle «espera confirmación del operador»
+  y no mueve hasta `/irb120/celda/orden {"accion":"confirmar_retiro"}` (`brazo celda-orden confirmar_retiro`, o el botón
+  «Confirmar retiro» de la página de `brazo vision cw --rviz`). Vale para UNA caja y una confirmación que llega fuera
+  de ese estado se ignora. A `t_confirmar_max_s` (45 s) falla. Con el brazo real (`simulado = false`) no se puede
+  desactivar; solo con el brazo simulado se puede poner `retiro_confirmar: false`. Antes de mover se vuelve a mirar
+  la lectura: si la caja ya no está o se movió más de 15 mm, falla.
+- **Comprobaciones antes de mover** (si faltan, falla con un texto claro y el brazo y la pinza no se tocan): la postura
+  `dejar` (`null` = PENDIENTE), las trayectorias grabadas, la pinza (`pinza.senal` no `null`, salvo brazo simulado) y el
+  objetivo de visión válido.
+- `RB_FueraDeZona` vale 0 durante todo el retiro (también mientras espera al operador).
+- **Emergencia, pérdida de enlace o falla durante el retiro:** el movimiento se cancela y la máquina queda en `falla`
+  hasta que el operador acuse (la caja se retira a mano), pero la **pinza NO cambia sola**: no se suelta la caja. El
+  último valor pedido se mantiene y se reafirma cada segundo mientras `irb120_profinet_io` siga vivo; si el proceso
+  muere, la DO conserva lo último que tenía el IRC5 (la pinza es de simple efecto: sin aire o sin DO vuelve a reposo;
+  eso es hardware y hay que revisarlo en la mesa).
+
+## 8. Pinza (SMC MHZ2-20S, simple efecto; DO del IRC5 por RWS)
+
+La señal es **PENDIENTE** (`pinza.senal: null`). `irb120_profinet_io` escribe la DO por RWS (`pinza.valor_cerrar`, 1
+por defecto, PENDIENTE: cierra con ese valor y abre con el contrario), relee la señal y publica a 2 Hz
+`/irb120/celda/pinza {"pedida","leida","ok","error","simulada","configurada"}` (valores lógicos: 1 = cerrar). Sin señal
+la pinza se emula (0,2 s de retardo, `simulada = true`, `configurada = false`) y **no vale con robot real**. El paso
+`pinza` espera la confirmación (`pedida = leida = valor`, `ok`, estado de menos de `edad_pinza_max_s`) hasta `t_pinza_s`
+(2 s) cuando hay pinza configurada o brazo simulado; si no confirma, el retiro falla y no sigue. Con `red`/`dispositivo`
+en `null` la ruta es `/rw/iosystem/signals/{nombre}`.
+
+Herramienta de terminal: `./brazo.sh pinza senales` (SOLO LECTURA: lista las DO del IRC5 para encontrar la de la
+pinza), `./brazo.sh pinza estado --senal NOMBRE` (lectura) y `./brazo.sh pinza abrir|cerrar --senal NOMBRE`, que escribe
+la DO solo si se teclea `SI` y avisa de que mueve aire y dedos.
+
+## 9. Prueba de simulación
+
+`./brazo.sh celda-prueba [--rapida]` (sin ROS, reloj virtual) encadena cuadros reales del dataset del 9/12 → DetectorCW
++ VotoCW → lectura → FuenteCW → máquina ↔ lógica del PLC por los bytes reales del telegrama → brazo simulado, para
+tomas negras, blancas, no seguras y fallos (emergencia, enlace, PLC sin `ResultadoRecibido`, modo cíclico, sin
+confirmación, pinza que no confirma, `dejar` sin definir, objetivo fuera de alcance, calibración provisional con brazo
+real). Escribe el informe en `salidas/celda_prueba/<fecha>.md` y devuelve código distinto de 0 si algo falla.
+
+## 10. Pendiente (solo el equipo, en la mesa)
 
 - IP del PLC y del PC en la red de la mesa; que el PC llegue a la vez al PLC y al IRC5.
 - Validar la desviación (PC intermediario en vez de PROFINET directo) con el docente.
 - Medir las cajas prohibidas de la zona (CW + cinta 2) y la postura «fuera de zona».
 - Grabar en el panel las trayectorias de lectura y retiro (`salidas/trayectorias/3N_*.json`) y confirmar la señal
-  de la pinza.
+  de la pinza (`brazo pinza senales`) y su `valor_cerrar`.
+- Medir la postura `dejar` y sustituir la calibración provisional de la cinta por una medida (el robot real la exige).
+- Comprobar `t_retiro` de la rama A del PLC (> 45 s de confirmación + movimiento).
 - Elegir la fuente de color (cámara, sensor o manual) con el docente.
 - Pruebas con el docente presente (7.3 del enunciado).

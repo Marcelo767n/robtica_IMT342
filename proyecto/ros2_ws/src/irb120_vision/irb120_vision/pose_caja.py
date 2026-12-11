@@ -235,6 +235,10 @@ class SuavizadorPose:
                         med([p.iou for p in self.poses]), ult.tamano_estimado, ult.hipotesis)
 
 
+TCP_DESDE_BRIDA_MM = 150.          # TCP del proyecto (Hito 2)
+PUNTA_MEDIA_X_MM, PUNTA_MEDIA_Y_MM = 10., 36.6   # medio tamaño de las dos puntas abiertas (CAD): x, y de la herramienta
+
+
 # --- Agarre ----------------------------------------------------------------------
 
 @dataclass
@@ -248,11 +252,14 @@ class ConfigAgarre:
     pinza_cerrada_mm: float = 49.
     pinza_abierta_mm: float = 60.
     margen_cierre_mm: float = 2.
+    # Puntas de los dedos según el CAD de la pinza (Gripper.rar), desde la brida; PENDIENTE medirlo en el robot.
+    # El TCP del proyecto está a 150 mm: las puntas bajan más que el TCP y hay que descontarlo.
+    punta_desde_brida_mm: float = 168.
     referencia_grados: tuple = (0., 0., 0., 0., 0., 0.)   # solo ordena ramas del IK; no cambia la alcanzabilidad
 
     def __post_init__(self):
         for n in ('aproximacion_mm', 'profundidad_mm', 'holgura_cinta_mm', 'pinza_cerrada_mm', 'pinza_abierta_mm', 'margen_cierre_mm',
-                  'desfase_yaw_deg'):
+                  'punta_desde_brida_mm', 'desfase_yaw_deg'):
             if not _num(getattr(self, n)) or (n != 'desfase_yaw_deg' and getattr(self, n) < 0):
                 raise ValueError(f'agarre.{n} debe ser un número finito' + ('' if n == 'desfase_yaw_deg' else ' >= 0'))
         for n, k in (('rpy_deg', 3), ('referencia_grados', 6)):
@@ -338,6 +345,15 @@ def orientacion_tcp(cfg, yaw_deg, x, y, inclinacion_deg):
     return _R_a_rpy(R)
 
 
+def tcp_para_puntas(cfg, x, y, z_punta, rpy):
+    """TCP que deja el centro de las puntas sobre (x, y) y su esquina más baja a z_punta."""
+    R = _rpy_a_R(*rpy)
+    extra = cfg.punta_desde_brida_mm - TCP_DESDE_BRIDA_MM
+    esquinas = [R @ np.array([sx * PUNTA_MEDIA_X_MM, sy * PUNTA_MEDIA_Y_MM, extra]) for sx in (-1, 1) for sy in (-1, 1)]
+    centro = R @ np.array([0., 0., extra])
+    return float(x - centro[0]), float(y - centro[1]), float(z_punta - min(e[2] for e in esquinas))
+
+
 def objetivo_agarre(pose, cfg, resolver_ik):
     """Poses TCP de aproximación y agarre; resolver_ik(pose6) → (alcanzable: bool, veredicto: str).
 
@@ -350,7 +366,7 @@ def objetivo_agarre(pose, cfg, resolver_ik):
     z_cinta = zc - alto / 2
     lado_menor = min(largo, ancho)
     cabe = cfg.pinza_cerrada_mm < lado_menor <= cfg.pinza_abierta_mm - cfg.margen_cierre_mm
-    z_ap = pose.z_tapa_mm + cfg.aproximacion_mm
+    z_ap = pose.z_tapa_mm + cfg.aproximacion_mm      # alturas de las PUNTAS de los dedos, no del TCP
     z_ag_ideal = pose.z_tapa_mm - cfg.profundidad_mm
     z_ag = max(z_ag_ideal, z_cinta + cfg.holgura_cinta_mm)
     base = pose.yaw_deg + (90. if ancho > largo + 1e-9 else 0.) + cfg.desfase_yaw_deg
@@ -360,7 +376,7 @@ def objetivo_agarre(pose, cfg, resolver_ik):
     for yaw in cands:
         for inc in cfg.inclinaciones_deg:
             rpy = orientacion_tcp(cfg, yaw, x, y, inc)
-            p_ap, p_ag = (x, y, z_ap, *rpy), (x, y, z_ag, *rpy)
+            p_ap, p_ag = ((*tcp_para_puntas(cfg, x, y, z, rpy), *rpy) for z in (z_ap, z_ag))
             ok_ap, v_ap = resolver_ik(list(p_ap))
             ok_ag, v_ag = resolver_ik(list(p_ag)) if ok_ap else (False, 'no evaluada: la aproximación no es alcanzable')
             ag = Agarre(p_ap, p_ag, bool(ok_ap), bool(ok_ag), str(v_ap), str(v_ag), cabe, float(lado_menor), inc,

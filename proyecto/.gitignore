@@ -43,3 +43,6 @@ salidas/egm/
 !/salidas/vision/sesion_cw/
 /scaneo/*.zip
 /scaneo/*.rar
+
+# Informes de `brazo celda-prueba` (regenerables)
+/salidas/celda_prueba/

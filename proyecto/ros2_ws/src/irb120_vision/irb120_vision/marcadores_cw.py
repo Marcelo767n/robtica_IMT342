@@ -16,7 +16,7 @@ TOPICO_TF_STATIC = '/irb120/control/tf_static'
 MARCO_BASE, MARCO_CAMARA = 'base_link', 'camara_cw'
 
 # Constantes de visualization_msgs/Marker (fijas por la definición del mensaje)
-ARROW, CUBE, SPHERE, CYLINDER, LINE_STRIP, LINE_LIST, TEXT = 0, 1, 2, 3, 4, 5, 9
+ARROW, CUBE, SPHERE, CYLINDER, LINE_STRIP, LINE_LIST, TEXT, MALLA = 0, 1, 2, 3, 4, 5, 9, 10
 ADD, DELETE, DELETEALL = 0, 2, 3
 
 VIDA_S = 1.0                 # lifetime de cada marcador: si el nodo muere, la caja desaparece sola
@@ -43,6 +43,7 @@ class Marca:
     color: tuple = (1., 1., 1., 1.)
     puntos: list = field(default_factory=list)
     texto: str = ''
+    malla: str = ''
     vida_s: float = 0.
 
 
@@ -160,8 +161,17 @@ def texto_caja(inst, pose):
     return '\n'.join(lineas)
 
 
-def pinza_marcas(agarre, vida_s=VIDA_S):
-    """Pinza esquemática en la pose de agarre: dos placas (90 × 10 mm, separadas 60 mm) y un bloque de cuerpo.
+def malla_pinza():
+    """URI de la malla de la pinza SMC MHZ2-20S del equipo, o '' si el paquete irb120_control no está."""
+    from importlib.util import find_spec
+    from pathlib import Path
+    spec = find_spec('irb120_control')
+    ruta = Path(spec.origin).resolve().parents[1] / 'meshes' / 'pinza_mhz2_20s.stl' if spec and spec.origin else None
+    return f'file://{ruta}' if ruta is not None and ruta.is_file() else ''
+
+
+def pinza_marcas(agarre, vida_s=VIDA_S, malla=None):
+    """Pinza real si está la malla; si no, esquemática en la pose de agarre: dos placas (90 × 10 mm, separadas 60 mm) y un bloque de cuerpo.
 
     El TCP queda en la punta; z de la herramienta apunta a la pieza, así que las placas y el cuerpo van hacia −z.
     Cierre a lo largo del eje y de la herramienta (el yaw ya alinea x con el lado largo de la caja)."""
@@ -169,6 +179,10 @@ def pinza_marcas(agarre, vida_s=VIDA_S):
     R = matriz_rpy(roll, pitch, yaw)
     q = cuaternion_desde_matriz(R)
     color = VERDE if (agarre.alcanzable and agarre.cabe_en_pinza) else ROJO
+    malla = malla_pinza() if malla is None else malla
+    if malla:   # pinza real (CAD): su origen es la brida, 150 mm detrás del TCP
+        brida = np.array([x, y, z]) + R @ np.array([0., 0., -150.])
+        return [Marca('pinza', 0, MALLA, ADD, _m(brida), q, (1., 1., 1.), color, vida_s=vida_s, malla=malla)]
     paso = SEPARACION_PLACAS_MM / 2 + ESPESOR_PLACA_MM / 2
     piezas = [((0., -paso, -LARGO_PLACA_MM / 2), (ANCHO_PLACA_MM, ESPESOR_PLACA_MM, LARGO_PLACA_MM)),
               ((0., paso, -LARGO_PLACA_MM / 2), (ANCHO_PLACA_MM, ESPESOR_PLACA_MM, LARGO_PLACA_MM)),
@@ -332,6 +346,7 @@ def a_marker_array(marcas, marco=MARCO_BASE):
         m.scale.x, m.scale.y, m.scale.z = k.escala
         m.color.r, m.color.g, m.color.b, m.color.a = k.color
         m.points = [Point(x=p[0], y=p[1], z=p[2]) for p in k.puntos]
+        m.mesh_resource = k.malla
         m.text = texto_rviz(k.texto)
         m.scale.x = 0.45 * m.scale.z if k.texto else m.scale.x   # Jazzy: ancho del espacio entre palabras
         if k.vida_s:

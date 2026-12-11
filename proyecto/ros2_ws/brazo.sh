@@ -62,8 +62,16 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
                                --emergencia-caja N (inyecta una emergencia en la caja N)
                                --vision-perfil F.yaml activa la reproducción de imágenes por caja
                                --dominio-simulado N, --panel-port N y --puerto N permiten aislar el ensayo
-    ./brazo.sh celda-orden X   habilitar | deshabilitar | acusar | fuente <f> | color <negro|blanco|no_seguro>
-                               (lo mismo que los botones de RViz; --simulado para el dominio 121)
+                               --color camara SIN --vision-perfil: lee las lecturas de «brazo vision cw» (tópico
+                               /irb120/vision/lectura); la cámara tiene un solo dueño, el proceso «brazo vision cw»
+    ./brazo.sh celda-orden X   habilitar | deshabilitar | acusar | confirmar_retiro | fuente <f> |
+                               color <negro|blanco|no_seguro> (lo mismo que los botones de RViz; --simulado = dominio 121).
+                               «confirmar_retiro» autoriza UN retiro de caja negra (también en la página de
+                               «brazo vision cw»: botón «Confirmar retiro»). Con robot real siempre se pide.
+    ./brazo.sh celda-prueba [--rapida]  prueba SIN ROS ni robot del lazo visión → color → PLC → retiro con cuadros
+                               reales del dataset del 9/12 y un PLC simulado; informe en salidas/celda_prueba/
+    ./brazo.sh pinza senales   SOLO LECTURA: lista las DO del IRC5 para encontrar la de la pinza (SMC MHZ2-20S)
+    ./brazo.sh pinza abrir|cerrar|estado --senal NOMBRE   (abrir/cerrar escriben la DO solo tras teclear SI)
     ./brazo.sh celda-io        diagnóstico del enlace con el PLC: escucha el puerto, imprime lo que manda y
                                responde con todo a 0 (RB_Listo = 0). Nunca mueve el robot. --puerto N
 
@@ -435,6 +443,13 @@ case "$cmd" in
     export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=$dominio
     export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_control.celda_profinet.orden "${args[@]}" ;;
+  celda-prueba)
+    export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_control.celda_profinet.prueba_vision "$@" ;;
+  pinza)
+    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_control.celda_profinet.pinza_cli "$@" ;;
   celda-io)
     export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     py="${ROS_PY312:-$HOME/ros_py312/bin/python}"; [[ -x "$py" ]] || py=python3
@@ -484,6 +499,7 @@ case "$cmd" in
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_plc.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda_profinet*.py' \
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda_vision.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_egm*.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_vision_seguimiento.py' \
       && (source /opt/ros/jazzy/setup.bash && "$py" -m unittest discover -s src/irb120_vision/test -p 'test_*.py') ;;

@@ -1,6 +1,8 @@
 """Envía una orden a la celda desde la terminal (`brazo celda-orden`), igual que los botones de RViz.
 
-    habilitar | deshabilitar | acusar | fuente <manual|simulado|camara> | color <negro|blanco|no_seguro>"""
+    habilitar | deshabilitar | acusar | confirmar_retiro | fuente <manual|simulado|camara> | color <negro|blanco|no_seguro>
+
+`confirmar_retiro` autoriza UN retiro de caja negra que esté esperando la confirmación del operador."""
 import json
 import sys
 import time
@@ -10,7 +12,7 @@ from std_msgs.msg import String
 
 
 def construir(args):
-    if len(args) == 1 and args[0] in ('habilitar', 'deshabilitar', 'acusar'):
+    if len(args) == 1 and args[0] in ('habilitar', 'deshabilitar', 'acusar', 'confirmar_retiro'):
         return '/irb120/celda/orden', {'accion': args[0]}
     if len(args) == 2 and args[0] == 'fuente' and args[1] in ('manual', 'simulado', 'camara'):
         return '/irb120/celda/orden', {'accion': 'fuente_color', 'valor': args[1]}

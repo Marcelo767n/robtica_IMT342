@@ -178,9 +178,10 @@ class AgarreTest(unittest.TestCase):
         ik = IKFalso()
         ag = objetivo_agarre(pose_de(20), ConfigAgarre(), ik)
         self.assertTrue(ag.alcanzable)
-        self.assertAlmostEqual(ag.pose_aproximacion[2], Z_CINTA + 50 + 80)
-        self.assertAlmostEqual(ag.pose_agarre[2], Z_CINTA + 50 - 25)
-        self.assertEqual(ag.pose_agarre[:2], (300., 100.))
+        # las puntas están 18 mm más allá del TCP (168 − 150): el TCP queda 18 mm más arriba
+        self.assertAlmostEqual(ag.pose_aproximacion[2], Z_CINTA + 50 + 80 + 18)
+        self.assertAlmostEqual(ag.pose_agarre[2], Z_CINTA + 50 - 25 + 18)
+        np.testing.assert_allclose(ag.pose_agarre[:2], (300., 100.), atol=1e-6)
         self.assertEqual(ag.pose_agarre[3:], (180., 0., 20.))
         self.assertFalse(ag.z_limitada)
         self.assertTrue(ag.cabe_en_pinza)
@@ -221,12 +222,23 @@ class AgarreTest(unittest.TestCase):
 
     def test_seguridad_z_minima(self):
         ag = objetivo_agarre(pose_de(0, dims=(50., 50., 30.)), ConfigAgarre(), IKFalso())
-        self.assertAlmostEqual(ag.pose_agarre[2], Z_CINTA + 15.)  # 30 − 25 = 5 < holgura 15
+        self.assertAlmostEqual(ag.pose_agarre[2], Z_CINTA + 15. + 18.)  # 30 − 25 = 5 < holgura 15
         self.assertTrue(ag.z_limitada)
         ag = objetivo_agarre(pose_de(0), ConfigAgarre(profundidad_mm=60, holgura_cinta_mm=20), IKFalso())
-        self.assertAlmostEqual(ag.pose_agarre[2], Z_CINTA + 20.)
+        self.assertAlmostEqual(ag.pose_agarre[2], Z_CINTA + 20. + 18.)
         for ag in (objetivo_agarre(pose_de(0, dims=(50., 50., h)), ConfigAgarre(), IKFalso(nunca=True)) for h in (10., 20., 40., 80.)):
-            self.assertGreaterEqual(ag.pose_agarre[2], Z_CINTA + 15.)
+            self.assertGreaterEqual(ag.pose_agarre[2], Z_CINTA + 15. + 18. - 1e-6)
+
+    def test_ninguna_punta_baja_de_la_holgura(self):
+        for inc in (0., 15., 30., 45.):
+            for yaw in (-40., 0., 25.):
+                cfg = ConfigAgarre(inclinaciones_deg=[inc], profundidad_mm=60)
+                ag = objetivo_agarre(pose_de(yaw), cfg, IKFalso())
+                x, y, z, ro, pi, ya = ag.pose_agarre
+                R = _Rz(ya) @ _Ry(pi) @ _Rx(ro)
+                puntas = [np.array([x, y, z]) + R @ np.array([sx * 10., sy * 36.6, 18.]) for sx in (-1, 1) for sy in (-1, 1)]
+                self.assertAlmostEqual(min(q[2] for q in puntas), Z_CINTA + 15., places=3)
+                np.testing.assert_allclose(np.mean(puntas, 0)[:2], (300., 100.), atol=1e-3)   # centradas en la caja
 
     def test_cabe_en_la_pinza(self):
         for lado, esperado in ((49., False), (49.5, True), (50., True), (58., True), (58.5, False), (60., False)):

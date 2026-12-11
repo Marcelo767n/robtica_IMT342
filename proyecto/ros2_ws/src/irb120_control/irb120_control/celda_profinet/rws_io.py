@@ -1,7 +1,8 @@
 """Cliente de E/S por RWS para IRC5 con RobotWare 6 (RWS 1.0). Sin ROS; la sesión HTTP se inyecta.
 
 Lee todas las señales de un dispositivo en UNA petición (con respaldo señal a señal) y escribe un DO con
-`POST …?action=set`. Los tiempos de espera son cortos: una lectura lenta cuenta como enlace perdido."""
+`POST …?action=set`. Si no se dan red ni dispositivo (None) las señales se piden por `/rw/iosystem/signals/{nombre}`.
+Los tiempos de espera son cortos: una lectura lenta cuenta como enlace perdido."""
 import getpass
 
 RED, DISPOSITIVO = 'PROFINET', 'PN_Internal_Device'
@@ -72,7 +73,9 @@ class RwsIo:
 
     # ---------- rutas ----------
     def _ruta_senal(self, nombre):
-        return f'{self.base}/rw/iosystem/signals/{self.red}/{self.dispositivo}/{nombre}'
+        if self.red and self.dispositivo:
+            return f'{self.base}/rw/iosystem/signals/{self.red}/{self.dispositivo}/{nombre}'
+        return f'{self.base}/rw/iosystem/signals/{nombre}'
 
     def _pedir(self, metodo, url, **kw):
         try:
@@ -120,6 +123,22 @@ class RwsIo:
             if nombre not in valores:
                 valores[nombre] = self.leer_senal(nombre)
         return valores
+
+    def listar(self):
+        """Todas las señales del controlador, SOLO LECTURA: [{nombre, tipo, valor, red, dispositivo}] (para encontrar
+        la DO de la pinza). Los campos que RWS no da quedan en None."""
+        datos = self._json(self._pedir('get', f'{self.base}/rw/iosystem/signals', params={'json': '1'}))
+        salida = []
+        for item in _elementos(datos):
+            if not isinstance(item, dict) or _nombre(item) is None:
+                continue
+            tramos = [t for t in str(item.get('_title') or '').strip('/').split('/') if t]
+            tipo = item.get('type')
+            salida.append({'nombre': _nombre(item), 'tipo': tipo if isinstance(tipo, str) else None,
+                           'valor': _numero(item.get('lvalue')),
+                           'red': tramos[-3] if len(tramos) >= 3 else None,
+                           'dispositivo': tramos[-2] if len(tramos) >= 3 else None})
+        return salida
 
     # ---------- escritura ----------
     def escribir(self, nombre, valor):
