@@ -541,6 +541,26 @@ def main(argv=None):
     vista_cw.add_argument('--video', type=Path, help='Video .avi en lugar de la cámara (en bucle)')
     vista_cw.add_argument('--rafaga', type=Path, help='Carpeta de PNG en lugar de la cámara (en bucle)')
     vista_cw.add_argument('--balance', type=float, nargs=3, metavar=('B', 'G', 'R'), help='Balance BGR para --video/--rafaga (1 1 1 si ya está balanceado)')
+    vista_cw.add_argument('--calibracion', type=Path, help='cinta_base.yaml (por defecto el que esté junto al perfil): activa la pose en base_link')
+    vista_cw.add_argument('--rviz', action='store_true', help='publica caja, celda e imagen para RViz (necesita ROS; brazo.sh lo carga)')
+    vista_cw.add_argument('--dominio', type=int, help='dominio ROS con --rviz (por defecto 121 = simulado; 120 = robot real, exige calibración medida)')
+    vista_cw.add_argument('--simulado', action='store_true', help='sesión simulada: relaja los bloqueos de calibración provisional y cámara sin verificar')
+    demo = sub.add_parser('demo', help='Reproduce una toma del dataset con calibración provisional de demostración (simulado)')
+    demo.add_argument('--toma', default='mov_negro_02', help='carpeta de la toma dentro del dataset (por defecto mov_negro_02)')
+    demo.add_argument('--dataset', type=Path, help='carpeta del dataset (por defecto salidas/vision/dataset_2026-12-09)')
+    demo.add_argument('--puerto', type=int, default=8091, help='Puerto local de la vista web (127.0.0.1)')
+    demo.add_argument('--rviz', action='store_true', help='publica caja, celda e imagen para RViz')
+    demo.add_argument('--dominio', type=int, help='dominio ROS (por defecto 121; el 120 no se permite en la demo)')
+    cinta = sub.add_parser('calibrar-cinta', help='Calibración plana píxel → base_link sobre la cinta (puntos o provisional)')
+    cinta.add_argument('--perfil', type=Path, required=True)
+    cinta.add_argument('--puntos', type=Path, help='CSV u,v,X,Y,uso (ajuste|reserva), p. ej. puntos_cinta.csv')
+    cinta.add_argument('--z-cinta-mm', type=float, help='Z de la superficie de la cinta en base_link')
+    cinta.add_argument('--altura-camara-mm', type=float, help='Z del centro óptico de la cámara en base_link')
+    cinta.add_argument('--camara-xy-mm', type=float, nargs=2, metavar=('X', 'Y'), help='XY del centro óptico (si no, se supone sobre el centro de la imagen)')
+    cinta.add_argument('--max-mm', type=float, default=5., help='Error máximo de reserva para aceptar la calibración (5)')
+    cinta.add_argument('--provisional', type=Path, help='YAML con ancla_px, ancla_base_mm, mm_por_px, angulo_cinta_deg, z_cinta_mm, altura_camara_mm')
+    cinta.add_argument('--salida', type=Path, help='Por defecto cinta_base.yaml junto al perfil')
+    cinta.add_argument('--imagen', type=Path, help='Imagen de la cinta con la cámara fija: se guarda como referencia_camara.png')
     evaluar = sub.add_parser('evaluar', help='Evaluar el detector móvil sobre tomas grabadas (sin cámara)')
     evaluar.add_argument('--perfil', type=Path, required=True)
     evaluar.add_argument('--dataset', type=Path, required=True)
@@ -601,9 +621,15 @@ def main(argv=None):
         if args.orden == 'encuadre':
             from .encuadre import encuadre
             return encuadre(args)
+        if args.orden == 'calibrar-cinta':
+            from .cinta_base import calibrar_cinta
+            return calibrar_cinta(args)
         if args.orden == 'cw':
             from .vista_cw import vista_cw
             return vista_cw(args)
+        if args.orden == 'demo':
+            from .vista_cw import demo as reproducir
+            return reproducir(args)
         if args.orden == 'evaluar':
             from .evaluador import evaluar as evaluar_conjunto
             return evaluar_conjunto(args)

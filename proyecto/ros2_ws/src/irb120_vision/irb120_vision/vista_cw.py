@@ -3,17 +3,25 @@ from collections import deque
 import os
 from pathlib import Path
 import shutil
+import signal
 import time
+from types import MappingProxyType
 
 import cv2
 import numpy as np
 import yaml
 
+from .cinta_base import (NOMBRE_CALIBRACION, NOMBRE_PUNTOS, NOMBRE_REFERENCIA, CalibracionCinta, DetectorMovimiento, agregar_punto,
+                         leer_puntos, mascara_exclusion)
 from .detector_cw import DetectorCW, ParametrosCW, VotoCW
 from .encuadre import Sesion, servir
+from .pose_caja import (Caja, ConfigAgarre, cajas_desde_perfil, crear_resolver_ik, esquinas_caja, estimar_pose, motivos_bloqueo,
+                        objetivo_agarre, SuavizadorPose)
 
 NOMBRE_RECUADRO = 'recuadro_cw.yaml'
 MUESTRAS_AREA = 25
+PERIODO_POSE_S = 0.2
+PERIODO_MOVIMIENTO_S = 1.0
 COLORES = {'negro': ((20, 20, 20), (255, 255, 255)), 'blanco': ((255, 255, 255), (20, 20, 20)),
            'no_seguro': ((0, 140, 255), (0, 0, 0)), 'parcial': ((0, 220, 255), (0, 0, 0)),
            'nada': ((170, 170, 170), (0, 0, 0))}
@@ -60,7 +68,7 @@ class FuenteArchivo:
 
     def __init__(self, ruta, fps, rafaga=False):
         self.ruta, self.paso, self.indice, self.proximo = Path(ruta), 1. / fps, 0, None
-        self.efectivos, self.cap, self.archivos = {}, None, None
+        self.efectivos, self.cap, self.archivos, self.vueltas = {}, None, None, 0   # vueltas: reinicios de la ráfaga/video
         if rafaga:
             self.archivos = sorted(self.ruta.glob('*.png'))
             if not self.archivos:
@@ -74,6 +82,8 @@ class FuenteArchivo:
             time.sleep(self.proximo - ahora)
         self.proximo = max(ahora, self.proximo or ahora) + self.paso
         if self.archivos is not None:
+            if self.indice and self.indice % len(self.archivos) == 0:
+                self.vueltas += 1
             img = cv2.imread(str(self.archivos[self.indice % len(self.archivos)]), cv2.IMREAD_COLOR)
             self.indice += 1
         else:
@@ -81,6 +91,7 @@ class FuenteArchivo:
                 self.cap = cv2.VideoCapture(str(self.ruta))
             ok, img = self.cap.read()
             if not ok:
+                self.vueltas += 1
                 self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                 ok, img = self.cap.read()
             img = img if ok else None
@@ -96,8 +107,20 @@ class FuenteArchivo:
 
 # --- Anotación y sesión -------------------------------------------------------
 
-def anotar(bgr, pol, res, estado):
-    v = bgr.copy()
+def dibujar_cuboide(v, calib, pose):
+    """Aristas de la caja estimada proyectadas: base amarilla, tapa cian (roja si el tamaño es estimado)."""
+    p = np.rint(esquinas_caja(calib, pose.centro_base_mm[:2], pose.yaw_deg, pose.dims_mm)).astype(np.int32)
+    tapa, base = ((0, 0, 255) if pose.tamano_estimado else (255, 255, 0)), (0, 200, 255)
+    for a, b in ((0, 1), (1, 3), (3, 2), (2, 0)):
+        cv2.line(v, tuple(p[a]), tuple(p[b]), base, 1, cv2.LINE_AA)
+        cv2.line(v, tuple(p[a + 4]), tuple(p[b + 4]), tapa, 2, cv2.LINE_AA)
+        cv2.line(v, tuple(p[a]), tuple(p[a + 4]), (0, 255, 0), 1, cv2.LINE_AA)
+
+
+def anotar(bgr, pol, res, estado, calib=None, pose=None, lut=None):
+    v = bgr.copy() if lut is None else cv2.LUT(bgr, lut)
+    if calib is not None and pose is not None:
+        dibujar_cuboide(v, calib, pose)
     if pol is not None:
         cv2.polylines(v, [np.rint(np.array(pol)).astype(np.int32)], True, (200, 120, 0), 2)
     if res is not None:
@@ -117,17 +140,43 @@ def anotar(bgr, pol, res, estado):
 
 
 class SesionCW(Sesion):
-    def __init__(self, fuente, params, base):
+    def __init__(self, fuente, params, base, calib=None, cajas=None, cfg_agarre=None, referencia=None, simulado=False):
+        """`calib` (CalibracionCinta) activa la pose de la caja; `referencia` es la imagen gris de la cámara fija."""
         super().__init__(fuente, {}, base)
         self.params, self.base = params, Path(base)
         self.detector, self.voto = DetectorCW(params), VotoCW(params)
         self.pagina = PAGINA_CW
         self.res, self.info, self.ms, self.areas, self.dim, self.error_poligono = None, {}, 0., None, None, None
+        self.calib, self.simulado = calib, simulado
+        self.cajas = cajas or [Caja('cubo_50', 50, 50, 50)]
+        self.cfg_agarre = cfg_agarre or ConfigAgarre()
+        self.referencia = referencia
+        self.suavizador = SuavizadorPose(5)
+        self.enviador, self._vueltas = None, 0     # enviador: lo instala PuenteRviz (botón «Enviar al buzón»)
+        self.pose = self.agarre = self.mov = self.sello = self.sello_pose = self.error_pose = None
+        self.t_pose = self.t_mov = 0.
+        self.ik, self.error_ik = None, None
+        if calib is not None:
+            try:
+                self.ik = crear_resolver_ik(self.cfg_agarre.referencia_grados)
+            except Exception as exc:  # el IK es opcional: sin él se muestra y se bloquea
+                self.error_ik = f'IK no disponible: {exc}'
+        self.mov_det = self._crear_movimiento()
+
+    def _crear_movimiento(self):
+        if self.calib is None or self.referencia is None or self.params.poligono_px is None:
+            return None
+        try:
+            return DetectorMovimiento(self.referencia, mascara_exclusion(self.referencia.shape, self.params.poligono_px))
+        except ValueError as exc:
+            self.error_pose = f'verificación de cámara: {exc}'
+            return None
 
     def _aplicar(self, params):
         with self.cond:
             self.params, self.detector, self.voto = params, DetectorCW(params), VotoCW(params)
             self.res, self.info = None, {}
+            self.mov_det, self.mov = self._crear_movimiento(), None
 
     def bucle(self):
         tiempos = deque(maxlen=30)
@@ -135,6 +184,7 @@ class SesionCW(Sesion):
             while not self.parar.is_set():
                 crudo = self.camara.siguiente()
                 tiempos.append(time.monotonic())
+                self._si_reinicio_fuente()
                 res, info, ms, err = None, {}, 0., None
                 with self.cond:
                     det, voto = self.detector, self.voto
@@ -148,12 +198,18 @@ class SesionCW(Sesion):
                         info = voto.actualizar(res)
                     except ValueError as exc:
                         err = str(exc)
-                ok, jpg = cv2.imencode('.jpg', anotar(crudo, self.params.poligono_px, res, info), [cv2.IMWRITE_JPEG_QUALITY, 80])
+                sello = time.monotonic()
+                pose, agarre, mov, err_pose = self._paso_pose(crudo, res, info, sello) if det is self.detector else (None,) * 4
+                ok, jpg = cv2.imencode('.jpg', anotar(crudo, self.params.poligono_px, res, info, self.calib, pose, det.lut),
+                                       [cv2.IMWRITE_JPEG_QUALITY, 80])
                 with self.cond:
                     if det is self.detector:
                         self.res, self.info, self.ms, self.error_poligono = res, info, ms, err
+                        self.pose, self.agarre, self.mov, self.error_pose = pose, agarre, mov, err_pose
+                        if pose is not None and sello == self.t_pose:
+                            self.sello_pose = sello
                         self._muestrear(res)
-                    self.crudo, self.dim = crudo, crudo.shape[1::-1]
+                    self.crudo, self.dim, self.sello = crudo, crudo.shape[1::-1], sello
                     self.fps = (len(tiempos) - 1) / (tiempos[-1] - tiempos[0]) if len(tiempos) > 1 else 0.
                     if ok:
                         self.jpeg = jpg.tobytes()
@@ -165,6 +221,70 @@ class SesionCW(Sesion):
             self.parar.set()
             with self.cond:
                 self.cond.notify_all()
+
+    def _si_reinicio_fuente(self):
+        """Al volver al principio de una ráfaga/video en bucle, olvida voto, pose y suavizado (el objeto «salta»)."""
+        v = getattr(self.camara, 'vueltas', 0)
+        if v != self._vueltas:
+            self._vueltas = v
+            with self.cond:
+                self.voto = VotoCW(self.params)
+                self.res, self.info, self.pose, self.agarre, self.sello_pose = None, {}, None, None, None
+            self.suavizador.reiniciar()
+
+    def _paso_pose(self, crudo, res, info, ahora):
+        """Pose y agarre (<= 5 Hz, solo con negro/blanco) y verificación de cámara (1 Hz). Devuelve (pose, agarre, mov, error)."""
+        with self.cond:
+            pose, agarre, mov, err = self.pose, self.agarre, self.mov, self.error_pose
+        if self.calib is None:
+            return None, None, None, None
+        if self.mov_det is not None and ahora - self.t_mov >= PERIODO_MOVIMIENTO_S:
+            self.t_mov = ahora
+            try:
+                mov = self.mov_det.medir(cv2.cvtColor(crudo, cv2.COLOR_BGR2GRAY))
+            except ValueError as exc:
+                mov, err = None, f'verificación de cámara: {exc}'
+        if res is None or res.clase not in ('negro', 'blanco'):
+            self.suavizador.reiniciar()
+            return None, None, mov, err
+        if ahora - self.t_pose < PERIODO_POSE_S and pose is not None:
+            return pose, agarre, mov, err
+        self.t_pose = ahora
+        try:
+            if list(crudo.shape[1::-1]) != self.calib.resolucion_px:
+                raise ValueError(f'la imagen {crudo.shape[1]}x{crudo.shape[0]} no coincide con la calibración {self.calib.resolucion_px}')
+            pose = self.suavizador.actualizar(estimar_pose(res, self.calib, self.cajas), info.get('id'))
+            agarre = None if self.ik is None else objetivo_agarre(pose, self.cfg_agarre, self.ik)
+            err = self.error_ik
+        except (ImportError, OSError) as exc:
+            self.ik, self.error_ik = None, f'IK no disponible: {exc}'
+            pose, agarre, err = pose, None, self.error_ik
+        except ValueError as exc:
+            pose, agarre, err = None, None, f'pose: {exc}'
+        return pose, agarre, mov, err
+
+    def instantanea(self):
+        """Estado completo e inmutable para otro hilo: cuadro BGR (vista de solo lectura), resultado, decisión, pose,
+        agarre, motivos de bloqueo y sellos monotónicos (time.monotonic) del cuadro y de la pose."""
+        with self.cond:
+            crudo, res, info, pose, agarre, mov = self.crudo, self.res, dict(self.info), self.pose, self.agarre, self.mov
+            sello, sello_pose, calib, err = self.sello, self.sello_pose, self.calib, self.error_pose
+        cuadro = None
+        if crudo is not None:
+            cuadro = crudo.view()
+            cuadro.flags.writeable = False
+        edad = None if sello_pose is None else time.monotonic() - sello_pose
+        if calib is None:
+            motivos = ('sin calibración de cinta (cinta_base.yaml)',)
+        else:
+            motivos = tuple(motivos_bloqueo(calib, pose, agarre, clase=info.get('decision') or 'sin decisión',
+                                            detenido=bool(info.get('detenido')), edad_s=edad, movimiento=mov, simulado=self.simulado,
+                                            ik_disponible=self.ik is not None))
+            if err:
+                motivos += (err,)
+        return MappingProxyType({'cuadro': cuadro, 'resultado': res, 'decision': MappingProxyType(info), 'pose': pose, 'agarre': agarre,
+                                 'movimiento': mov, 'calibracion': None if calib is None else calib.estado, 'motivos': motivos,
+                                 'listo': not motivos, 'sello': sello, 'sello_pose': sello_pose})
 
     def _muestrear(self, res):
         if self.areas is None or res is None or res.clase not in ('negro', 'blanco'):
@@ -195,6 +315,20 @@ class SesionCW(Sesion):
                 return self._msg(f'No se guardó el recuadro: {exc}')
             self._aplicar(params)
             return self._msg(f'Recuadro guardado en {self.base / NOMBRE_RECUADRO}')
+        if ruta == '/punto':
+            try:
+                u, v, x, y = (float(q[k][0]) for k in 'uvxy')
+                uso = q['uso'][0]
+                if self.dim is not None and not (0 <= u < self.dim[0] and 0 <= v < self.dim[1]):
+                    raise ValueError('el punto está fuera de la imagen')
+                agregar_punto(self.base / NOMBRE_PUNTOS, u, v, x, y, uso)
+            except (KeyError, ValueError, OSError) as exc:
+                return self._msg(f'No se añadió el punto: {exc}')
+            return self._msg(f'Punto {uso} ({u:.0f}, {v:.0f}) px = ({x:g}, {y:g}) mm añadido ({len(leer_puntos(self.base / NOMBRE_PUNTOS))} en total)')
+        if ruta == '/enviar':
+            if self.enviador is None:
+                return self._msg('Sin RViz: lanza con --rviz para poder enviar al buzón del panel')
+            return self._msg(self.enviador())
         if ruta == '/area_ref':
             with self.cond:
                 self.areas = [] if self.areas is None else None
@@ -202,9 +336,29 @@ class SesionCW(Sesion):
         return None
 
     def estado(self):
+        snap = self.instantanea()
+        pose, ag, calib = snap['pose'], snap['agarre'], self.calib
+        try:
+            n_puntos = len(leer_puntos(self.base / NOMBRE_PUNTOS))
+        except ValueError:
+            n_puntos = None
+        extra = {'calibracion': snap['calibracion'], 'motivos': list(snap['motivos']), 'listo': snap['listo'], 'puntos': n_puntos,
+                 'ik': None if calib is None else (self.error_ik or 'ok'),
+                 'camara_movida': None if snap['movimiento'] is None else snap['movimiento'].movida,
+                 'camara_xy_supuesta': None if calib is None else calib.camara_xy_supuesta, 'rviz': self.enviador is not None,
+                 'pose': None if pose is None else {
+                     'nombre': pose.nombre, 'x': round(pose.centro_base_mm[0], 1), 'y': round(pose.centro_base_mm[1], 1),
+                     'z': round(pose.centro_base_mm[2], 1), 'z_tapa': round(pose.z_tapa_mm, 1), 'yaw': round(pose.yaw_deg, 1),
+                     'modulo': pose.modulo_yaw, 'dims': [round(d, 1) for d in pose.dims_mm], 'iou': round(pose.iou, 3),
+                     'estimado': pose.tamano_estimado, 'hipotesis': pose.hipotesis},
+                 'agarre': None if ag is None else {
+                     'alcanzable': ag.alcanzable, 'cabe': ag.cabe_en_pinza, 'ancho': round(ag.ancho_cierre_mm, 1),
+                     'inclinacion': ag.inclinacion_deg, 'yaw_tcp': round(ag.yaw_tcp_deg, 1), 'z_limitada': ag.z_limitada,
+                     'aprox': [round(v, 1) for v in ag.pose_aproximacion], 'agarre': [round(v, 1) for v in ag.pose_agarre],
+                     'veredicto': ag.veredicto_aprox if not ag.alcanzable_aprox else ag.veredicto_agarre}}
         with self.cond:
             r, i = self.res, self.info
-            return {'clase': r.clase if r else None, 'motivo': r.motivo if r else None,
+            return {**extra, **{'clase': r.clase if r else None, 'motivo': r.motivo if r else None,
                     'area_px': r.area_px if r else None, 'relleno': round(r.relleno, 3) if r else None,
                     'L': None if not r or r.L_mediana is None else round(r.L_mediana, 1),
                     'croma': None if not r or r.croma_mediana is None else round(r.croma_mediana, 1),
@@ -213,48 +367,97 @@ class SesionCW(Sesion):
                     'poligono': self.params.poligono_px, 'area_min': self.params.area_min_px,
                     'area_max': self.params.area_max_px, 'error': self.error_poligono,
                     'midiendo': None if self.areas is None else len(self.areas),
-                    'mensaje': self.mensaje, 'activo': not self.parar.is_set()}
+                    'mensaje': self.mensaje, 'activo': not self.parar.is_set()}}
 
 
 PAGINA_CW = """<!doctype html><html lang="es"><meta charset="utf-8"><title>Detector CW</title>
 <style>body{font:14px sans-serif;background:#222;color:#eee;margin:8px}#v{position:relative;display:inline-block}
 #img{display:block;max-width:100%}#cv{position:absolute;left:0;top:0;pointer-events:none}
-button{margin:2px;padding:6px 10px}pre{background:#111;padding:8px;min-height:12em;font-size:16px}</style>
+button{margin:2px;padding:6px 10px}pre{background:#111;padding:8px;min-height:12em;font-size:16px}
+#p{min-height:7em}.mal{color:#f55;font-weight:bold}.bien{color:#6f6}</style>
 <h3>Detector CW (negro / blanco)</h3>
 <div id="v"><img id="img" src="/flujo" draggable="false"><canvas id="cv"></canvas></div><div>
 <button onclick="dib()">Dibujar recuadro</button><button onclick="a('/area_ref')">Área de referencia</button>
-<button onclick="a('/salir')">Salir (q)</button></div><pre id="t"></pre>
+<button id="bp" onclick="modoPunto()">Puntos de calibración</button>
+<button id="be" onclick="a('/enviar')" style="display:none" title="Publica UNA pose de aproximación en el buzón del panel; no mueve el robot">Enviar al buzón</button>
+<button onclick="a('/salir')">Salir (q)</button></div><pre id="t"></pre><pre id="p"></pre>
 <script>
 const im=document.getElementById('img'),cv=document.getElementById('cv'),t=document.getElementById('t');
-let pts=null;
+let pts=null,mp=false;
+function modoPunto(){mp=!mp;pts=null;im.style.cursor=mp?'crosshair':'';document.getElementById('bp').style.background=mp?'#3a6':'';
+}
 function a(u){return fetch(u,{method:'POST'}).then(r=>r.text());}
 function dib(){pts=[];im.style.cursor='crosshair';pintar();}
 function pintar(){cv.width=im.clientWidth;cv.height=im.clientHeight;const c=cv.getContext('2d'),k=im.clientWidth/im.naturalWidth;
  c.fillStyle='#3f6';(pts||[]).forEach(p=>{c.beginPath();c.arc(p[0]*k,p[1]*k,5,0,7);c.fill();});}
-im.addEventListener('click',e=>{if(!pts)return;const r=im.getBoundingClientRect(),k=im.naturalWidth/r.width;
+im.addEventListener('click',e=>{if(mp&&!pts){const r=im.getBoundingClientRect(),k=im.naturalWidth/r.width,
+ u=((e.clientX-r.left)*k).toFixed(1),v=((e.clientY-r.top)*k).toFixed(1);
+ const x=prompt('Punto ('+u+', '+v+') px: X en base_link (mm)'),y=x===null?null:prompt('Y en base_link (mm)');
+ if(x===null||y===null||isNaN(parseFloat(x))||isNaN(parseFloat(y)))return;
+ const uso=prompt('Uso del punto: ajuste o reserva','ajuste');if(uso!=='ajuste'&&uso!=='reserva')return;
+ a('/punto?u='+u+'&v='+v+'&x='+parseFloat(x)+'&y='+parseFloat(y)+'&uso='+uso);return;}
+ if(!pts)return;const r=im.getBoundingClientRect(),k=im.naturalWidth/r.width;
  pts.push([Math.round((e.clientX-r.left)*k),Math.round((e.clientY-r.top)*k)]);pintar();
  if(pts.length==4){const u='/recuadro?p='+pts.map(p=>p.join(',')).join(',');pts=null;im.style.cursor='';a(u).then(pintar);}});
 document.addEventListener('keydown',e=>{if(e.key=='q'||e.key=='Escape')a('/salir');});
+function esc(x){return String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function f(v,d){return v===null||v===undefined?'-':(typeof v=='number'?v.toFixed(d):v);}
 setInterval(()=>fetch('/estado').then(r=>r.json()).then(s=>{
  t.textContent='clase '+f(s.clase)+'  decisión '+f(s.decision)+'  id '+f(s.id)+'\\nárea '+f(s.area_px)+' px  relleno '+f(s.relleno,2)+
  '  L* '+f(s.L,1)+'  croma '+f(s.croma,1)+'\\nmotivo '+f(s.motivo)+'  detenido '+f(s.detenido)+'  posición '+
  (s.posicion?s.posicion.map(v=>v.toFixed(1)).join(', '):'-')+'\\nfps '+s.fps+'  cómputo '+s.ms+' ms  área '+s.area_min+'..'+s.area_max+
- (s.midiendo!==null?'\\nmidiendo área: '+s.midiendo+'/25':'')+(s.error?'\\n'+s.error:'')+'\\n'+s.mensaje+(s.activo?'':'\\n[sesión terminada]');
+ (s.midiendo!==null?'\\nmidiendo área: '+s.midiendo+'/25':'')+(s.error?'\\n'+s.error:'')+'\\n'+s.mensaje+(s.activo?'':'\\n[sesión terminada]')+(mp?'\\nMODO PUNTOS: clic en un punto de la cinta cuya X, Y de base conozcas':'');
+ const be=document.getElementById('be');be.style.display=s.rviz?'':'none';be.disabled=!s.listo;
+ const p=document.getElementById('p'),q=s.pose,g=s.agarre,c=s.calibracion;
+ if(c===null){p.innerHTML='<span class="mal">Sin calibración de cinta (cinta_base.yaml): no hay pose en base.  puntos '+f(s.puntos)+'</span>';return;}
+ const cl=c==='medida'?'bien':'mal';
+ let h='calibración: <span class="'+cl+'">'+c.toUpperCase()+'</span>'+(s.camara_xy_supuesta?'  (XY de cámara supuesto)':'')+'  puntos '+f(s.puntos)+'  IK '+esc(s.ik)+'\\n';
+ h+=q?('caja '+esc(q.nombre)+'  X '+f(q.x,1)+'  Y '+f(q.y,1)+'  Z '+f(q.z,1)+' mm  yaw '+f(q.yaw,1)+'° (mód '+q.modulo+')\\ndims '+q.dims.join('×')+' mm  IoU '+f(q.iou,2)+(q.estimado?'  <span class="mal">TAMAÑO ESTIMADO</span>':'')):'sin pose\\n';
+ h+=g?('\\nalcanzable '+(g.alcanzable?'sí':'NO')+'  cabe en pinza '+(g.cabe?'sí':'NO')+' (lado '+g.ancho+' mm)  inclinación '+g.inclinacion+'°  yaw TCP '+g.yaw_tcp+'°'+(g.alcanzable?'':'\\n'+esc(g.veredicto))):'';
+ h+='\\n'+(s.motivos.length?'<span class="mal">BLOQUEADO: '+s.motivos.map(esc).join('; ')+'</span>':'<span class="bien">sin bloqueos</span>');
+ p.innerHTML=h;
  }).catch(()=>{}),400);
 </script></html>"""
+
+
+def _dominio_y_simulado(args):
+    """Dominio ROS (121 simulado por defecto; 120 solo si se pide) y si la sesión es simulada."""
+    dominio = getattr(args, 'dominio', None)
+    dominio = 121 if dominio is None else dominio
+    if not isinstance(dominio, int) or not 0 <= dominio <= 166:
+        raise ValueError('--dominio fuera de rango')
+    return dominio, bool(getattr(args, 'simulado', False)) and dominio != 120
 
 
 def vista_cw(args):
     from .camara import CamaraV4L2
     from .perfil import cargar
     perfil, base = cargar(args.perfil)
+    base = Path(getattr(args, 'carpeta_trabajo', None) or base)
     captura = dict(perfil['captura'])
     if args.video and args.rafaga:
         raise ValueError('usa --video o --rafaga, no ambos')
     if args.balance and not (args.video or args.rafaga):
         raise ValueError('--balance solo se usa con --video o --rafaga')
+    dominio, simulado = _dominio_y_simulado(args)
+    rviz = bool(getattr(args, 'rviz', False))
+    if not rviz and getattr(args, 'dominio', None) is not None:
+        print('Aviso: --dominio solo tiene efecto con --rviz')
     params = parametros_con_recuadro(perfil, base, args.balance)
+    ruta_cal = args.calibracion if getattr(args, 'calibracion', None) else base / NOMBRE_CALIBRACION
+    if getattr(args, 'calibracion', None) and not Path(ruta_cal).is_file():
+        raise ValueError(f'no existe la calibración {ruta_cal}')
+    calib = CalibracionCinta.cargar(ruta_cal) if Path(ruta_cal).is_file() else None
+    if rviz and calib is None:
+        raise ValueError('--rviz necesita una calibración de cinta (cinta_base.yaml o --calibracion)')
+    referencia = None
+    if calib is not None:
+        ref = base / NOMBRE_REFERENCIA
+        if ref.is_file():
+            referencia = cv2.imread(str(ref), cv2.IMREAD_GRAYSCALE)
+            if referencia is None or list(referencia.shape[1::-1]) != calib.resolucion_px:
+                raise ValueError(f'{ref} no se lee o no mide {calib.resolucion_px[0]}x{calib.resolucion_px[1]}')
+        print(f'Calibración de cinta {calib.estado.upper()} ({ruta_cal})' + ('' if referencia is not None else '; sin referencia_camara.png: la cámara queda sin verificar'))
     if args.video or args.rafaga:
         fuente = FuenteArchivo(args.video or args.rafaga, captura['fps'], rafaga=bool(args.rafaga))
     elif captura['origen'] == 'v4l2':
@@ -264,5 +467,45 @@ def vista_cw(args):
     res = captura.get('resolucion_px')
     if params.poligono_px and res and any(not (0 <= x < res[0] and 0 <= y < res[1]) for x, y in params.poligono_px):
         print(f'Aviso: el polígono sale de la imagen {res[0]}x{res[1]}; vuelve a dibujar el recuadro')
-    servir(SesionCW(fuente, params, base), args.puerto)
+    sesion = SesionCW(fuente, params, base, calib, cajas_desde_perfil(perfil), ConfigAgarre.desde_perfil(perfil), referencia, simulado)
+    puente = None
+    if rviz:
+        from .puente_rviz import PuenteRviz   # rclpy solo aquí: sin --rviz no hace falta ROS
+        puente = PuenteRviz(sesion, dominio, calib, perfil).iniciar()
+        print(f'RViz: marcadores en /irb120/vision/objeto, escena en /irb120/vision/escena, imagen en /irb120/vision/imagen_anotada '
+              f'(dominio {dominio}{", SIMULADO" if simulado else ""})')
+    signal.signal(signal.SIGTERM, lambda *a: sesion.parar.set())   # cierre limpio con `timeout` o kill
+    try:
+        servir(sesion, args.puerto)
+    finally:
+        if puente is not None:
+            puente.cerrar()
     return 0
+
+
+def demo(args):
+    """Reproduce una toma del dataset del 9/12 con el perfil y la calibración PROVISIONAL de demostración (simulado)."""
+    import tempfile
+    from types import SimpleNamespace
+    config = Path(__file__).resolve().parents[1] / 'config'
+    if not (config / 'demo_cw.yaml').is_file():
+        from ament_index_python.packages import get_package_share_directory
+        config = Path(get_package_share_directory('irb120_vision')) / 'config'
+    dataset = Path(args.dataset) if getattr(args, 'dataset', None) else _carpeta_dataset()
+    toma = dataset / args.toma
+    if not toma.is_dir():
+        raise ValueError(f'no existe la toma {toma}: pasa --toma NOMBRE (carpeta de {dataset}) o --dataset DIR')
+    if getattr(args, 'dominio', None) == 120:
+        raise ValueError('la demo es simulada: no se permite el dominio 120 (robot real)')
+    with tempfile.TemporaryDirectory(prefix='demo_cw_') as trabajo:   # el recuadro/puntos que toques no ensucian config/
+        return vista_cw(SimpleNamespace(
+            perfil=config / 'demo_cw.yaml', puerto=args.puerto, video=None, rafaga=toma, balance=None,
+            calibracion=config / 'cinta_base.provisional.yaml', rviz=args.rviz, dominio=args.dominio, simulado=True,
+            carpeta_trabajo=trabajo))
+
+
+def _carpeta_dataset():
+    for base in Path(__file__).resolve().parents:
+        if base.name == 'ros2_ws':
+            return base.parent / 'salidas' / 'vision' / 'dataset_2026-12-09'
+    return Path.cwd() / 'dataset_2026-12-09'

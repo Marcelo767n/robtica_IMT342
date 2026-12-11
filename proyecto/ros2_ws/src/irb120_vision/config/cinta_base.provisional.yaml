@@ -1,0 +1,13 @@
+estado: provisional
+resolucion_px: [640, 480]
+H:
+- [-1.0982848406001793, -0.06140365549248019, 1032.7365556800974]
+- [-0.06140365549248019, 1.0982848406001793, -266.14083060323713]
+- [0.0, 0.0, 1.0]
+z_cinta_mm: 300.0
+camara_mm: [666.5485293698448, -22.20163861678776, 1000.0]
+camara_xy_supuesta: true
+fecha: '2026-12-11T14:06:17'
+notas: ESTIMADO de fotos y escaneo del 9/12; NO MEDIDO. Escala ajustada con cubos
+  de 50 mm.
+errores: {}

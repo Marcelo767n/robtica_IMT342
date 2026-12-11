@@ -100,8 +100,19 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh vision escena   mesa y cámara en RViz (dominio simulado por defecto)
     ./brazo.sh vision encuadre --perfil F.yaml
                                ajusta altura, encuadre y luz en vivo (abrir http://127.0.0.1:8090)
-    ./brazo.sh vision cw --perfil F.yaml [--video X.avi | --rafaga DIR] [--balance B G R]
-                               detector CW negro/blanco en vivo: recuadro, área de referencia, voto (http://127.0.0.1:8091)
+    ./brazo.sh vision cw --perfil F.yaml [--video X.avi | --rafaga DIR] [--balance B G R] [--calibracion cinta_base.yaml]
+                               detector CW negro/blanco en vivo: recuadro, área de referencia, voto (http://127.0.0.1:8091);
+                               con cinta_base.yaml junto al perfil añade pose de la caja en base_link, agarre y bloqueos.
+                               --rviz [--dominio 121] [--simulado]: la caja detectada en 3D, la celda y la imagen en RViz
+                               (dominio 121 = simulado por defecto; 120 exige calibración medida) y el botón web
+                               «Enviar al buzón» (una pose de aproximación al panel; nunca automático, no mueve el robot)
+    ./brazo.sh vision demo [--toma mov_negro_02] [--rviz]
+                               reproduce una toma del dataset del 9/12 con calibración PROVISIONAL de demostración
+                               (simulado, sin cámara ni robot). Ver en RViz: terminal 1 `./brazo.sh sesion --simulado`,
+                               terminal 2 `./brazo.sh vision demo --rviz`
+    ./brazo.sh vision calibrar-cinta --perfil F.yaml (--puntos puntos_cinta.csv --z-cinta-mm Z --altura-camara-mm H
+                               [--camara-xy-mm X Y] [--max-mm 5] | --provisional prov.yaml) [--imagen ref.png]
+                               calibración plana píxel→base_link de la cinta (la provisional bloquea el robot real)
     ./brazo.sh vision estadisticas --perfil F.yaml --dataset DIR --salida X.json
                                distribuciones L*/croma/área del conjunto de ajuste y umbrales propuestos
     ./brazo.sh vision evaluar --perfil F.yaml --dataset DIR --conjunto {ajuste,reservado,todo} --salida DIRNUEVO
@@ -444,8 +455,9 @@ case "$cmd" in
     herramienta_ros "$(command -v colcon)" build --packages-select irb120_rviz_panel irb120_vision "$@" ;;
   vision)
     for argumento in "$@"; do
-      if [[ "$argumento" == --buzon-simulado || "${1:-}" == escena ]]; then
+      if [[ "$argumento" == --buzon-simulado || "$argumento" == --rviz || "${1:-}" == escena ]]; then
         source /opt/ros/jazzy/setup.bash
+        export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
         break
       fi
     done

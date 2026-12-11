@@ -9,6 +9,8 @@ RSP = '/opt/ros/jazzy/lib/robot_state_publisher/robot_state_publisher'
 TF_REMAP = ['-r', '/tf:=/irb120/control/tf', '-r', '/tf_static:=/irb120/control/tf_static']
 PANEL_PACKAGE = 'irb120_rviz_panel'
 PANEL_CLASS = 'irb120_rviz_panel/PanelIRB120'
+NOMBRE_VISION_CAJA = 'Visión · caja detectada'
+NOMBRE_VISION_IMAGEN = 'Visión · cámara'
 
 
 def panel_disponible():
@@ -47,6 +49,24 @@ def preparar(folder, con_panel=True):
             'Depth': 1,
         },
     })
+    manager['Displays'] += [
+        {'Class': 'rviz_default_plugins/MarkerArray',
+         'Enabled': True,
+         'Name': NOMBRE_VISION_CAJA,
+         'Topic': {'Value': '/irb120/vision/objeto', 'Reliability Policy': 'Reliable', 'Durability Policy': 'Volatile',
+                   'History Policy': 'Keep Last', 'Depth': 5}},
+        {'Class': 'rviz_default_plugins/Image',
+         'Enabled': True,
+         'Name': NOMBRE_VISION_IMAGEN,
+         'Normalize Range': True,
+         'Max Value': 1.0,
+         'Min Value': 0.0,
+         'Median window': 5,
+         'Topic': {'Value': '/irb120/vision/imagen_anotada', 'Reliability Policy': 'Best Effort', 'Durability Policy': 'Volatile',
+                   'History Policy': 'Keep Last', 'Depth': 1}}]
+    # RViz crea el panel de la imagen al cargar el Display; este archivo no trae «QMainWindow State», así que su
+    # acople lo decide RViz (se puede arrastrar al lateral y se conserva con File ▸ Save Config).
+    config.setdefault('Window Geometry', {})[NOMBRE_VISION_IMAGEN] = {'collapsed': False}
     if con_panel:
         # Todo el lateral para el panel IRB 120. «Displays» y «Views» se reabren desde el menú Panels;
         # la cámara se mueve con el ratón.

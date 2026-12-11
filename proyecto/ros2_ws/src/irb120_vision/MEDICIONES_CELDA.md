@@ -211,3 +211,28 @@ blanco, sin confundir colores. **Decisión propuesta: OpenCV solo.**
 
 Límites: la cámara se movió entre el 9 y el 10, y 7 px dentro del video del 10/12: hay que volver a
 dibujar el recuadro si se mueve. Sin probar en vivo con la PS Eye (el 11/12 no estaba conectada).
+
+### Etapas 5 y 6: coordenadas y RViz (sin cámara, con grabaciones)
+
+- `cinta_base.py` (píxel → base, con paralaje), `pose_caja.py` (encaja el cubo en la silueta, da el
+  objetivo de la pinza y los motivos de bloqueo), `marcadores_cw.py` y `puente_rviz.py` (RViz).
+- 12 tomas quietas del cubo de 50 mm: IoU media 0,90 del modelo con lo visto; con el cubo quieto la
+  posición varía normalmente 0,05–0,15 mm (hasta 1,7 mm en dos tomas; un cuadro malo por ráfaga dio un
+  salto que la mediana descarta). Es **repetibilidad**, no exactitud: falta calibrar.
+- `cinta_base.provisional.yaml` es **ESTIMADA** de fotos y escaneo. Con ella no se envía al robot real.
+- Alcance con la cinemática del proyecto y pinza vertical: TCP a Z 300 → X ≤ 520–530; Z 350 → 490–500;
+  Z 420 → 450–460 (Y 0–100). CW está estimado en X 560–590: **puede quedar fuera**. Inclinando la pinza
+  hacia afuera 15/30/45° llega a X 490/550/580 (Z 430, Y 90).
+- Visto en RViz simulado: caja negra y blanca en 3D, celda, imagen de la cámara y el punto en el buzón
+  del panel (origen `vision`), sin movimiento. La blanca queda bloqueada.
+
+#### Pasos para la prueba en la mesa
+
+1. Medir con cinta métrica: base del robot → CW (X, Y), altura de la cinta sobre la base (Z) y altura
+   de la lente sobre la base. Copiar el perfil de `salidas/vision/sesion_cw/` si cambia la luz.
+2. `brazo vision cw --perfil F.yaml`: dibujar el recuadro y marcar al menos 6 «Puntos de calibración»
+   repartidos (4 de ajuste y 2 de reserva), con su X, Y medidos en la base del robot.
+3. `brazo vision calibrar-cinta --perfil F.yaml --puntos puntos_cinta.csv --z-cinta-mm Z
+   --altura-camara-mm H --imagen cuadro.png`: solo queda «medida» si las reservas fallan ≤ 5 mm.
+4. `brazo sesion --simulado` y `brazo vision cw --perfil F.yaml --rviz --simulado`: comprobar en RViz.
+5. Con el robot real: solo con el sí del usuario en el momento, el docente presente y la zona libre.
