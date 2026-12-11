@@ -37,3 +37,9 @@ salidas/grafo_ros.png
 !*.mod*
 # registros de brazo egm y verificaciones simuladas (la evidencia real va a docs/conexion_abb/evidencias)
 salidas/egm/
+
+# Visión: fotos y ráfagas de ensayo (varios GB) y escaneo 3D; viven solo en el disco
+/salidas/vision/*
+!/salidas/vision/sesion_cw/
+/scaneo/*.zip
+/scaneo/*.rar
