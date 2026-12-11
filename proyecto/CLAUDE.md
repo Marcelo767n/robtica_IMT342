@@ -6,7 +6,7 @@ y Marcelo Navarro. Estado y entregables: [README.md](README.md); contexto detall
 
 ## Reglas de trabajo
 
-- Para la **celda de clasificación IMT-343** y TIA Portal, trabaja en `proyectoPLC` y consulta el [traspaso PLC–Ubuntu](plc_s7_1200/TRASPASO_CLAUDE.md). La indicación de `main` del proyecto de robótica general no se aplica a ese trabajo.
+- Para la **celda de clasificación IMT-343** y TIA Portal, consulta el [traspaso PLC–Ubuntu](plc_s7_1200/TRASPASO_CLAUDE.md). La celda con visión y robot se trabaja en la rama **`vision`** hasta probarla en la mesa; después se fusiona en `proyectoPLC`/`proyectoRobot` y luego en `main` (lo decide el usuario). La indicación de `main` del proyecto de robótica general no se aplica a ese trabajo.
 - Idioma: español en código, comentarios, documentos y mensajes de commit.
 - Git: repositorio `~/Documentos/robtica_IMT342` (GitHub `Marcelo767n/robtica_IMT342`), rama `main`; este proyecto vive en
   `proyecto/` (historial importado del repositorio anterior `robotica-IMT342`). No dejar trabajo en ramas `claude/*`. Sin línea de
@@ -54,15 +54,40 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
 - Arrancar la mesa: panel en AUTO (no FORZADO), «Falla: sin caja» ≥ 20000 ms, soltar la emergencia, **después**
   RESET y luego marcha. Sin probar: negra, no segura, cíclico (CX), `brazo celda` con ROS y el robot. La tabla de
   E/S exportada en `plc_s7_1200/bloques_tia_2026-12-08` tiene direcciones viejas: no cargarla al PLC.
-- **Fase actual: visión artificial** (paquete `ros2_ws/src/irb120_vision`; plan en `PLANO_NIVEL_1.md`). Detectar
-  solo la caja frente a CW, clasificarla en negro, blanco o `no_seguro`, dar sus coordenadas en `base_link` para el
-  robot y mostrarla en RViz.
-  - Cámara cenital: Sony PlayStation Eye, `/dev/v4l/by-id/usb-OmniVision_Technologies__Inc._USB_Camera-B4.09.24.1-video-index0`
-    (hoy `/dev/video4`). La cámara interna de la laptop es `/dev/video0`: no usarla.
-  - Sin GPU (Ryzen 5 5625U, 7 GB de RAM justos). OpenCV 4.13 y onnxruntime están en `~/ros_py312`; no hay torch ni
-    ultralytics.
-  - Una coordenada de visión nunca mueve el robot sola: entra al buzón del panel y el operador la envía.
-  - Antes de tocar `irb120_vision`, mirar `git status`: puede haber cambios sin commitear del usuario o de otra sesión.
+## Estado al 11 de diciembre de 2026: todo probado en simulación, falta la mesa real
+
+Rama de trabajo: **`vision`** (contiene `proyectoPLC` hasta el 9/12). Bitácora con cifras y fechas:
+[ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md](ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md). Guía para la próxima
+sesión de laboratorio: [docs/PROMPT_LABORATORIO_CELDA.md](docs/PROMPT_LABORATORIO_CELDA.md).
+
+- **Visión (OpenCV, sin YOLO; decidido por el usuario y medido):** recuadro de 4 clics frente a CW, máscaras Lab
+  (negro L* < 25; blanco L* > 60 y croma < 15), área, relleno, croma del negro ≤ 25 y voto de 5 cuadros
+  (`detector_cw.py`). Ganó a YOLO (de ChatGPT, en `~/Documentos/ChatGPT/proyectoFinal`) en las mismas 33 imágenes:
+  33/33 frente a 23–26/33. Todo objeto es una caja; el cubo de prueba mide 50 mm.
+  - Cámara: PS Eye por by-id, lente en 56° (punto azul), 640×480 a **50 fps** (60 es inestable aquí), exposición 130,
+    ganancia 20, `balance_bgr [1.603, 1, 1.136]`. Perfil de sesión: `salidas/vision/sesion_cw/perfil.yaml` (copia en
+    `config/mesa.cw.2026-12-09.yaml`). La cámara se movió entre días: **volver a dibujar el recuadro** si se mueve.
+  - Coordenadas: `cinta_base.py` (píxel → base con paralaje) + `pose_caja.py` (encaja la caja en la silueta, IoU ≈ 0,9).
+    La calibración actual es **PROVISIONAL** (`config/cinta_base.provisional.yaml`, estimada de fotos): con ella el
+    robot real queda bloqueado. Calibrar con `brazo vision cw` (puntos) y `brazo vision calibrar-cinta`.
+  - RViz: caja 3D, celda, cámara, imagen y la **pinza real** (SMC MHZ2-20S, malla del CAD en
+    `irb120_control/meshes/pinza_mhz2_20s.stl`). Puntas a **168 mm** de la brida (CAD; TCP del proyecto 150 mm): el
+    agarre calcula la altura de las puntas (`agarre.punta_desde_brida_mm`). Medir en el robot.
+  - Alcance: con la pinza vertical, a la altura estimada de la cinta, el brazo llega a X ≈ 450–510 mm; CW se
+    estimó en 560–590 mm. Inclinar 30–45° llega. **Medir base → CW antes de nada.**
+- **Lazo con el PLC:** `/irb120/vision/lectura` → `FuenteCW` (fuente «camara» de `irb120_color`) → máquina de la
+  celda → telegrama TCP de 4 B (contrato `docs/CELDA_PROFINET.md`, sin cambios). Retiro de la negra con la pose de la
+  visión, **confirmación del operador por caja** (`brazo celda-orden confirmar_retiro`; obligatoria con robot real) y
+  pinza verificada por RWS. Ante emergencia o falla la pinza no suelta sola.
+  - `brazo celda-prueba`: 43/43 escenarios con cuadros reales. Lazo con nodos ROS (`brazo celda --simulado --color
+    camara` + `brazo vision demo --rviz`): negro 2/2 retiradas, blanco 5/5, no seguro 6/6.
+- **PENDIENTE en la mesa (nada de esto está medido):** postura `dejar` (dónde soltar la caja; sin ella el robot real se
+  niega a retirar), DO de la pinza (`brazo pinza senales`, `pinza.senal`, `valor_cerrar`), calibración cámara–base,
+  brida → puntas, base → CW y altura de la cinta, zona prohibida y postura fuera de zona, `t_retiro` del PLC > 45 s +
+  movimiento, la cinta que no paró en el sensor de CW el 9/12.
+- Una coordenada de visión nunca mueve el robot sola. Las fotos de ensayo (`salidas/vision/`) y el escaneo
+  (`scaneo/*.zip`) viven solo en el disco (gitignore): no volver a agregarlos a git.
+- Antes de tocar `irb120_vision` o `celda_profinet`, mirar `git status`: puede haber cambios de otra sesión.
 
 ## Particularidades de esta laptop
 
