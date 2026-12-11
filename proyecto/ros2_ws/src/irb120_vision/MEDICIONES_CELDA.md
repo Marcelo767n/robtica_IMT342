@@ -185,3 +185,29 @@ el agarre si no cabe.
 - El robot levanta los objetos de la cinta; **nunca baja por debajo de la superficie de la cinta**.
   Altura mínima del TCP sobre la mesa: PENDIENTE (sale de la calibración, más un margen).
 - Zona prohibida de `celda_profinet.yaml`: sigue PENDIENTE de medir.
+
+## 11 de diciembre de 2026
+
+### Etapa 4: color por recuadro en CW (OpenCV) frente a YOLO
+
+Método (`detector_cw.py`, `brazo vision cw`): recuadro de 4 puntos frente a CW, balance, GaussianBlur
+5×5, máscaras en Lab (negro: L* < 25; blanco: L* > 60 y croma < 15), área 1800–14000 px, relleno del
+rectángulo ≥ 0,6, croma mediano del negro ≤ 25, centro por `cv2.moments` y voto de 5 cuadros. No usa
+resta de fondo: dentro del recuadro la cinta vacía da 0 px de ambas máscaras.
+
+| Prueba | Resultado |
+| --- | --- |
+| Reservadas del 9/12, prueba ciega (umbrales congelados) | 10/10 colores; de 2 negativos, 1 falso «negro» (cubo verde oscuro) |
+| Las mismas con la regla de croma, añadida **después** de ver ese fallo | 10/10 y 2/2 |
+| Conjunto completo del 9/12 con el código final y el voto | 38/39; falta `est_blanco_08` (no detectado: el recuadro de prueba lo corta); 0 confusiones negro/blanco |
+| Video `lab-20261210-180818` (otro día, encuadre y balance), cuadro a cuadro | 104/105 marcas; la otra, no detectada |
+| El mismo video con el voto | 103/105; las otras, sin decisión y `no_seguro` |
+| 33 imágenes de prueba de YOLO (ChatGPT, 10/12) | OpenCV 33/33; YOLO nano + color 23/33; YOLO small + color 26/33 |
+
+Los aciertos de YOLO salen de sus `metricas.json`; sus fallos son de color (10 y 7 rechazos llamados
+negro o blanco). Tiempo en esta CPU: OpenCV ≈ 1–2,4 ms por cuadro; YOLO nano 28 ms y small 64 ms, solo
+segmentación. Brillo simulado sobre 13 cuadros: ×0,8 a ×1,0 sin fallos; fuera de ahí deja de ver algún
+blanco, sin confundir colores. **Decisión propuesta: OpenCV solo.**
+
+Límites: la cámara se movió entre el 9 y el 10, y 7 px dentro del video del 10/12: hay que volver a
+dibujar el recuadro si se mueve. Sin probar en vivo con la PS Eye (el 11/12 no estaba conectada).

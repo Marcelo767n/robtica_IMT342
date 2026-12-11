@@ -535,6 +535,12 @@ def main(argv=None):
     vista_enc.add_argument('--exposicion', type=int, help='Reemplaza la exposición del perfil (0-255)')
     vista_enc.add_argument('--ganancia', type=int, help='Reemplaza la ganancia del perfil (0-63)')
     vista_enc.add_argument('--puerto', type=int, default=8090, help='Puerto local de la vista web (127.0.0.1)')
+    vista_cw = sub.add_parser('cw', help='Vista en vivo del detector CW negro/blanco (recuadro, área, voto)')
+    vista_cw.add_argument('--perfil', type=Path, required=True)
+    vista_cw.add_argument('--puerto', type=int, default=8091, help='Puerto local de la vista web (127.0.0.1)')
+    vista_cw.add_argument('--video', type=Path, help='Video .avi en lugar de la cámara (en bucle)')
+    vista_cw.add_argument('--rafaga', type=Path, help='Carpeta de PNG en lugar de la cámara (en bucle)')
+    vista_cw.add_argument('--balance', type=float, nargs=3, metavar=('B', 'G', 'R'), help='Balance BGR para --video/--rafaga (1 1 1 si ya está balanceado)')
     evaluar = sub.add_parser('evaluar', help='Evaluar el detector móvil sobre tomas grabadas (sin cámara)')
     evaluar.add_argument('--perfil', type=Path, required=True)
     evaluar.add_argument('--dataset', type=Path, required=True)
@@ -595,6 +601,9 @@ def main(argv=None):
         if args.orden == 'encuadre':
             from .encuadre import encuadre
             return encuadre(args)
+        if args.orden == 'cw':
+            from .vista_cw import vista_cw
+            return vista_cw(args)
         if args.orden == 'evaluar':
             from .evaluador import evaluar as evaluar_conjunto
             return evaluar_conjunto(args)

@@ -100,6 +100,8 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh vision escena   mesa y cámara en RViz (dominio simulado por defecto)
     ./brazo.sh vision encuadre --perfil F.yaml
                                ajusta altura, encuadre y luz en vivo (abrir http://127.0.0.1:8090)
+    ./brazo.sh vision cw --perfil F.yaml [--video X.avi | --rafaga DIR] [--balance B G R]
+                               detector CW negro/blanco en vivo: recuadro, área de referencia, voto (http://127.0.0.1:8091)
     ./brazo.sh vision estadisticas --perfil F.yaml --dataset DIR --salida X.json
                                distribuciones L*/croma/área del conjunto de ajuste y umbrales propuestos
     ./brazo.sh vision evaluar --perfil F.yaml --dataset DIR --conjunto {ajuste,reservado,todo} --salida DIRNUEVO

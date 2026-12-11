@@ -267,7 +267,7 @@ def crear_servidor(sesion, puerto):
         def do_GET(self):
             ruta = urlparse(self.path).path
             if ruta == '/':
-                self._responder(200, PAGINA, 'text/html; charset=utf-8')
+                self._responder(200, getattr(sesion, 'pagina', PAGINA), 'text/html; charset=utf-8')
             elif ruta == '/estado':
                 self._responder(200, json.dumps(sesion.estado()), 'application/json')
             elif ruta == '/flujo':
@@ -298,7 +298,10 @@ def crear_servidor(sesion, puerto):
             url = urlparse(self.path)
             q = parse_qs(url.query)
             try:
-                if url.path == '/guardar':
+                extra = sesion.manejar(url.path, q) if hasattr(sesion, 'manejar') else None
+                if extra is not None:
+                    texto = extra
+                elif url.path == '/guardar':
                     texto = sesion.guardar()
                 elif url.path in ('/exposicion', '/ganancia'):
                     texto = sesion.cambiar(url.path[1:], int(q['d'][0]))
