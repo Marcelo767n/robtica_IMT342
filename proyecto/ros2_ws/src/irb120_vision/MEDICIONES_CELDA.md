@@ -310,3 +310,15 @@ de la punta que da el robot.
   qué está cableada la electroválvula (¿24 V de salidas de la d652? ¿PLC?).
 - Soporte de la cámara firme (se movió 4 veces) y 4.º ArUco; verificar alturas de los ArUco tocándolos.
 - Postura `dejar`, zona prohibida, PLC (sin cambios hoy).
+
+### 12/12 (continuación): bajada hasta la altura de agarre
+- La pinza «abierta» de hoy deja ~1 mm por lado con el cubo de 50 mm: centros de las puntas a ~59 mm.
+- Roces: b1/c1 (punta en Y = cubo + 1,6) y a3 (cubo empujado a X 531,6, Y 110,9, yaw +3°; punta en el centro)
+  tocaron por un lado; c3 (centro − 3,1) por el otro. **En el medio (centro − 1,7 en Y) bajó sin tocar hasta
+  Z = 320** (25 mm bajo la tapa: altura de agarre del cálculo).
+- Ese desvío va a `agarre.desfase_dedos_mm: [-0,03, 1,71]` (ejes x, y de la herramienta, con la orientación
+  usada hoy). Con la orientación girada 180° el desfase se invierte en la base, como corresponde si es de la
+  pinza. PENDIENTE: comprobar con el cubo en otra posición y girado si es de la pinza o un sesgo de la visión.
+- La medida de las puntas por «extremo izquierdo» se engaña con los dedos inclinados (dio el signo al revés):
+  para holguras de 1–2 mm hace falta mirar las caras interiores; una cámara frontal en CW lo resolvería.
+- Fallo corregido en `mover_cola`: un id repetido se saltaba en silencio (g1/g8); ahora se rechaza y se avisa.

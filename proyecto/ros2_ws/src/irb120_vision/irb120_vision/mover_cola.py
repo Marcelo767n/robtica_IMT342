@@ -255,15 +255,19 @@ def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada):
     return {'id': ident, 'resultado': 'llegada', 'hechos': hechos}
 
 
-def omitir_resto(lineas, hechos, res, motivo):
+def omitir_resto(lineas, hechos, res, motivo, procesadas=None):
     """Tras un error o una negativa, las propuestas que ya estaban en la cola se descartan (se replanifican)."""
-    for linea in lineas:
+    for i, linea in enumerate(lineas):
         try:
             d = json.loads(linea)
         except ValueError:
             continue
-        if d.get('id') not in hechos:
+        if procesadas is not None and i in procesadas:
+            continue
+        if d.get('id') not in hechos or procesadas is not None:
             hechos.add(d.get('id'))
+            if procesadas is not None:
+                procesadas.add(i)
             responder(res, {'id': d.get('id'), 'resultado': 'omitida', 'motivo': motivo})
             print(f'[{d.get("id")}] omitida: {motivo}')
 
@@ -277,20 +281,37 @@ def bucle(robot, carpeta, punta_mm, entrada=input, periodo=0.5):
                 hechos.add(json.loads(linea)['id'])
             except (ValueError, KeyError):
                 pass
+    # Se avanza por número de línea: una línea NUEVA con un id ya usado se rechaza a la vista (12/12: dos «g8» se
+    # saltaron en silencio). Las líneas que ya estaban al arrancar y cuyo id figura en los resultados están hechas.
+    hechas0 = set()
+    for i, linea in enumerate(cola.read_text(encoding='utf-8').splitlines() if cola.exists() else []):
+        try:
+            if json.loads(linea).get('id') in hechos:
+                hechas0.add(i)
+        except ValueError:
+            pass
+    procesadas = set()
     print(f'Esperando propuestas en {cola} (Ctrl-C para salir).')
     while True:
         lineas = cola.read_text(encoding='utf-8').splitlines() if cola.exists() else []
         pendiente = None
-        for linea in lineas:
-            if not linea.strip():
+        for i, linea in enumerate(lineas):
+            if i in procesadas or not linea.strip():
                 continue
             try:
                 d = json.loads(linea)
             except ValueError:
+                procesadas.add(i)
                 continue
-            if d.get('id') not in hechos:
-                pendiente = d
-                break
+            if d.get('id') in hechos:
+                procesadas.add(i)
+                if i not in hechas0:
+                    print(f'\n[{d.get("id")}] RECHAZADA: id repetido (ya se usó); cámbiale el id')
+                    responder(res, {'id': d.get('id'), 'resultado': 'rechazada', 'motivo': 'id repetido', 'linea': i})
+                continue
+            pendiente = d
+            procesadas.add(i)
+            break
         if pendiente is None:
             time.sleep(periodo)
             continue
@@ -331,13 +352,13 @@ def bucle(robot, carpeta, punta_mm, entrada=input, periodo=0.5):
                 print(f'\n[{ident}] RECHAZADA sin preguntar: {fila["motivo"]}')
             responder(res, fila)
             if fila['resultado'] != 'llegada':
-                omitir_resto(lineas, hechos, res, 'la secuencia anterior no terminó')
+                omitir_resto(lineas, hechos, res, procesadas=procesadas, motivo='la secuencia anterior no terminó')
             continue
         problemas = robot.problemas() if hasattr(robot, 'problemas') else []
         if problemas:
             print(f'\n[{ident}] NO LISTO, no se pregunta: ' + '; '.join(problemas))
             responder(res, {'id': ident, 'resultado': 'no_listo', 'motivo': problemas})
-            omitir_resto(lineas, hechos, res, 'el robot no estaba listo')
+            omitir_resto(lineas, hechos, res, procesadas=procesadas, motivo='el robot no estaba listo')
             continue
         actual = robot.joints()[0]
         q = pendiente.get('q')
@@ -345,7 +366,7 @@ def bucle(robot, carpeta, punta_mm, entrada=input, periodo=0.5):
         if motivo:
             print(f'\n[{ident}] RECHAZADA sin preguntar: {motivo}')
             responder(res, {'id': ident, 'resultado': 'rechazada', 'motivo': motivo})
-            omitir_resto(lineas, hechos, res, 'propuesta anterior rechazada')
+            omitir_resto(lineas, hechos, res, procesadas=procesadas, motivo='propuesta anterior rechazada')
             continue
         prev, inc = fk_punta(q, punta_mm)
         ahora, inc0 = fk_punta(actual, punta_mm)
@@ -364,14 +385,14 @@ def bucle(robot, carpeta, punta_mm, entrada=input, periodo=0.5):
         if r not in ('si', 'sí'):
             print('  No se movió.')
             responder(res, {'id': ident, 'resultado': 'no_confirmada', 'respuesta': r})
-            omitir_resto(lineas, hechos, res, 'el operador no confirmó la anterior')
+            omitir_resto(lineas, hechos, res, procesadas=procesadas, motivo='el operador no confirmó la anterior')
             continue
         try:
             out = robot.mover(q)
         except Exception as exc:
             print(f'  DETENIDO: {exc}')
             responder(res, {'id': ident, 'resultado': 'error', 'motivo': str(exc)})
-            omitir_resto(lineas, hechos, res, 'error en la anterior')
+            omitir_resto(lineas, hechos, res, procesadas=procesadas, motivo='error en la anterior')
             continue
         llegada = robot.joints()[0]
         fila = {'id': ident, 'resultado': 'llegada', 'ejes': llegada,

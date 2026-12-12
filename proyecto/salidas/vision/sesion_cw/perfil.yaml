@@ -38,3 +38,5 @@ lectura:
 # se prueba vertical y, si no, inclinada hacia afuera (como la calibración, que usó 35°).
 agarre:
   inclinaciones_deg: [0, 15, 30, 35, 45]
+  # 12/12 robot real: medio de los dedos respecto del TCP (x, y de la herramienta, mm); ver MEDICIONES_CELDA.md
+  desfase_dedos_mm: [-0.03, 1.71]

@@ -78,6 +78,13 @@ class Cola(unittest.TestCase):
         self.assertEqual(res['s']['resultado'], 'rechazada')
         self.assertEqual(r.q, Q0)
 
+    def test_id_repetido_se_rechaza_a_la_vista(self):
+        r, res, d = correr([{'id': 'a', 'q': [10, 6, 20.902, 0, 10, 0]}, {'id': 'a', 'q': [10, 6, 20.902, 0, 20, 0]}], ['si', 'si'])
+        filas = [json.loads(l) for l in (d / M.RESULTADOS).read_text(encoding='utf-8').splitlines()]
+        self.assertEqual([f['resultado'] for f in filas], ['llegada', 'rechazada'])
+        self.assertEqual(filas[1]['motivo'], 'id repetido')
+        self.assertEqual(r.q, [10, 6, 20.902, 0, 10, 0])
+
     def test_secuencia_sin_piso_rechazada(self):
         r, res, _ = correr([{'id': 's', 'secuencia': [{'q': Q0}]}], ['si'])
         self.assertEqual(res['s']['resultado'], 'rechazada')

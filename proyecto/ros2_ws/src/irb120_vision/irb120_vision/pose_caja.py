@@ -255,6 +255,9 @@ class ConfigAgarre:
     # Puntas de los dedos según el CAD de la pinza (Gripper.rar), desde la brida; PENDIENTE medirlo en el robot.
     # El TCP del proyecto está a 150 mm: las puntas bajan más que el TCP y hay que descontarlo.
     punta_desde_brida_mm: float = 168.
+    # Medio de los dedos respecto del eje del TCP, en x, y de la herramienta (mm). 12/12, robot real: (−0,03; 1,71),
+    # hallado bajando entre dos roces (a3 y c3) con el cubo de 50 mm; sin él un dedo pisa el borde (holgura ~1 mm).
+    desfase_dedos_mm: tuple = (0., 0.)
     referencia_grados: tuple = (0., 0., 0., 0., 0., 0.)   # solo ordena ramas del IK; no cambia la alcanzabilidad
 
     def __post_init__(self):
@@ -262,7 +265,7 @@ class ConfigAgarre:
                   'punta_desde_brida_mm', 'desfase_yaw_deg'):
             if not _num(getattr(self, n)) or (n != 'desfase_yaw_deg' and getattr(self, n) < 0):
                 raise ValueError(f'agarre.{n} debe ser un número finito' + ('' if n == 'desfase_yaw_deg' else ' >= 0'))
-        for n, k in (('rpy_deg', 3), ('referencia_grados', 6)):
+        for n, k in (('rpy_deg', 3), ('referencia_grados', 6), ('desfase_dedos_mm', 2)):
             v = getattr(self, n)
             if not isinstance(v, (list, tuple)) or len(v) != k or not all(_num(x) for x in v):
                 raise ValueError(f'agarre.{n} debe ser una lista de {k} números')
@@ -349,8 +352,9 @@ def tcp_para_puntas(cfg, x, y, z_punta, rpy):
     """TCP que deja el centro de las puntas sobre (x, y) y su esquina más baja a z_punta."""
     R = _rpy_a_R(*rpy)
     extra = cfg.punta_desde_brida_mm - TCP_DESDE_BRIDA_MM
-    esquinas = [R @ np.array([sx * PUNTA_MEDIA_X_MM, sy * PUNTA_MEDIA_Y_MM, extra]) for sx in (-1, 1) for sy in (-1, 1)]
-    centro = R @ np.array([0., 0., extra])
+    dx, dy = cfg.desfase_dedos_mm
+    esquinas = [R @ np.array([dx + sx * PUNTA_MEDIA_X_MM, dy + sy * PUNTA_MEDIA_Y_MM, extra]) for sx in (-1, 1) for sy in (-1, 1)]
+    centro = R @ np.array([dx, dy, extra])
     return float(x - centro[0]), float(y - centro[1]), float(z_punta - min(e[2] for e in esquinas))
 
 
