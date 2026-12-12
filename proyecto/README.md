@@ -14,6 +14,25 @@ Universidad Católica Boliviana, 2-2026. Equipo: Dayana Andrade, Mirko Ayala y M
 > RAPID v5 sin probar en el IRC5, celda PLC solo simulada.
 > [Cómo revisar](COMO_REVISAR.md) · [Cómo funciona](docs/conexion_abb/COMO_FUNCIONA.md) · [Mapa ROS 2](docs/MAPA_ROS2.md)
 
+## Celda IMT-343 con visión artificial (avance al 12/12/2026, rama `vision`)
+
+Clasificación de cajas negras y blancas: una cámara PS Eye cenital ve la caja parada en CW, decide el color y calcula
+su pose; el PLC S7-1200 recibe el color por TCP y, si es negra, el IRB 120 la retira con la pinza.
+
+| parte | estado |
+| --- | --- |
+| Detección de color y pose (OpenCV) | Probada con fotos reales: 33/33 imágenes; pose a ≤ 1 mm y 1° en la cámara simulada |
+| Calibración cámara → base | **Medida en la mesa** con el robot como patrón (PnP), reserva 0,50 / 0,82 mm; cadena de matrices homogéneas en [docs/TRANSFORMADAS_CAMARA_BASE.md](docs/TRANSFORMADAS_CAMARA_BASE.md) |
+| Recalibración si se mueve la cámara | 3 ArUco fijos; **probada en la mesa** (1,2 mm frente a la calibración con robot) |
+| Robot guiado por visión | **Probado en la mesa:** la pinza bajó a la altura de agarre entre los dedos sin tocar el cubo, en dos posiciones |
+| Agarre con la caja girada | Corregido y probado en simulación (dedos paralelos a las caras); falta la mesa |
+| Pinza (abrir/cerrar desde el robot) | **No funciona aún:** ninguna salida del robot cambia el aire de la electroválvula |
+| Ciclo completo PLC + visión + robot | Probado en simulación (`brazo sistema`); con el PLC real solo la comunicación (8/12) |
+
+Arranque: `./brazo.sh sistema` (simulación) o `./brazo.sh sistema --real` — ver
+[docs/SISTEMA_CELDA_VISION.md](docs/SISTEMA_CELDA_VISION.md). Cifras y fechas en
+[ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md](ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md).
+
 ## Qué se hizo en cada hito
 
 | Hito | Resultado | Dónde está |
@@ -47,6 +66,7 @@ brazo pruebas                    # ≈300 pruebas offline, sin robot ni red
 brazo nodos                      # grafo ROS 2 en vivo: nodos, tópicos y quién publica o escucha
 brazo demo                       # todo sin robot: RViz + panel simulado + Estudio (--plc añade la celda PLC)
 brazo ayuda                      # todos los comandos y los pasos del FlexPendant
+brazo sistema                    # celda con visión completa (simulada; --real en la mesa): ArUco, RViz, celda y visión
 ```
 
 Otros comandos útiles: `brazo enlace` (cable, IP, ping y puerto RWS), `brazo estado`, `brazo respaldar` (copia los programas RAPID a git, solo lectura), `brazo estudio`, `brazo punto X Y Z R P Y`. Procedimiento completo en el laboratorio (FlexPendant, modos Manual/Auto, seguridad): [MOVER_DESDE_PC.md](docs/conexion_abb/MOVER_DESDE_PC.md).
@@ -147,6 +167,6 @@ python3 -m hito3.validacion                # validación FK/IK/J del Hito 3 (des
 - **Tolerancias pendientes de aprobación** por el docente (FK/IK/J); la comparación física cubre sobre todo J1–J3 y quedan 25 muestras FUERA sin explicar.
 - **TCP físico sin medir** (`tcp_verified_on_robot: false`): se usa 150 mm por decisión de diseño.
 - **RAPID v5 / `MoveL` sin probar en el IRC5**: el módulo se instala, pero su sintaxis no pudo compilarse sin el controlador. Lo probado en el robot es la v4 (`brazo sesion --v4`).
-- **Celda PLC solo simulada**: probada contra un PLC simulado; el FB SCL no se ha compilado en TIA Portal ni se conectó al PLC real. Queda como trabajo futuro.
+- **Celda IMT-343**: comunicación PLC ↔ PC probada con el PLC real (8/12); visión, calibración y acercamiento del robot probados en la mesa (12/12); el ciclo completo solo en simulación y la pinza aún no se acciona desde el robot (ver la tabla de la celda arriba).
 - La ruta RWS + RAPID ejecuta una orden a la vez; no es control en tiempo real. EGM y `ros2_control` no se probaron.
 - Los registros `jsonl` de las sesiones no están versionados; las bitácoras del 18 y 19/11 se reconstruyeron de ellos.

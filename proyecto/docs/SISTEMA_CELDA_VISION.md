@@ -52,6 +52,11 @@ contraseña RWS; en AUTO la PC pone el PP en `ServidorPC` y el operador pulsa «
 ./brazo.sh vision aruco registrar --perfil ../salidas/vision/sesion_cw/perfil.yaml --imagen <fotos de la captura>
 ```
 
+## Matemática
+
+Calibración cámara–base y cadena de transformaciones homogéneas hasta la IK: [TRANSFORMADAS_CAMARA_BASE.md](TRANSFORMADAS_CAMARA_BASE.md)
+(`./brazo.sh vision-transformadas --perfil ../salidas/vision/sesion_cw/perfil.yaml`).
+
 ## Agarre (perfil, sección `agarre`)
 
 - `inclinaciones_deg: [0, 15, 30, 35, 45]`: vertical si llega; si no, inclinada hacia afuera.

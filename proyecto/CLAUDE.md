@@ -54,40 +54,50 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
 - Arrancar la mesa: panel en AUTO (no FORZADO), «Falla: sin caja» ≥ 20000 ms, soltar la emergencia, **después**
   RESET y luego marcha. Sin probar: negra, no segura, cíclico (CX), `brazo celda` con ROS y el robot. La tabla de
   E/S exportada en `plc_s7_1200/bloques_tia_2026-12-08` tiene direcciones viejas: no cargarla al PLC.
-## Estado al 11 de diciembre de 2026: todo probado en simulación, falta la mesa real
+## Estado al 12 de diciembre de 2026: visión + robot probados en la mesa; sistema final listo en simulación
 
-Rama de trabajo: **`vision`** (contiene `proyectoPLC` hasta el 9/12). Bitácora con cifras y fechas:
-[ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md](ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md). Guía para la próxima
-sesión de laboratorio: [docs/PROMPT_LABORATORIO_CELDA.md](docs/PROMPT_LABORATORIO_CELDA.md).
+Rama: **`vision`** (no fusionada; sin push). Leer primero, en este orden:
+[docs/SISTEMA_CELDA_VISION.md](docs/SISTEMA_CELDA_VISION.md) (cómo se arranca todo),
+[docs/TRANSFORMADAS_CAMARA_BASE.md](docs/TRANSFORMADAS_CAMARA_BASE.md) (calibración y cadena cámara → base → caja →
+TCP → IK, con números) y la bitácora con cifras
+[ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md](ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md) (secciones 12/12).
 
-- **Visión (OpenCV, sin YOLO; decidido por el usuario y medido):** recuadro de 4 clics frente a CW, máscaras Lab
-  (negro L* < 25; blanco L* > 60 y croma < 15), área, relleno, croma del negro ≤ 25 y voto de 5 cuadros
-  (`detector_cw.py`). Ganó a YOLO (de ChatGPT, en `~/Documentos/ChatGPT/proyectoFinal`) en las mismas 33 imágenes:
-  33/33 frente a 23–26/33. Todo objeto es una caja; el cubo de prueba mide 50 mm.
-  - Cámara: PS Eye por by-id, lente en 56° (punto azul), 640×480 a **50 fps** (60 es inestable aquí), exposición 130,
-    ganancia 20, `balance_bgr [1.603, 1, 1.136]`. Perfil de sesión: `salidas/vision/sesion_cw/perfil.yaml` (copia en
-    `config/mesa.cw.2026-12-09.yaml`). La cámara se movió entre días: **volver a dibujar el recuadro** si se mueve.
-  - Coordenadas: `cinta_base.py` (píxel → base con paralaje) + `pose_caja.py` (encaja la caja en la silueta, IoU ≈ 0,9).
-    La calibración actual es **PROVISIONAL** (`config/cinta_base.provisional.yaml`, estimada de fotos): con ella el
-    robot real queda bloqueado. Calibrar con `brazo vision cw` (puntos) y `brazo vision calibrar-cinta`.
-  - RViz: caja 3D, celda, cámara, imagen y la **pinza real** (SMC MHZ2-20S, malla del CAD en
-    `irb120_control/meshes/pinza_mhz2_20s.stl`). Puntas a **168 mm** de la brida (CAD; TCP del proyecto 150 mm): el
-    agarre calcula la altura de las puntas (`agarre.punta_desde_brida_mm`). Medir en el robot.
-  - Alcance: con la pinza vertical, a la altura estimada de la cinta, el brazo llega a X ≈ 450–510 mm; CW se
-    estimó en 560–590 mm. Inclinar 30–45° llega. **Medir base → CW antes de nada.**
-- **Lazo con el PLC:** `/irb120/vision/lectura` → `FuenteCW` (fuente «camara» de `irb120_color`) → máquina de la
-  celda → telegrama TCP de 4 B (contrato `docs/CELDA_PROFINET.md`, sin cambios). Retiro de la negra con la pose de la
-  visión, **confirmación del operador por caja** (`brazo celda-orden confirmar_retiro`; obligatoria con robot real) y
-  pinza verificada por RWS. Ante emergencia o falla la pinza no suelta sola.
-  - `brazo celda-prueba`: 43/43 escenarios con cuadros reales. Lazo con nodos ROS (`brazo celda --simulado --color
-    camara` + `brazo vision demo --rviz`): negro 2/2 retiradas, blanco 5/5, no seguro 6/6.
-- **PENDIENTE en la mesa (nada de esto está medido):** postura `dejar` (dónde soltar la caja; sin ella el robot real se
-  niega a retirar), DO de la pinza (`brazo pinza senales`, `pinza.senal`, `valor_cerrar`), calibración cámara–base,
-  brida → puntas, base → CW y altura de la cinta, zona prohibida y postura fuera de zona, `t_retiro` del PLC > 45 s +
-  movimiento, la cinta que no paró en el sensor de CW el 9/12.
-- Una coordenada de visión nunca mueve el robot sola. Las fotos de ensayo (`salidas/vision/`) y el escaneo
-  (`scaneo/*.zip`) viven solo en el disco (gitignore): no volver a agregarlos a git.
-- Antes de tocar `irb120_vision` o `celda_profinet`, mirar `git status`: puede haber cambios de otra sesión.
+- **Arranque único:** `./brazo.sh sistema` (simulado por defecto: cámara simulada, robot y PLC simulados) o
+  `./brazo.sh sistema --real` (IRC5 + PLC + PS Eye; termina abriendo `brazo sesion --v4`). Hace comprobaciones, abre la
+  ventana de calibración ArUco (http://127.0.0.1:8092), la celda (RViz + panel + nodos + PLC) y la visión CW
+  (http://127.0.0.1:8091) con `--rviz`. Script: `ros2_ws/sistema.sh`.
+- **Calibración cámara–base (medida en la mesa, 12/12):** el robot es el patrón. La pinza inclinada 35° recorre
+  ~27 posturas (`brazo vision-cola`, cada secuencia con un «si» del operador); la cámara ve las dos puntas azules;
+  solvePnP RANSAC con focal buscada (`brazo vision calibrar-robot capturar|resolver`). Reserva 0,50 / 0,82 mm.
+  Archivos de la sesión en `salidas/vision/sesion_cw/`: `camara_robot.yaml` (K, rvec, tvec = ᶜT_b),
+  `cinta_base.yaml` (homografía equivalente, la usa el pipeline), `marcadores_aruco.yaml`, `referencia_camara.png`,
+  `recuadro_cw.yaml`, `perfil.yaml`. Matrices homogéneas e IK: `brazo vision-transformadas` → `transformadas.md`.
+- **ArUco (IDs 1, 3, 5, DICT_4X4_50, 50 mm; PDF en `salidas/vision/aruco/`):** registrados con la calibración del
+  robot. Si la cámara se mueve, la visión se recalibra sola con 3 marcadores (`autocalib_aruco.py`; validado en la mesa:
+  1,2 mm frente a la calibración con robot); mientras tanto bloquea el robot («cámara movida»). En simulación
+  (ráfaga, video o `--imagen`) SOLO recalibra en memoria: nunca sobrescribir la calibración real.
+- **Medido con el robot:** cinta a **Z = 295 mm** en base_link; tapa del cubo 345; brida → puntas 168 mm (CAD,
+  confirmado por el usuario); CW queda en X ≈ 500–530: la pinza vertical no llega, inclinada 30–35° sí.
+- **Agarre (`perfil.yaml`, sección `agarre`):** `inclinaciones_deg [0, 15, 30, 35, 45]`, `inclinar_sobre_dedos: true`
+  (dedos horizontales y paralelos a las caras con la caja girada; probado solo en simulación),
+  `desfase_dedos_mm [-0.03, 1.71]` (medido entre dos roces). La pinza deja ~1 mm por lado con el cubo de 50 mm.
+- **Probado en el robot real (12/12):** con la cámara calibrada, la pinza bajó guiada por la visión hasta la altura de
+  agarre (puntas a Z = 320) sin tocar el cubo, en dos posiciones; la segunda tras mover la cámara y recalibrar solo con
+  ArUco. En AUTO la PC pone el PP en `ServidorPC` (el FlexPendant no deja) y el operador pulsa «Iniciar»; el IRC5 tiene
+  `servidor_v4_auto` (usar `--modulo v4` / `brazo sesion --v4`); la cola fija `pcVelPct` en 10 %.
+- **Probado en simulación:** ciclo completo con `brazo sistema` (4 cajas: negra −44° y negra 3° retiradas por el
+  robot simulado, blanca 20° al PLC); 279 pruebas del paquete `irb120_vision` en verde.
+- **Visión:** OpenCV clásico (sin YOLO, decidido por el usuario), PS Eye 640×480 a 50 fps, `balance_bgr
+  [1.603, 1, 1.136]`. El detector ignora lo blanco pequeño y fijo de la foto de referencia (sensor de CW). El soporte de la
+  cámara se movió 4 veces el 12/12: los ArUco lo resuelven, pero hay que fijarlo.
+- **PENDIENTE (mesa real):** la pinza no abre ni cierra desde el robot (DO0–DO15 de la d652 escritas sin efecto en el
+  aire: revisar cableado de la electroválvula o los 24 V de salidas); postura `dejar` y zona prohibida; 4.º ArUco donde el
+  brazo no tape (hoy tapa el ID 3 sobre la caja); probar el agarre girado nuevo; PLC con el programa real; segunda
+  cámara frontal en CW (recomendada); `t_retiro` del PLC.
+- Reglas: una coordenada de visión nunca mueve el robot sola; con robot real cada movimiento o secuencia lleva el «si» del
+  operador y nadie dentro del alcance en AUTO. Ids únicos en `cola_movimientos.jsonl`. Fotos y ráfagas
+  (`salidas/vision/*`, `sim_camara/`, `calib_robot*/`) solo en disco (gitignore). Antes de tocar `irb120_vision`,
+  `celda_profinet` o `sesion_cw/`, mirar `git status`.
 
 ## Particularidades de esta laptop
 
