@@ -40,3 +40,6 @@ agarre:
   inclinaciones_deg: [0, 15, 30, 35, 45]
   # 12/12 robot real: medio de los dedos respecto del TCP (x, y de la herramienta, mm); ver MEDICIONES_CELDA.md
   desfase_dedos_mm: [-0.03, 1.71]
+cw:
+  # 12/12: el sensor blanco de CW y la guarda quedan junto al cubo dentro del recuadro (~700-1000 px blancos)
+  area_contraria_px: 1500

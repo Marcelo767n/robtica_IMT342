@@ -322,3 +322,13 @@ de la punta que da el robot.
 - La medida de las puntas por «extremo izquierdo» se engaña con los dedos inclinados (dio el signo al revés):
   para holguras de 1–2 mm hace falta mirar las caras interiores; una cámara frontal en CW lo resolvería.
 - Fallo corregido en `mover_cola`: un id repetido se saltaba en silencio (g1/g8); ahora se rechaza y se avisa.
+
+### 12/12 (continuación): posición 2 y ArUco en uso real
+- Cubo corrido 31 mm hacia el robot (X 500,4, Y 107,5, yaw 3°, calibración con robot cal_f).
+- La cámara se movió (108 px) al mover el cubo: **recalibración solo con los 3 ArUco** (`brazo vision aruco
+  recalibrar --escribir`, sin robot): rms 0,55 px, error de cada marcador dejándolo fuera 2,8–4,1 mm. Con ella
+  el cubo quedó en X 499,7, Y 106,3, yaw 2°: **0,7 / 1,2 mm del valor de antes**.
+- Con `agarre.desfase_dedos_mm` del perfil (sin tocarlo), **la pinza bajó a la altura de agarre (esquina más
+  baja de los dedos a Z = 320) sin tocar**. El desfase sirvió en otra posición y con otra calibración, lo que
+  apunta a que es de la pinza. Falta probar con el cubo girado (yaw ≠ 0–3°).
+- `area_contraria_px` va en la sección `cw:` del perfil (el recuadro_cw.yaml no lo lee).
