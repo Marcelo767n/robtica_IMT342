@@ -561,6 +561,42 @@ def main(argv=None):
     cinta.add_argument('--provisional', type=Path, help='YAML con ancla_px, ancla_base_mm, mm_por_px, angulo_cinta_deg, z_cinta_mm, altura_camara_mm')
     cinta.add_argument('--salida', type=Path, help='Por defecto cinta_base.yaml junto al perfil')
     cinta.add_argument('--imagen', type=Path, help='Imagen de la cinta con la cámara fija: se guarda como referencia_camara.png')
+    robot = sub.add_parser('calibrar-robot', help='Calibración cámara ↔ base_link usando una marca de color movida por el robot')
+    acc = robot.add_subparsers(dest='accion', required=True)
+    for nombre, ayuda in (('capturar', 'Vigila toques_robot.csv y detecta la marca en cada fila cal* (usa la cámara)'),
+                          ('redetectar', 'Repite la detección desde calib_robot/*.png (sin cámara ni robot)'),
+                          ('resolver', 'Ajusta la cámara, valida con reserva y escribe cinta_base.yaml si se acepta')):
+        p = acc.add_parser(nombre, help=ayuda)
+        p.add_argument('--perfil', type=Path, required=True)
+        p.add_argument('--marcador-mm', type=float, default=0., help='Desplazamiento de la marca respecto de las puntas, a lo largo del eje Z de la herramienta (0)')
+        if nombre != 'resolver':
+            p.add_argument('--color', default='rojo', choices=('rojo', 'verde', 'azul', 'naranja', 'puntas'), help='Color de la marca (rojo) o «puntas»: las dos puntas azules de la pinza inclinada, sin marca pegada')
+            p.add_argument('--hsv', type=float, nargs=6, metavar=('H1', 'S1', 'V1', 'H2', 'S2', 'V2'), help='Rango HSV de OpenCV propio (H 0-179; H1 > H2 da la vuelta)')
+            p.add_argument('--area-min', type=int, default=30, help='Área mínima del blob en px (30)')
+            p.add_argument('--area-max', type=int, default=6000, help='Área máxima del blob en px (6000)')
+            p.add_argument('--max-dist-px', type=float, default=40., help='Distancia máxima a la predicción del ajuste provisional (40)')
+        if nombre == 'capturar':
+            p.add_argument('--puntos', type=int, help='Terminar tras N puntos (si no, hasta Ctrl-C)')
+            p.add_argument('--incluir-existentes', action='store_true', help='Procesar también las filas cal* que ya estaban en el CSV')
+        if nombre == 'resolver':
+            p.add_argument('--z-cinta-mm', type=float, required=True, help='Z de la superficie de la cinta en base_link')
+            p.add_argument('--max-mm', type=float, default=5., help='Error máximo de reserva para aceptar (5)')
+            p.add_argument('--reserva-cada', type=int, default=4, help='Una de cada N filas es reserva si ninguna etiqueta termina en r (4)')
+            p.add_argument('--salida', type=Path, help='Por defecto cinta_base.yaml junto al perfil (camara_robot.yaml va a su lado)')
+    aru = sub.add_parser('aruco', help='Recalibración rápida de la cámara con marcadores ArUco fijos (ids 0-5, 50 mm)')
+    acc_a = aru.add_subparsers(dest='accion', required=True)
+    for nombre, ayuda in (('registrar', 'Mide las esquinas 3D de los marcadores con la calibración del robot vigente (una vez)'),
+                          ('recalibrar', 'Recalcula la pose de la cámara movida desde los marcadores registrados')):
+        p = acc_a.add_parser(nombre, help=ayuda)
+        p.add_argument('--perfil', type=Path, required=True)
+        p.add_argument('--cuadros', type=int, default=10, help='Cuadros a capturar de la cámara (10)')
+        p.add_argument('--imagen', type=Path, action='append', help='PNG en vez de la cámara (repetible)')
+        if nombre == 'registrar':
+            p.add_argument('--altura', action='append', metavar='ID=Z', help='Altura conocida (mm) de un marcador, p. ej. 3=295 (repetible): mejora el XY')
+        if nombre == 'recalibrar':
+            p.add_argument('--z-cinta-mm', type=float, help='Z de la cinta (por defecto la de camara_robot.yaml)')
+            p.add_argument('--max-mm', type=float, default=5., help='Error máximo de reserva para aceptar (5)')
+            p.add_argument('--escribir', action='store_true', help='Sobrescribir cinta_base.yaml, camara_robot.yaml y referencia_camara.png (con copia con fecha)')
     evaluar = sub.add_parser('evaluar', help='Evaluar el detector móvil sobre tomas grabadas (sin cámara)')
     evaluar.add_argument('--perfil', type=Path, required=True)
     evaluar.add_argument('--dataset', type=Path, required=True)
@@ -624,6 +660,12 @@ def main(argv=None):
         if args.orden == 'calibrar-cinta':
             from .cinta_base import calibrar_cinta
             return calibrar_cinta(args)
+        if args.orden == 'calibrar-robot':
+            from .calib_robot import calibrar_robot
+            return calibrar_robot(args)
+        if args.orden == 'aruco':
+            from .aruco_cw import aruco
+            return aruco(args)
         if args.orden == 'cw':
             from .vista_cw import vista_cw
             return vista_cw(args)

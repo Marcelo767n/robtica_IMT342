@@ -1,0 +1,425 @@
+#!/usr/bin/env python3
+"""Movimientos propuestos por archivo y CONFIRMADOS por el operador, uno a uno (calibración de la cámara).
+
+Quien planifica (Claude o una persona) añade líneas JSON a cola_movimientos.jsonl junto al perfil:
+    {"id": "m1", "q": [J1..J6 grados], "nota": "texto", "registrar": "p1"}   mover (y opcionalmente guardar el toque)
+    {"id": "l1", "leer": "p1"}                                               solo leer la punta y guardarla
+    {"id": "s1", "z_min": 330, "nota": "...", "secuencia": [{"q": [...], "registrar": "p1", "pausa_s": 2}, ...]}
+                                                                             UN «si» para toda la secuencia
+    {"id": "g1", "pinza": {"senal": "DO0", "valor": 1}}                      escribir la DO de la pinza (con «si»)
+    En una secuencia también vale un paso {"pinza": {...}, "pausa_s": 1}.
+Esta terminal muestra cada propuesta (ejes actuales y destino, salto máximo, punta prevista) y SOLO mueve si el
+operador escribe «si». Un «si» vale para una línea. Las respuestas van a cola_resultados.jsonl. La contraseña RWS se
+pide una vez y no se guarda. Ctrl-C en la PC NO detiene el robot: Stop/paro en el FlexPendant.
+
+    brazo vision-cola --perfil ../salidas/vision/sesion_cw/perfil.yaml [--modulo v4] [--simulado]
+"""
+
+import argparse
+import getpass
+import json
+import math
+import time
+from datetime import datetime
+from pathlib import Path
+
+from irb120_vision.toque_robot import CAMPOS, NOMBRE_TOQUES, guardar, punta
+
+COLA = 'cola_movimientos.jsonl'
+RESULTADOS = 'cola_resultados.jsonl'
+SALTO_MAX_DEG = 30.   # una propuesta con un eje que cambie más que esto se rechaza sin preguntar
+LIMITES = [(-165, 165), (-110, 110), (-110, 70), (-160, 160), (-120, 120), (-400, 400)]
+
+
+def fk_punta(q, punta_mm):
+    """Punta prevista con la FK del proyecto (brida) → (xyz mm, inclinación °)."""
+    import numpy as np
+    from irb120_control.panel.verificacion import fk_matriz
+    T = fk_matriz(list(q), 'brida')
+    p = T[:3, 3] * 1000. + T[:3, 2] * punta_mm
+    inc = math.degrees(math.acos(max(-1., min(1., -float(T[2, 2])))))
+    return [float(v) for v in p], inc
+
+
+def validar(q, actual):
+    if not (isinstance(q, list) and len(q) == 6 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in q)):
+        return 'q debe tener 6 números finitos'
+    for i, (v, (lo, hi)) in enumerate(zip(q, LIMITES)):
+        if not lo <= v <= hi:
+            return f'J{i + 1}={v:g} fuera de [{lo}, {hi}]'
+    salto = max(abs(a - b) for a, b in zip(q, actual))
+    if salto > SALTO_MAX_DEG:
+        return f'salto de {salto:.1f}° > {SALTO_MAX_DEG:g}°: partir el movimiento'
+    return None
+
+
+class Simulado:
+    """Robot ficticio para probar el flujo sin red (FK del proyecto)."""
+    module_version = 'simulado'
+
+    def __init__(self, q):
+        self.q = list(q)
+
+    def joints(self):
+        return [list(self.q), [9e9] * 6]
+
+    velocidad = 10
+
+    def pinza(self, senal, valor):
+        return valor
+
+    def velocidad_actual(self):
+        return self.velocidad
+
+    def mover(self, q):
+        self.q = list(q)
+        return {'max_error_deg': 0.}
+
+    def leer_punta(self, punta_mm):
+        p, inc = fk_punta(self.q, punta_mm)
+        return p, inc, p, [1., 0., 0., 0.], list(self.q)
+
+
+class Real:
+    def __init__(self, sesion, base, modulo, velocidad=10):
+        from irb120_control.rws_mover import Mover
+        import requests
+        self.sesion, self.base, self.velocidad = sesion, base, velocidad
+        self.m = Mover(sesion, base, session_factory=requests.Session, modulo=modulo)
+        ident = self.m.connect()
+        self.module_version = self.m.module_version
+        print(f"Controlador {ident['name']} | RobotWare {ident['rwversionname']} | módulo {self.m.module_version}")
+        self.parar_keeper = self.m.start_keeper()
+        from irb120_control.celda_profinet.rws_io import RwsIo
+        self.io = RwsIo(sesion, base, 'DeviceNet', 'd652', 4.)
+
+    def pinza(self, senal, valor):
+        with self.m.lock:
+            self.io.escribir(senal, valor)
+            time.sleep(0.3)
+            return self.io.leer_senal(senal)
+
+    def joints(self):
+        with self.m.lock:
+            return self.m.joints()
+
+    def problemas(self):
+        with self.m.lock:
+            return self.m.ready(self.m.status())
+
+    def velocidad_actual(self):
+        with self.m.lock:
+            return self.m.num('pcVelPct')
+
+    def mover(self, q):
+        with self.m.lock:
+            if int(round(self.m.num('pcVelPct'))) != self.velocidad:
+                self.m.set_speed(self.velocidad)
+            if int(round(self.m.num('pcVelPct'))) != self.velocidad:
+                raise RuntimeError('no se pudo fijar la velocidad baja; no se mueve')
+            goal = [list(q), [9e9] * 6]
+            return self.m.move_to(goal, self.m.step_limit() if hasattr(self.m, 'step_limit') else 40., 120.)
+
+    def leer_punta(self, punta_mm):
+        from irb120_vision.toque_robot import leer
+        with self.m.lock:
+            brida, q, ejes = leer(self.sesion, self.base)
+        p, inc = punta(brida, q, punta_mm)
+        return p, inc, brida, q, ejes
+
+    def arrancar_si_hace_falta(self, entrada=input):
+        """Como `brazo sesion` en AUTO: el FlexPendant no deja «PP a rutina» en AUTO, así que la PC pone el PP en
+        LabJointRws/ServidorPC y arranca RAPID (con el «si» del operador); luego el operador pulsa «Iniciar»."""
+        with self.m.lock:
+            st = self.m.status()
+        if st['opmode'] != 'AUTO' or st['execution'] == 'running':
+            return
+        r = entrada('RAPID detenido. ¿Arrancar ServidorPC desde la PC (PP a LabJointRws/ServidorPC + Start)? '
+                    'Escribe «si»: ').strip().lower()
+        if r not in ('si', 'sí'):
+            print('No se arrancó. Sin servidor no se puede mover.')
+            return
+        with self.m.lock:
+            self.m.start_server(echo=print)
+        print('RAPID arrancado: pulsa «Iniciar» en el FlexPendant (tienes 120 s).')
+        for _ in range(240):
+            time.sleep(0.5)
+            if not self.problemas():
+                print('ServidorPC ACTIVO: listo para recibir órdenes.')
+                return
+        print('ServidorPC sigue sin estar activo:', '; '.join(self.problemas()))
+
+    def cerrar(self):
+        self.parar_keeper.set()
+        try:
+            self.m.rmmp.close()
+        except Exception:
+            pass
+        try:
+            from irb120_control.rws_mover import logout
+            logout(self.m)
+        except Exception:
+            pass
+
+
+def responder(ruta, fila):
+    fila = {'fecha': datetime.now().isoformat(timespec='seconds'), **fila}
+    with ruta.open('a', encoding='utf-8') as f:
+        f.write(json.dumps(fila, ensure_ascii=False) + '\n')
+
+
+def registrar_toque(ruta, etiqueta, p, inc, brida, q, ejes, punta_mm):
+    fila = {'fecha': datetime.now().isoformat(timespec='seconds'), 'etiqueta': etiqueta,
+            'X': round(p[0], 2), 'Y': round(p[1], 2), 'Z': round(p[2], 2),
+            'brida_x': round(brida[0], 2), 'brida_y': round(brida[1], 2), 'brida_z': round(brida[2], 2),
+            'qw': q[0], 'qx': q[1], 'qy': q[2], 'qz': q[3], 'inclinacion_deg': round(inc, 2), 'punta_mm': punta_mm}
+    fila.update({f'j{i + 1}': (None if ejes is None else round(ejes[i], 3)) for i in range(6)})
+    guardar(ruta, fila)
+
+
+def tramo_z_min(qa, qb, punta_mm, n=12):
+    """Z mínima de la punta en la interpolación articular qa→qb (MoveAbsJ)."""
+    return min(fk_punta([a + (b - a) * k / n for a, b in zip(qa, qb)], punta_mm)[0][2] for k in range(n + 1))
+
+
+def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada):
+    """Valida la secuencia entera (saltos, límites y piso de Z en todo el recorrido), pide UN «si» y la ejecuta."""
+    ident, pasos = d.get('id'), d.get('secuencia') or []
+    z_piso = d.get('z_min')
+    if not isinstance(z_piso, (int, float)):
+        return {'id': ident, 'resultado': 'rechazada', 'motivo': 'la secuencia necesita z_min (piso de la punta, mm)'}
+    actual = robot.joints()[0]
+    previo, zmin, zmax, resumen = actual, 1e9, -1e9, []
+    for i, paso in enumerate(pasos, 1):
+        if 'pinza' in paso:
+            pz = paso['pinza']
+            if not (isinstance(pz, dict) and str(pz.get('senal', '')).startswith('DO') and pz.get('valor') in (0, 1)):
+                return {'id': ident, 'resultado': 'rechazada', 'motivo': f'paso {i}: pinza inválida {pz!r}'}
+            resumen.append(f'    {i:2d}. PINZA {pz["senal"]} = {pz["valor"]}' + (f'  [espera {paso["pausa_s"]} s]' if paso.get('pausa_s') else ''))
+            continue
+        q = paso.get('q')
+        motivo = validar(q, previo)
+        if motivo:
+            return {'id': ident, 'resultado': 'rechazada', 'motivo': f'paso {i}: {motivo}'}
+        zt = tramo_z_min(previo, q, punta_mm)
+        p, inc = fk_punta(q, punta_mm)
+        if zt < z_piso:
+            return {'id': ident, 'resultado': 'rechazada', 'motivo': f'paso {i}: la punta bajaría a Z={zt:.0f} < piso {z_piso}'}
+        zmin, zmax = min(zmin, zt), max(zmax, p[2])
+        resumen.append(f'    {i:2d}. punta X={p[0]:.0f} Y={p[1]:.0f} Z={p[2]:.0f} incl {inc:.0f}°'
+                       + (f'  [guarda «{paso["registrar"]}»]' if paso.get('registrar') else '')
+                       + (f'  [espera {paso["pausa_s"]} s]' if paso.get('pausa_s') else ''))
+        previo = q
+    if not pasos:
+        return {'id': ident, 'resultado': 'rechazada', 'motivo': 'secuencia vacía'}
+    print(f'\n[{ident}] SECUENCIA: {d.get("nota", "")}')
+    print('\n'.join(resumen))
+    print(f'  {len(pasos)} órdenes; la punta va entre Z={zmin:.0f} y {zmax:.0f} mm (piso {z_piso}); '
+          f'velocidad {robot.velocidad} % ({2.5 * robot.velocidad:.0f} mm/s). Paro de emergencia a mano.')
+    try:
+        r = entrada('  ¿Ejecutar la secuencia completa? Escribe «si»: ').strip().lower()
+    except EOFError:
+        r = ''
+    if r not in ('si', 'sí'):
+        print('  No se movió.')
+        return {'id': ident, 'resultado': 'no_confirmada', 'respuesta': r}
+    hechos = []
+    for i, paso in enumerate(pasos, 1):
+        problemas = robot.problemas() if hasattr(robot, 'problemas') else []
+        if problemas:
+            print(f'  paso {i}: NO LISTO: ' + '; '.join(problemas))
+            return {'id': ident, 'resultado': 'error', 'paso': i, 'motivo': problemas, 'hechos': hechos}
+        if 'pinza' in paso:
+            try:
+                leido = robot.pinza(paso['pinza']['senal'], paso['pinza']['valor'])
+            except Exception as exc:
+                print(f'  paso {i}: PINZA DETENIDO: {exc}')
+                return {'id': ident, 'resultado': 'error', 'paso': i, 'motivo': str(exc), 'hechos': hechos}
+            print(f'  paso {i}/{len(pasos)} pinza {paso["pinza"]["senal"]} = {leido}')
+            hechos.append({'paso': i, 'pinza': paso['pinza'], 'leido': leido})
+            if paso.get('pausa_s'):
+                time.sleep(min(float(paso['pausa_s']), 30.))
+            continue
+        try:
+            robot.mover(paso['q'])
+            p, inc, brida, qq, ejes = robot.leer_punta(punta_mm)
+        except Exception as exc:
+            print(f'  paso {i}: DETENIDO: {exc}')
+            return {'id': ident, 'resultado': 'error', 'paso': i, 'motivo': str(exc), 'hechos': hechos}
+        print(f'  paso {i}/{len(pasos)} LLEGADA: punta X={p[0]:.1f} Y={p[1]:.1f} Z={p[2]:.1f} incl {inc:.1f}°')
+        hechos.append({'paso': i, 'punta': p, 'inclinacion': inc, 'ejes': ejes})
+        if paso.get('registrar'):
+            registrar_toque(toques, str(paso['registrar']), p, inc, brida, qq, ejes, punta_mm)
+        if paso.get('pausa_s'):
+            time.sleep(min(float(paso['pausa_s']), 30.))
+    return {'id': ident, 'resultado': 'llegada', 'hechos': hechos}
+
+
+def omitir_resto(lineas, hechos, res, motivo):
+    """Tras un error o una negativa, las propuestas que ya estaban en la cola se descartan (se replanifican)."""
+    for linea in lineas:
+        try:
+            d = json.loads(linea)
+        except ValueError:
+            continue
+        if d.get('id') not in hechos:
+            hechos.add(d.get('id'))
+            responder(res, {'id': d.get('id'), 'resultado': 'omitida', 'motivo': motivo})
+            print(f'[{d.get("id")}] omitida: {motivo}')
+
+
+def bucle(robot, carpeta, punta_mm, entrada=input, periodo=0.5):
+    cola, res, toques = carpeta / COLA, carpeta / RESULTADOS, carpeta / NOMBRE_TOQUES
+    hechos = set()
+    if res.exists():
+        for linea in res.read_text(encoding='utf-8').splitlines():
+            try:
+                hechos.add(json.loads(linea)['id'])
+            except (ValueError, KeyError):
+                pass
+    print(f'Esperando propuestas en {cola} (Ctrl-C para salir).')
+    while True:
+        lineas = cola.read_text(encoding='utf-8').splitlines() if cola.exists() else []
+        pendiente = None
+        for linea in lineas:
+            if not linea.strip():
+                continue
+            try:
+                d = json.loads(linea)
+            except ValueError:
+                continue
+            if d.get('id') not in hechos:
+                pendiente = d
+                break
+        if pendiente is None:
+            time.sleep(periodo)
+            continue
+        ident = pendiente.get('id')
+        hechos.add(ident)
+        if 'leer' in pendiente:
+            p, inc, brida, q, ejes = robot.leer_punta(punta_mm)
+            registrar_toque(toques, str(pendiente['leer']), p, inc, brida, q, ejes, punta_mm)
+            print(f'[{ident}] leído «{pendiente["leer"]}»: punta X={p[0]:.1f} Y={p[1]:.1f} Z={p[2]:.1f} inclinación {inc:.1f}°')
+            responder(res, {'id': ident, 'resultado': 'leido', 'punta': p, 'inclinacion': inc, 'ejes': ejes})
+            continue
+        if 'pinza' in pendiente:
+            pz = pendiente['pinza']
+            if not (isinstance(pz, dict) and str(pz.get('senal', '')).startswith('DO') and pz.get('valor') in (0, 1)):
+                responder(res, {'id': ident, 'resultado': 'rechazada', 'motivo': f'pinza inválida {pz!r}'})
+                continue
+            print(f'\n[{ident}] PINZA: escribir {pz["senal"]} = {pz["valor"]}. {pendiente.get("nota", "")}')
+            print('  Mueve aire y dedos: manos lejos de la pinza.')
+            try:
+                r = entrada('  ¿Escribir la señal? Escribe «si»: ').strip().lower()
+            except EOFError:
+                r = ''
+            if r not in ('si', 'sí'):
+                print('  No se escribió.')
+                responder(res, {'id': ident, 'resultado': 'no_confirmada', 'respuesta': r})
+                continue
+            try:
+                leido = robot.pinza(pz['senal'], pz['valor'])
+                print(f'  {pz["senal"]} leído = {leido}')
+                responder(res, {'id': ident, 'resultado': 'escrita', 'leido': leido})
+            except Exception as exc:
+                print(f'  DETENIDO: {exc}')
+                responder(res, {'id': ident, 'resultado': 'error', 'motivo': str(exc)})
+            continue
+        if 'secuencia' in pendiente:
+            fila = ejecutar_secuencia(robot, pendiente, toques, res, punta_mm, entrada)
+            if fila['resultado'] == 'rechazada':
+                print(f'\n[{ident}] RECHAZADA sin preguntar: {fila["motivo"]}')
+            responder(res, fila)
+            if fila['resultado'] != 'llegada':
+                omitir_resto(lineas, hechos, res, 'la secuencia anterior no terminó')
+            continue
+        problemas = robot.problemas() if hasattr(robot, 'problemas') else []
+        if problemas:
+            print(f'\n[{ident}] NO LISTO, no se pregunta: ' + '; '.join(problemas))
+            responder(res, {'id': ident, 'resultado': 'no_listo', 'motivo': problemas})
+            omitir_resto(lineas, hechos, res, 'el robot no estaba listo')
+            continue
+        actual = robot.joints()[0]
+        q = pendiente.get('q')
+        motivo = validar(q, actual)
+        if motivo:
+            print(f'\n[{ident}] RECHAZADA sin preguntar: {motivo}')
+            responder(res, {'id': ident, 'resultado': 'rechazada', 'motivo': motivo})
+            omitir_resto(lineas, hechos, res, 'propuesta anterior rechazada')
+            continue
+        prev, inc = fk_punta(q, punta_mm)
+        ahora, inc0 = fk_punta(actual, punta_mm)
+        salto = max(abs(a - b) for a, b in zip(q, actual))
+        print(f'\n[{ident}] {pendiente.get("nota", "")}')
+        print('  ejes ahora  : ' + ' '.join(f'{v:7.2f}' for v in actual))
+        print('  ejes destino: ' + ' '.join(f'{v:7.2f}' for v in q) + f'   (salto máx {salto:.1f}°)')
+        print(f'  punta ahora X={ahora[0]:.0f} Y={ahora[1]:.0f} Z={ahora[2]:.0f} → destino X={prev[0]:.0f} '
+              f'Y={prev[1]:.0f} Z={prev[2]:.0f} mm (inclinación {inc:.0f}°)')
+        print(f'  velocidad: se fija {robot.velocidad} % de vMax ({2.5 * robot.velocidad:.0f} mm/s, '
+              f'{0.6 * robot.velocidad:.0f}°/s); ahora pcVelPct={robot.velocidad_actual():g}')
+        try:
+            r = entrada('  ¿Mover? Escribe «si» para mover, cualquier otra cosa para saltar: ').strip().lower()
+        except EOFError:
+            r = ''
+        if r not in ('si', 'sí'):
+            print('  No se movió.')
+            responder(res, {'id': ident, 'resultado': 'no_confirmada', 'respuesta': r})
+            omitir_resto(lineas, hechos, res, 'el operador no confirmó la anterior')
+            continue
+        try:
+            out = robot.mover(q)
+        except Exception as exc:
+            print(f'  DETENIDO: {exc}')
+            responder(res, {'id': ident, 'resultado': 'error', 'motivo': str(exc)})
+            omitir_resto(lineas, hechos, res, 'error en la anterior')
+            continue
+        llegada = robot.joints()[0]
+        fila = {'id': ident, 'resultado': 'llegada', 'ejes': llegada,
+                'error_max_deg': out.get('max_error_deg') if isinstance(out, dict) else None}
+        try:
+            p, inc, brida, qq, ejes = robot.leer_punta(punta_mm)
+            fila.update(punta=p, inclinacion=inc)
+            print(f'  LLEGADA: punta X={p[0]:.1f} Y={p[1]:.1f} Z={p[2]:.1f} mm, inclinación {inc:.1f}°')
+            if pendiente.get('registrar'):
+                registrar_toque(toques, str(pendiente['registrar']), p, inc, brida, qq, ejes, punta_mm)
+                print(f'  guardado «{pendiente["registrar"]}» en {toques.name}')
+        except Exception as exc:
+            print(f'  llegó, pero no se pudo leer la punta: {exc}')
+        responder(res, fila)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--perfil', type=Path, required=True)
+    ap.add_argument('--host', default='192.168.125.1')
+    ap.add_argument('--user', default='Default User')
+    ap.add_argument('--modulo', choices=('v4', 'v5'), default='v4')
+    ap.add_argument('--punta-mm', type=float, default=168.)
+    ap.add_argument('--velocidad', type=int, default=10, choices=range(1, 31), metavar='1-30',
+                    help='%% de vMax (250 mm/s) que se fija antes de cada orden; por defecto 10')
+    args = ap.parse_args(argv)
+    carpeta = args.perfil.resolve().parent
+    import requests
+    from requests.auth import HTTPDigestAuth
+    clave = getpass.getpass(f'Contraseña RWS de "{args.user}" (no se guarda): ')
+    robot = None
+    try:
+        with requests.Session() as s:
+            s.trust_env = False
+            s.auth = HTTPDigestAuth(args.user, clave)
+            del clave
+            robot = Real(s, f'http://{args.host}', args.modulo, args.velocidad)
+            robot.arrancar_si_hace_falta()
+            for p in robot.problemas():
+                print('FALTA:', p)
+            bucle(robot, carpeta, args.punta_mm)
+    except KeyboardInterrupt:
+        print('\nSalida en la PC. Esto NO detiene el robot: Stop en el FlexPendant.')
+    finally:
+        if robot is not None:
+            robot.cerrar()
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

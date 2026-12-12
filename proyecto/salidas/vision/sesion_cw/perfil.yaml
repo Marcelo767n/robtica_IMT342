@@ -34,3 +34,7 @@ lectura:
   iou_estabilidad_min: 0.85
   edad_cuadro_max_ms: 300
   plazo_local_s: 3.0
+# 12/12: con la cámara y la cinta de hoy (Z=295) el cubo de CW queda en X≈516: la pinza vertical no llega;
+# se prueba vertical y, si no, inclinada hacia afuera (como la calibración, que usó 35°).
+agarre:
+  inclinaciones_deg: [0, 15, 30, 35, 45]

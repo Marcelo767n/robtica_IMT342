@@ -479,6 +479,18 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.banco "$@" ;;
+  vision-toque)
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.toque_robot --host "$host" "$@" ;;
+  vision-cola)
+    export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.mover_cola --host "$host" "$@" ;;
+  vision-aruco-vivo)
+    export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.aruco_vivo "$@" ;;
   vision-ros)
     source /opt/ros/jazzy/setup.bash
     if [[ -f "$here/install/local_setup.bash" ]]; then

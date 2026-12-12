@@ -255,3 +255,58 @@ Lazo con los nodos ROS reales (`brazo celda --simulado --color camara`, PLC simu
 simulado y `brazo vision demo --rviz`), 190 s: negro 2/2 retiradas (≈ 46 s cada retiro, 13 órdenes al
 brazo), blanco 5/5 a CW, pelota roja 6/6 `no_seguro` (sin_objeto), sin cámara → `no_seguro` (sin_camara).
 El PLC real debe esperar el retiro más de 45 s + el movimiento (`t_retiro`).
+
+## 12 de diciembre de 2026 (mesa real: robot + cámara, sin el programa del PLC)
+
+### Enlace y herramientas nuevas
+- IRC5 en 192.168.125.1 (RWS 80) tras conectar el cable; PC por DHCP en .203; PLC .30 y HMI .67 visibles.
+  Módulo cargado: `servidor_v4_auto` (AUTO). En AUTO el FlexPendant no deja «PP a rutina»: lo hace la PC
+  (`start_server`) y el operador pulsa «Iniciar». `pcVelPct` estaba en 55 %: la cola lo fija en 10 % (25 mm/s).
+- `brazo vision-cola` (`mover_cola.py`): movimientos propuestos por archivo, confirmados con «si» en la terminal
+  (una contraseña por sesión). Secuencias con un solo «si», validadas antes (salto ≤ 30° por paso, piso de Z
+  de la punta en todo el recorrido articular). También escribe DO de pinza con «si».
+- `brazo vision-toque` (`toque_robot.py`): lectura de la punta por RWS (solo lectura).
+- `brazo vision calibrar-robot capturar|redetectar|resolver` (`calib_robot.py`): calibración cámara–base con
+  el propio robot como patrón. Marca = las dos puntas azules de la pinza inclinada 35° (`--color puntas`);
+  ajuste solvePnP RANSAC con focal buscada y punto principal al centro (el DLT de 11 parámetros daba 2–19 mm).
+- `brazo vision aruco registrar|recalibrar` (`aruco_cw.py`) y `brazo vision-aruco-vivo` (vista web 8092).
+
+### Medido (con el robot, sin cinta métrica)
+- FK del proyecto = robtarget del IRC5 (brida z 451,7 mm en ambos; w3: punta prevista 493 / leída 493,1).
+- **Altura de la cinta: Z = 295 mm** en base_link. Bajando la punta (168 mm, inclinada 30°) sobre el cubo negro
+  de 50 mm: a Z = 350 quedó ≈ 5 mm sobre la tapa (operador, a ojo) → tapa 345. La visión, ya calibrada, dio
+  z_tapa = 345,0 con el modelo de catálogo (IoU 0,89).
+- Brida → puntas: 168 mm (CAD; el usuario lo confirmó).
+- Alcance: pinza vertical no llega al cubo en X ≈ 516–526; inclinada 30° sí (perfil: `agarre.inclinaciones_deg`).
+
+### Calibración cámara–base (válida solo mientras la cámara no se mueva)
+| intento | puntos (ajuste/reserva) | reserva medio / máx | nota |
+| --- | --- | --- | --- |
+| cal_c | 18 / 7 | 0,71 / 1,74 mm | luego la cámara se movió 11 px al pegar ArUco |
+| cal_d | 17 / 6 | 0,72 / 1,74 mm | luego la reubicaron |
+| cal_e | 17 / 4 | 0,57 / 1,01 mm | luego se movió sola (soporte flojo) |
+| **cal_f** | **20 / 6** | **0,50 / 0,82 mm** | **vigente** (`sesion_cw/cinta_base.yaml`, `camara_robot.yaml`, f = 740 px) |
+
+Comprobación independiente con cal_f: las puntas vistas por la cámara sobre el cubo quedaron a 0,7 / 1,7 mm
+de la punta que da el robot.
+
+### Visión → robot (real)
+- `brazo vision cw` con cal_f: cubo negro detenido en X = 525,8, Y = 108,2, tapa 345; agarre alcanzable a 30°;
+  `listo = True` (sin bloqueos). Recuadro con el sensor blanco de CW al lado: `area_contraria_px: 1500`.
+- v_aprox1 / v_aprox2 / v_baja: la pinza fue sola a la aproximación calculada por la visión y bajó hasta
+  1 cm sobre la tapa sin tocar. **El operador vio las puntas centradas sobre el cubo.**
+
+### ArUco (DICT_4X4_50, 50 mm; PDF en `salidas/vision/aruco/`)
+- Pegados 3 (IDs 1, 3, 5). Registrados con cal_e y otra vez con cal_f: alturas 148/254/129 y 146/261/126 mm
+  (coinciden desde dos vistas: placas a distinta altura). Recalibrando **solo con los ArUco** las fotos de la
+  posición cal_e: 1,5–2,8 mm frente a la calibración con robot en la zona del cubo.
+- Limitación: el brazo tapa el ID 3 cuando está sobre el cubo → quedan 2 (se exigen 3). PENDIENTE: un 4.º
+  marcador donde el brazo no pase y recalibrar con el robot apartado.
+
+### PENDIENTE
+- **Pinza: ninguna DO0–DO15 (DeviceNet d652) cambia el aire.** DO0–DO7 y DO8–DO15 escritas y leídas de vuelta;
+  la electroválvula de entrada (a AIR 2) da aire continuo → pinza siempre cerrada (49 mm < cubo 50: no puede
+  bajar a agarrar). DO2 era la pinza en el programa de ajedrez (respaldo 16/11) pero no mueve esta. Revisar a
+  qué está cableada la electroválvula (¿24 V de salidas de la d652? ¿PLC?).
+- Soporte de la cámara firme (se movió 4 veces) y 4.º ArUco; verificar alturas de los ArUco tocándolos.
+- Postura `dejar`, zona prohibida, PLC (sin cambios hoy).

@@ -46,3 +46,10 @@ salidas/egm/
 
 # Informes de `brazo celda-prueba` (regenerables)
 /salidas/celda_prueba/
+# 12/12: fotos y colas de la calibración con el robot (pesadas o propias de la sesión); en git solo los YAML
+/salidas/vision/sesion_cw/calib_robot*/
+/salidas/vision/sesion_cw/calib_robot_pixeles.csv
+/salidas/vision/sesion_cw/calib_robot_resultado.png
+/salidas/vision/sesion_cw/cola_*.jsonl
+/salidas/vision/sesion_cw/*.bak
+/salidas/vision/sesion_cw/toques_robot.csv
