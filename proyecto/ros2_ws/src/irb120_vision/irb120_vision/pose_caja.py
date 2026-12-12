@@ -258,6 +258,10 @@ class ConfigAgarre:
     # Medio de los dedos respecto del eje del TCP, en x, y de la herramienta (mm). 12/12, robot real: (−0,03; 1,71),
     # hallado bajando entre dos roces (a3 y c3) con el cubo de 50 mm; sin él un dedo pisa el borde (holgura ~1 mm).
     desfase_dedos_mm: tuple = (0., 0.)
+    # True: la inclinación se hace alrededor de la línea de los dedos (y de la herramienta), que queda horizontal y
+    # paralela a la normal de las caras de la caja; False: alrededor de la horizontal perpendicular a la radial (12/12:
+    # con la caja girada 45° los dedos quedaban ~4° fuera de las caras y uno más bajo que el otro).
+    inclinar_sobre_dedos: bool = False
     referencia_grados: tuple = (0., 0., 0., 0., 0., 0.)   # solo ordena ramas del IK; no cambia la alcanzabilidad
 
     def __post_init__(self):
@@ -270,6 +274,8 @@ class ConfigAgarre:
             if not isinstance(v, (list, tuple)) or len(v) != k or not all(_num(x) for x in v):
                 raise ValueError(f'agarre.{n} debe ser una lista de {k} números')
             setattr(self, n, tuple(float(x) for x in v))
+        if not isinstance(self.inclinar_sobre_dedos, bool):
+            raise ValueError('agarre.inclinar_sobre_dedos debe ser true o false')
         inc = self.inclinaciones_deg
         if not isinstance(inc, (list, tuple)) or not inc or not all(_num(x) and abs(x) <= 60 for x in inc):
             raise ValueError('agarre.inclinaciones_deg debe ser una lista no vacía de ángulos (|a| <= 60)')
@@ -340,8 +346,16 @@ def _dist_ang(a, b):
 
 
 def orientacion_tcp(cfg, yaw_deg, x, y, inclinacion_deg):
-    """rpy del TCP: Rz(yaw) · R(cfg.rpy) y luego inclinación hacia afuera en el plano vertical radial."""
+    """rpy del TCP: Rz(yaw) · R(cfg.rpy) y luego inclinación hacia afuera (en el plano vertical radial o, con
+    cfg.inclinar_sobre_dedos, alrededor de la línea de los dedos, que así queda horizontal y alineada con la caja)."""
     R = _Rz(math.radians(yaw_deg)) @ _rpy_a_R(*cfg.rpy_deg)
+    if inclinacion_deg and getattr(cfg, 'inclinar_sobre_dedos', False):
+        eje = R[:, 1] / np.linalg.norm(R[:, 1])          # línea de cierre de los dedos (horizontal con la pinza vertical)
+        radial = np.array([x, y, 0.]) / (math.hypot(x, y) or 1.)
+        candidatas = [_rodrigues(tuple(eje), sg * math.radians(inclinacion_deg)) @ R for sg in (1., -1.)]
+        # la que lleva las puntas (eje z de la herramienta, hacia abajo) hacia afuera de la base
+        R = max(candidatas, key=lambda M: float(M[:, 2] @ radial))
+        return _R_a_rpy(R)
     if inclinacion_deg:
         phi = math.atan2(y, x)
         R = _rodrigues((-math.sin(phi), math.cos(phi), 0.), -math.radians(inclinacion_deg)) @ R
