@@ -205,6 +205,50 @@ class TestTF(unittest.TestCase):
         np.testing.assert_allclose(M.matriz_rpy(0, 0, 90) @ [1, 0, 0], [0, 1, 0], atol=1e-12)
 
 
+class TestAruco(unittest.TestCase):
+    E = {1: np.array([[500., 0, 295], [550, 0, 295], [550, -50, 295], [500, -50, 295]]),
+         4: np.array([[600., 100, 300], [650, 100, 300], [650, 50, 310], [600, 50, 310]])}   # el 4 está inclinado
+
+    def test_placas_en_las_esquinas_con_color_y_texto(self):
+        marcas = M.marcas_aruco(self.E, usados=(1,))
+        placa = {m.id: m for m in marcas if m.ns == 'aruco_placa'}
+        self.assertEqual(sorted(placa), [1, 4])
+        self.assertEqual(placa[1].tipo, M.TRIANGULOS)
+        self.assertEqual(len(placa[1].puntos), 12)
+        self.assertEqual(placa[1].color, M.ARUCO_VISTO)
+        self.assertEqual(placa[4].color, M.ARUCO_NO_VISTO)
+        for i, m in placa.items():       # los vértices son las esquinas (m) más 1 mm a lo sumo a lo largo de la normal
+            P = np.array(m.puntos) * 1000.
+            d = np.linalg.norm(P[:, None, :] - self.E[i][None], axis=2).min(1)
+            self.assertLess(d.max(), M.ESPESOR_ARUCO_MM + 1e-6)
+        textos = {m.id: m.texto for m in marcas if m.ns == 'aruco_id'}
+        self.assertEqual(textos, {1: 'ID 1', 4: 'ID 4'})
+        self.assertTrue(all(m.vida_s == 0. for m in marcas))
+
+    def test_placa_inclinada_sigue_el_plano(self):
+        P = np.array([m.puntos for m in M.marcas_aruco({4: self.E[4]}) if m.ns == 'aruco_placa'][0]) * 1000.
+        n = M._normal_placa(self.E[4])
+        self.assertGreater(n[2], 0.)
+        np.testing.assert_allclose((P[:3] - self.E[4][:3]) @ n, M.ESPESOR_ARUCO_MM, atol=1e-6)
+
+    def test_etiqueta_estado(self):
+        t, c = M.etiqueta_aruco({'estado': 'ok', 'origen': 'aruco_auto', 'rms_px': .42, 'ultima': '2026-12-12T10:31:07'})
+        self.assertEqual(t, 'ARUCO | origen aruco_auto | rms 0.42 px | 2026-12-12 10:31 | ok')
+        self.assertEqual(c[1], .85)
+        t, c = M.etiqueta_aruco({'estado': 'rechazada: rms alto', 'origen': 'robot', 'rms_px': None, 'ultima': None})
+        self.assertIn('sin recalibrar', t)
+        self.assertEqual(c[0], 1.)
+        self.assertEqual(M.etiqueta_aruco({'estado': 'esperando marcadores'})[1][1], .5)
+
+    def test_escena_aruco(self):
+        marcas = M.escena_aruco(self.E, {'estado': 'ok', 'origen': 'robot', 'calibrados': [4]})
+        self.assertEqual({m.ns for m in marcas}, {'aruco_placa', 'aruco_borde', 'aruco_id', 'aruco_estado'})
+        verde = {m.id for m in marcas if m.ns == 'aruco_placa' and m.color == M.ARUCO_VISTO}
+        self.assertEqual(verde, {4})
+        self.assertEqual(M.escena_aruco({}, {}), [])
+        self.assertTrue(all(k.accion == M.ADD for k in marcas))
+
+
 class TestMensajes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -229,6 +273,13 @@ class TestMensajes(unittest.TestCase):
         self.assertAlmostEqual(t.transform.translation.z, 0.9)
         self.assertAlmostEqual(t.transform.rotation.x ** 2 + t.transform.rotation.y ** 2 + t.transform.rotation.z ** 2
                                + t.transform.rotation.w ** 2, 1.)
+
+    def test_escena_con_aruco(self):
+        E = TestAruco.E
+        ma = M.marcadores_escena(calib(), PERFIL_PX, (E, {'estado': 'ok'}))
+        ns = {m.ns for m in ma.markers}
+        self.assertTrue({'celda_rotulo', 'aruco_placa', 'aruco_estado'} <= ns)
+        self.assertEqual(M.TRIANGULOS, next(m.type for m in ma.markers if m.ns == 'aruco_placa'))
 
     def test_escena_array(self):
         ma = M.marcadores_escena(calib(), PERFIL_PX)

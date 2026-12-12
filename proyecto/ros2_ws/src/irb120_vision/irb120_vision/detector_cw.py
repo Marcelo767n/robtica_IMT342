@@ -86,8 +86,12 @@ class ResultadoCW:
 
 
 class DetectorCW:
-    def __init__(self, params):
+    def __init__(self, params, fondo_bgr=None):
+        """`fondo_bgr`: foto cruda de la cámara fija (referencia_camara.png). Lo blanco PEQUEÑO que ya está en ella (sensor
+        de CW, guarda, tornillos: < la mitad del área mínima de caja) se ignora en la máscara de blanco; sin eso una caja
+        blanca junto al sensor se une con él y sale «toca_borde» (12/12). Una caja entera en el fondo no se excluye."""
         self.p = params
+        self.blanco_fijo = None
         self.lut = None if params.balance_bgr is None else np.stack(
             [np.clip(np.arange(256) * b, 0, 255).round().astype(np.uint8) for b in params.balance_bgr], 1).reshape(1, 256, 3)
         self.pol = None
@@ -98,6 +102,21 @@ class DetectorCW:
             cv2.fillPoly(self.mascara, [self.pol - [self.x0, self.y0]], 255)
             self.borde = np.zeros((self.h, self.w), bool)
             self.borde[:, :3] = self.borde[:, -3:] = True
+            if fondo_bgr is not None and fondo_bgr.shape[0] >= self.y0 + self.h and fondo_bgr.shape[1] >= self.x0 + self.w:
+                self.blanco_fijo = self._blanco_fijo(fondo_bgr)
+
+    def _lab(self, bgr):
+        rec = bgr[self.y0:self.y0 + self.h, self.x0:self.x0 + self.w]
+        rec = cv2.LUT(rec, self.lut) if self.lut is not None else rec
+        lab = cv2.cvtColor(cv2.GaussianBlur(rec, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.int16)
+        return lab[..., 0] * 100 / 255, np.hypot(lab[..., 1] - 128, lab[..., 2] - 128)
+
+    def _blanco_fijo(self, fondo_bgr):
+        L, C = self._lab(fondo_bgr)
+        m = cv2.bitwise_and(((L > self.p.L_blanco_min) & (C < self.p.croma_blanco_max)).astype(np.uint8) * 255, self.mascara)
+        n, et, st, _ = cv2.connectedComponentsWithStats(m)
+        chicos = np.isin(et, [i for i in range(1, n) if st[i, 4] < 0.5 * self.p.area_min_px])
+        return cv2.dilate(chicos.astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
 
     def _componente(self, m, L, C):
         m = cv2.bitwise_and(m.astype(np.uint8) * 255, self.mascara)
@@ -123,13 +142,11 @@ class DetectorCW:
         if bgr.shape[0] < self.y0 + self.h or bgr.shape[1] < self.x0 + self.w or self.x0 < 0 or self.y0 < 0:
             raise ValueError(f'el polígono no cabe en la imagen {bgr.shape[1]}x{bgr.shape[0]}')
         p = self.p
-        rec = bgr[self.y0:self.y0 + self.h, self.x0:self.x0 + self.w]
-        rec = cv2.LUT(rec, self.lut) if self.lut is not None else rec
-        lab = cv2.cvtColor(cv2.GaussianBlur(rec, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.int16)
-        L = lab[..., 0] * 100 / 255
-        C = np.hypot(lab[..., 1] - 128, lab[..., 2] - 128)
-        comp = {'negro': self._componente(L < p.L_negro_max, L, C),
-                'blanco': self._componente((L > p.L_blanco_min) & (C < p.croma_blanco_max), L, C)}
+        L, C = self._lab(bgr)
+        blanco = (L > p.L_blanco_min) & (C < p.croma_blanco_max)
+        if self.blanco_fijo is not None:
+            blanco &= ~self.blanco_fijo
+        comp = {'negro': self._componente(L < p.L_negro_max, L, C), 'blanco': self._componente(blanco, L, C)}
         a = {k: v['area'] if v else 0 for k, v in comp.items()}
 
         def res(clase, motivo, k=None):

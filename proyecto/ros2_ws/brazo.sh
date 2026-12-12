@@ -33,6 +33,10 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh instalar-auto   v5 que acepta modo AUTO         (llave AUTO, motores OFF, con autorización)
 
   TODO EN UNO (jueves)
+    ./brazo.sh sistema         CELDA CON VISIÓN COMPLETA, SIMULADA: ventana de calibración ArUco, RViz + panel,
+                               nodos + PLC simulado y visión CW con cámara simulada (cajas en otras posiciones:
+                               --cajas "x,y,yaw,negro|blanco" ...; con la PS Eye: --camara-real)
+    ./brazo.sh sistema --real  lo mismo en la mesa real (IRC5 con servidor v4, PLC, PS Eye); pide la contraseña RWS
     ./brazo.sh sesion          una contraseña: comprueba el enlace, guía AUTO (llave, módulo, Motors On,
                                arranque, «Iniciar») y abre RViz + panel + Estudio de trayectorias
     ./brazo.sh sesion --simulado  la misma sesión SIN robot (prueba): RViz + panel + Estudio, robot ficticio
@@ -491,6 +495,13 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.aruco_vivo "$@" ;;
+  sistema)
+    # Sistema completo (calibración ArUco + RViz/panel + celda + visión). Simulado por defecto; --real para la mesa.
+    exec bash "$here/sistema.sh" "$@" ;;
+  vision-simular-camara)
+    export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.camara_sim "$@" ;;
   vision-ros)
     source /opt/ros/jazzy/setup.bash
     if [[ -f "$here/install/local_setup.bash" ]]; then

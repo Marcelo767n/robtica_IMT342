@@ -141,11 +141,13 @@ def anotar(bgr, pol, res, estado, calib=None, pose=None, lut=None):
 
 
 class SesionCW(Sesion):
-    def __init__(self, fuente, params, base, calib=None, cajas=None, cfg_agarre=None, referencia=None, simulado=False):
-        """`calib` (CalibracionCinta) activa la pose de la caja; `referencia` es la imagen gris de la cámara fija."""
+    def __init__(self, fuente, params, base, calib=None, cajas=None, cfg_agarre=None, referencia=None, simulado=False, autocalib=None, fondo_bgr=None):
+        """`calib` (CalibracionCinta) activa la pose de la caja; `referencia` es la imagen gris de la cámara fija;
+        `autocalib` (AutoCalibAruco) recalibra con los ArUco cuando la cámara se mueve."""
         super().__init__(fuente, {}, base)
         self.params, self.base = params, Path(base)
-        self.detector, self.voto = DetectorCW(params), VotoCW(params)
+        self.fondo_bgr = fondo_bgr          # foto cruda de la cámara fija: lo blanco pequeño de ella se ignora (sensor de CW)
+        self.detector, self.voto = DetectorCW(params, fondo_bgr), VotoCW(params)
         self.pagina = PAGINA_CW
         self.res, self.info, self.ms, self.areas, self.dim, self.error_poligono = None, {}, 0., None, None, None
         self.calib, self.simulado = calib, simulado
@@ -153,6 +155,7 @@ class SesionCW(Sesion):
         self.cfg_agarre = cfg_agarre or ConfigAgarre()
         self.referencia = referencia
         self.suavizador = SuavizadorPose(5)
+        self.autocalib, self.al_recalibrar = autocalib, []   # al_recalibrar: funciones(calib) que avisan del cambio (PuenteRviz)
         self.enviador, self._vueltas = None, 0     # enviador: lo instala PuenteRviz (botón «Enviar al buzón»)
         self.token_confirmar = secrets.token_hex(8)   # solo lo lee la página (/estado): una página ajena no puede confirmar
         self.confirmador, self.celda = None, None  # PuenteRviz: botón «Confirmar retiro» y estado de la celda
@@ -177,7 +180,7 @@ class SesionCW(Sesion):
 
     def _aplicar(self, params):
         with self.cond:
-            self.params, self.detector, self.voto = params, DetectorCW(params), VotoCW(params)
+            self.params, self.detector, self.voto = params, DetectorCW(params, self.fondo_bgr), VotoCW(params)
             self.res, self.info = None, {}
             self.mov_det, self.mov = self._crear_movimiento(), None
 
@@ -203,6 +206,8 @@ class SesionCW(Sesion):
                         err = str(exc)
                 sello = time.monotonic()
                 pose, agarre, mov, err_pose = self._paso_pose(crudo, res, info, sello) if det is self.detector else (None,) * 4
+                if self._paso_autocalib(crudo, mov):          # calibración nueva: lo calculado con la anterior ya no vale
+                    pose, agarre, mov, err_pose = None, None, self.mov, self.error_pose
                 ok, jpg = cv2.imencode('.jpg', anotar(crudo, self.params.poligono_px, res, info, self.calib, pose, det.lut),
                                        [cv2.IMWRITE_JPEG_QUALITY, 80])
                 with self.cond:
@@ -224,6 +229,40 @@ class SesionCW(Sesion):
             self.parar.set()
             with self.cond:
                 self.cond.notify_all()
+
+    def _paso_autocalib(self, crudo, mov):
+        """Deja que la autocalibración con ArUco mire el cuadro; si acepta una calibración nueva la aplica y la guarda (True)."""
+        if self.autocalib is None or self.calib is None:
+            return False
+        res = self.autocalib.paso(crudo, mov)
+        if res is None:
+            return False
+        self.aplicar_calibracion(res.cal, res.crudo)
+        self._msg(self.autocalib.guardar(res))
+        return True
+
+    def aplicar_calibracion(self, cal, crudo):
+        """Cambia la calibración en caliente: pose y suavizado se descartan, y el detector de movimiento se rehace con `crudo`
+        (cuadro BGR crudo) como referencia nueva. Solo la llama el hilo del bucle."""
+        ref = cv2.cvtColor(crudo, cv2.COLOR_BGR2GRAY)
+        with self.cond:
+            self.calib, self.referencia, self.error_pose = cal, ref, None
+            self.fondo_bgr, self.detector = crudo, DetectorCW(self.params, crudo)
+            self.pose = self.agarre = self.sello_pose = None
+            self.mov_det = self._crear_movimiento()
+            self.mov = self.mov_det.medir(ref) if self.mov_det is not None else None
+            self.t_mov = time.monotonic()
+        self.suavizador.reiniciar()
+        self.t_pose = 0.
+        for aviso in self.al_recalibrar:
+            try:
+                aviso(cal)
+            except Exception as exc:   # un fallo del puente no debe parar la sesión
+                self._msg(f'Aviso de recalibración falló: {exc}')
+
+    def datos_aruco(self):
+        """(marcadores registrados, estado de la autocalibración) para la escena de RViz; None sin autocalibración."""
+        return None if self.autocalib is None else (self.autocalib.marcadores, dict(self.autocalib.estado))
 
     def _si_reinicio_fuente(self):
         """Al volver al principio de una ráfaga/video en bucle, olvida voto, pose y suavizado (el objeto «salta»)."""
@@ -300,7 +339,7 @@ class SesionCW(Sesion):
                 params = self.params.con(area_min_px=round(0.6 * a), area_max_px=round(1.6 * a))
                 guardar_recuadro(self.base, {'area_referencia_px': round(a), 'area_min_px': params.area_min_px,
                                              'area_max_px': params.area_max_px})
-                self.params, self.detector, self.voto = params, DetectorCW(params), VotoCW(params)
+                self.params, self.detector, self.voto = params, DetectorCW(params, self.fondo_bgr), VotoCW(params)
                 self._msg(f'Área de referencia {a:.0f} px: area_min {params.area_min_px}, area_max {params.area_max_px}')
             except (ValueError, OSError) as exc:
                 self._msg(f'No se guardó el área: {exc}')
@@ -338,6 +377,10 @@ class SesionCW(Sesion):
             if self.confirmador is None:
                 return self._msg('Sin RViz: lanza con --rviz para poder confirmar el retiro')
             return self._msg(self.confirmador())
+        if ruta == '/recalibrar_aruco':
+            if self.autocalib is None:
+                return self._msg('Autocalibración con ArUco desactivada (faltan marcadores_aruco.yaml/camara_robot.yaml o --sin-autocalib)')
+            return self._msg(self.autocalib.pedir())
         if ruta == '/area_ref':
             with self.cond:
                 self.areas = [] if self.areas is None else None
@@ -355,6 +398,7 @@ class SesionCW(Sesion):
                  'ik': None if calib is None else (self.error_ik or 'ok'),
                  'camara_movida': None if snap['movimiento'] is None else snap['movimiento'].movida,
                  'camara_xy_supuesta': None if calib is None else calib.camara_xy_supuesta, 'rviz': self.enviador is not None,
+                 'aruco': None if self.autocalib is None else dict(self.autocalib.estado),
                  'celda': None if self.celda is None else self.celda(), 'token': self.token_confirmar,
                  'pose': None if pose is None else {
                      'nombre': pose.nombre, 'x': round(pose.centro_base_mm[0], 1), 'y': round(pose.centro_base_mm[1], 1),
@@ -389,9 +433,10 @@ button{margin:2px;padding:6px 10px}pre{background:#111;padding:8px;min-height:12
 <div id="v"><img id="img" src="/flujo" draggable="false"><canvas id="cv"></canvas></div><div>
 <button onclick="dib()">Dibujar recuadro</button><button onclick="a('/area_ref')">Área de referencia</button>
 <button id="bp" onclick="modoPunto()">Puntos de calibración</button>
+<button id="ba" onclick="a('/recalibrar_aruco')" style="display:none" title="Recalibra la cámara con los ArUco registrados si se ven 3 quietos">Recalibrar con ArUco</button>
 <button id="be" onclick="a('/enviar')" style="display:none" title="Publica UNA pose de aproximación en el buzón del panel; no mueve el robot">Enviar al buzón</button>
 <button id="bc" onclick="if(confirm('¿Confirmas que el robot retire la caja negra? El brazo se moverá.'))a('/confirmar_retiro?t='+tok)" style="display:none" title="Autoriza UN retiro de caja negra que la celda esté esperando; el brazo se mueve">Confirmar retiro</button>
-<button onclick="a('/salir')">Salir (q)</button></div><pre id="t"></pre><pre id="p"></pre>
+<button onclick="a('/salir')">Salir (q)</button></div><pre id="t"></pre><pre id="p"></pre><pre id="ar" style="min-height:2em;font-size:14px"></pre>
 <script>
 const im=document.getElementById('img'),cv=document.getElementById('cv'),t=document.getElementById('t');
 let pts=null,mp=false,tok='';
@@ -418,6 +463,9 @@ setInterval(()=>fetch('/estado').then(r=>r.json()).then(s=>{
  '  L* '+f(s.L,1)+'  croma '+f(s.croma,1)+'\\nmotivo '+f(s.motivo)+'  detenido '+f(s.detenido)+'  posición '+
  (s.posicion?s.posicion.map(v=>v.toFixed(1)).join(', '):'-')+'\\nfps '+s.fps+'  cómputo '+s.ms+' ms  área '+s.area_min+'..'+s.area_max+
  (s.midiendo!==null?'\\nmidiendo área: '+s.midiendo+'/25':'')+(s.error?'\\n'+s.error:'')+'\\n'+s.mensaje+(s.activo?'':'\\n[sesión terminada]')+(mp?'\\nMODO PUNTOS: clic en un punto de la cinta cuya X, Y de base conozcas':'');
+ const ar=s.aruco,ba=document.getElementById('ba');ba.style.display=ar?'':'none';
+ document.getElementById('ar').innerHTML=ar?('ArUco: <span class="'+(ar.estado=='ok'?'bien':'mal')+'">'+esc(ar.estado)+'</span>  vistos '+esc(ar.vistos.join(','))+
+ ' de '+esc(ar.registrados.join(','))+'  origen '+esc(ar.origen)+'  rms '+f(ar.rms_px,2)+' px  última '+f(ar.ultima)+(ar.detalle?'\\n'+esc(ar.detalle):'')):'ArUco: autocalibración desactivada';
  tok=s.token;const be=document.getElementById('be');be.style.display=s.rviz?'':'none';be.disabled=!s.listo;
  const bc=document.getElementById('bc');bc.style.display=s.rviz?'':'none';bc.disabled=!(s.celda&&s.celda.espera_confirmacion);bc.style.background=bc.disabled?'':'#c60';
  const p=document.getElementById('p'),q=s.pose,g=s.agarre,c=s.calibracion;
@@ -441,6 +489,30 @@ def _dominio_y_simulado(args):
     return dominio, bool(getattr(args, 'simulado', False)) and dominio != 120
 
 
+def _crear_autocalib(args, base, calib):
+    """AutoCalibAruco si hay calibración, marcadores registrados y camara_robot.yaml junto al perfil; si no, None (con el motivo impreso)."""
+    from .autocalib_aruco import AutoCalibAruco
+    if getattr(args, 'sin_autocalib', False):
+        return None
+    motivo = None
+    if calib is None:
+        motivo = 'no hay calibración de cinta'
+    elif getattr(args, 'calibracion', None):
+        motivo = 'se usa --calibracion (se guardaría en otro sitio)'
+    else:
+        try:
+            ac = AutoCalibAruco.desde_carpeta(base, calib)
+            if getattr(args, 'video', None) or getattr(args, 'rafaga', None):
+                ac.escribir = False      # cuadros grabados o simulados: nunca sobrescribir la calibración real
+            print(f'Autocalibración con ArUco activa: registrados {sorted(ac.marcadores)}; recalibra sola si la cámara se mueve '
+                  f'(o con el botón «Recalibrar con ArUco»); --sin-autocalib la desactiva')
+            return ac
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            motivo = str(exc)
+    print(f'Autocalibración con ArUco desactivada: {motivo}')
+    return None
+
+
 def vista_cw(args):
     from .camara import CamaraV4L2
     from .perfil import cargar
@@ -462,11 +534,12 @@ def vista_cw(args):
     calib = CalibracionCinta.cargar(ruta_cal) if Path(ruta_cal).is_file() else None
     if rviz and calib is None:
         raise ValueError('--rviz necesita una calibración de cinta (cinta_base.yaml o --calibracion)')
-    referencia = None
+    referencia = fondo_bgr = None
     if calib is not None:
         ref = base / NOMBRE_REFERENCIA
         if ref.is_file():
             referencia = cv2.imread(str(ref), cv2.IMREAD_GRAYSCALE)
+            fondo_bgr = cv2.imread(str(ref))
             if referencia is None or list(referencia.shape[1::-1]) != calib.resolucion_px:
                 raise ValueError(f'{ref} no se lee o no mide {calib.resolucion_px[0]}x{calib.resolucion_px[1]}')
         print(f'Calibración de cinta {calib.estado.upper()} ({ruta_cal})' + ('' if referencia is not None else '; sin referencia_camara.png: la cámara queda sin verificar'))
@@ -479,11 +552,13 @@ def vista_cw(args):
     res = captura.get('resolucion_px')
     if params.poligono_px and res and any(not (0 <= x < res[0] and 0 <= y < res[1]) for x, y in params.poligono_px):
         print(f'Aviso: el polígono sale de la imagen {res[0]}x{res[1]}; vuelve a dibujar el recuadro')
-    sesion = SesionCW(fuente, params, base, calib, cajas_desde_perfil(perfil), ConfigAgarre.desde_perfil(perfil), referencia, simulado)
+    autocalib = _crear_autocalib(args, base, calib)
+    sesion = SesionCW(fuente, params, base, calib, cajas_desde_perfil(perfil), ConfigAgarre.desde_perfil(perfil), referencia, simulado, autocalib, fondo_bgr)
     puente = None
     if rviz:
         from .puente_rviz import PuenteRviz   # rclpy solo aquí: sin --rviz no hace falta ROS
         puente = PuenteRviz(sesion, dominio, calib, perfil).iniciar()
+        sesion.al_recalibrar.append(puente.actualizar_calibracion)
         print(f'RViz: marcadores en /irb120/vision/objeto, escena en /irb120/vision/escena, imagen en /irb120/vision/imagen_anotada '
               f'(dominio {dominio}{", SIMULADO" if simulado else ""})')
     # Cierre limpio con Ctrl+C, `timeout` o kill. SIGINT se instala a mano: una orden lanzada en segundo plano desde un

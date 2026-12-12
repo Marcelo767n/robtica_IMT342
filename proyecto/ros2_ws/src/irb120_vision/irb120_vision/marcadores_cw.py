@@ -16,7 +16,7 @@ TOPICO_TF_STATIC = '/irb120/control/tf_static'
 MARCO_BASE, MARCO_CAMARA = 'base_link', 'camara_cw'
 
 # Constantes de visualization_msgs/Marker (fijas por la definición del mensaje)
-ARROW, CUBE, SPHERE, CYLINDER, LINE_STRIP, LINE_LIST, TEXT, MALLA = 0, 1, 2, 3, 4, 5, 9, 10
+ARROW, CUBE, SPHERE, CYLINDER, LINE_STRIP, LINE_LIST, TEXT, MALLA, TRIANGULOS = 0, 1, 2, 3, 4, 5, 9, 10, 11
 ADD, DELETE, DELETEALL = 0, 2, 3
 
 VIDA_S = 1.0                 # lifetime de cada marcador: si el nodo muere, la caja desaparece sola
@@ -28,6 +28,8 @@ GROSOR_CINTA_MM, MARGEN_MESA_MM = 40., 40.
 COLORES_CAJA = {'negro': (0.05, 0.05, 0.05, 1.), 'blanco': (0.97, 0.97, 0.97, 1.), 'no_seguro': (1., 0.85, 0.05, 1.)}
 GRIS_VIEJO = (0.55, 0.55, 0.55, 0.35)
 VERDE, ROJO = (0.1, 0.8, 0.2, 0.45), (0.9, 0.1, 0.1, 0.45)
+ARUCO_VISTO, ARUCO_NO_VISTO = (0.1, 0.85, 0.25, 0.9), (0.6, 0.6, 0.6, 0.8)
+ESPESOR_ARUCO_MM = 1.
 
 
 @dataclass
@@ -328,6 +330,53 @@ def escena_celda(calib, perfil_px):
     return marcas
 
 
+def _normal_placa(E):
+    """Normal unitaria (con +Z) del cuadrado de esquinas E (4, 3)."""
+    n = np.cross(E[2] - E[0], E[3] - E[1])
+    n = n / (np.linalg.norm(n) or 1.)
+    return n if n[2] >= 0 else -n
+
+
+def marcas_aruco(marcadores, usados=()):
+    """Placa fina (dos triángulos por cara) en las 4 esquinas 3D de cada ArUco registrado, su borde y su id.
+
+    marcadores: {id: (4, 3) mm en base_link}; usados: ids vistos en la última recalibración (verde; el resto gris)."""
+    marcas = []
+    for i, E in sorted(marcadores.items()):
+        E = np.asarray(E, float).reshape(4, 3)
+        n = _normal_placa(E)
+        P = [_m(p + n * ESPESOR_ARUCO_MM) for p in E]
+        tri = [P[0], P[1], P[2], P[0], P[2], P[3]]
+        visto = i in usados
+        marcas.append(Marca('aruco_placa', int(i), TRIANGULOS, ADD, escala=(1., 1., 1.), color=ARUCO_VISTO if visto else ARUCO_NO_VISTO,
+                            puntos=tri + tri[::-1]))
+        marcas.append(Marca('aruco_borde', int(i), LINE_STRIP, ADD, escala=(0.002, 0., 0.), color=(0.05, 0.05, 0.05, 1.), puntos=P + [P[0]]))
+        marcas.append(Marca('aruco_id', int(i), TEXT, ADD, _m(E.mean(0) + n * 30.), escala=(0., 0., 0.03),
+                            color=(1., 1., 1., 1.) if visto else (0.8, 0.8, 0.8, 1.), texto=f'ID {i}'))
+    return marcas
+
+
+def etiqueta_aruco(estado):
+    """(texto, color) del rótulo de la calibración con ArUco: origen, rms, fecha y estado (`estado` = AutoCalibAruco.estado)."""
+    est = str(estado.get('estado', ''))
+    rms, ultima = estado.get('rms_px'), estado.get('ultima')
+    partes = ['ARUCO', f"origen {estado.get('origen', '?')}", 'rms ' + ('-' if rms is None else f'{rms:.2f} px'),
+              str(ultima).replace('T', ' ')[:16] if ultima else 'sin recalibrar', est]
+    color = (0.1, 0.85, 0.2, 1.) if est == 'ok' else (1., 0.5, 0.05, 1.) if est.startswith('esperando') else (1., 0.1, 0.1, 1.)
+    return ' | '.join(partes), color
+
+
+def escena_aruco(marcadores, estado):
+    """Marcas de los ArUco registrados (verdes los de la última recalibración) y el rótulo del estado, sobre ellos."""
+    if not marcadores:
+        return []
+    marcas = marcas_aruco(marcadores, estado.get('calibrados') or ())
+    c = np.vstack([np.asarray(E, float).reshape(4, 3) for E in marcadores.values()]).mean(0)
+    texto, color = etiqueta_aruco(estado)
+    marcas.append(Marca('aruco_estado', 0, TEXT, ADD, _m((c[0], c[1], c[2] + 150.)), escala=(0., 0., 0.03), color=color, texto=texto))
+    return marcas
+
+
 # --- Mensajes ROS (importación perezosa) ------------------------------------------------
 
 def a_marker_array(marcas, marco=MARCO_BASE):
@@ -360,9 +409,9 @@ def marcadores_caja(inst, ahora):
     return a_marker_array(marcas_caja(inst, ahora))
 
 
-def marcadores_escena(calib, perfil_px):
-    """MarkerArray de la celda para /irb120/vision/escena (TRANSIENT_LOCAL)."""
-    return a_marker_array(escena_celda(calib, perfil_px))
+def marcadores_escena(calib, perfil_px, aruco=None):
+    """MarkerArray de la celda para /irb120/vision/escena (TRANSIENT_LOCAL); `aruco` = (marcadores, estado) añade los ArUco."""
+    return a_marker_array(escena_celda(calib, perfil_px) + (escena_aruco(*aruco) if aruco else []))
 
 
 def mensaje_tf(calib, sello=None):

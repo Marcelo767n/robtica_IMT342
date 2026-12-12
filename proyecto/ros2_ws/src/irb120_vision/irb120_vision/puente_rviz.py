@@ -119,6 +119,7 @@ class PuenteRviz:
         self.ejecutor.add_node(self.nodo)
         self.hilo = threading.Thread(target=self._girar, daemon=True, name='puente_rviz')
         self._cerrado = False
+        self._clave_aruco = self._datos_aruco()[1]
         self._publicar_estatico()
         self.nodo.create_timer(PERIODO_S, self._tick)
         sesion.enviador = self.enviar
@@ -157,9 +158,23 @@ class PuenteRviz:
         self.cerrar()
 
     # --- publicación -----------------------------------------------------------------
+    def _datos_aruco(self):
+        """((marcadores, estado) o None, clave que cambia cuando hay que redibujar los ArUco de la escena)."""
+        datos = getattr(self.sesion, 'datos_aruco', lambda: None)()
+        if not datos:
+            return None, None
+        e = datos[1]
+        return datos, (e.get('estado'), e.get('ultima'), tuple(e.get('calibrados') or ()))
+
     def _publicar_estatico(self):
         self.pub_tf.publish(mensaje_tf(self.calib, self.nodo.get_clock().now().to_msg()))
-        self.pub_escena.publish(marcadores_escena(self.calib, self.celda_px))
+        self.pub_escena.publish(marcadores_escena(self.calib, self.celda_px, self._datos_aruco()[0]))
+
+    def actualizar_calibracion(self, calib):
+        """La sesión cambió de calibración (recalibración con ArUco): TF y escena nuevas."""
+        self.calib = calib
+        self._clave_aruco = self._datos_aruco()[1]
+        self._publicar_estatico()
 
     def _anotar_defecto(self, inst):
         from .vista_cw import anotar
@@ -187,6 +202,10 @@ class PuenteRviz:
         try:
             inst = self.sesion.instantanea()
             ahora = time.monotonic()
+            clave = self._datos_aruco()[1]
+            if clave != self._clave_aruco:
+                self._clave_aruco = clave
+                self._publicar_estatico()
             self._seq += 1
             self.pub_lectura.publish(self._String(data=json.dumps(lectura_dict(inst, ahora, self._seq))))
             self.pub_objeto.publish(marcadores_caja(inst, ahora))

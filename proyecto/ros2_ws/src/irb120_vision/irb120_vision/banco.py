@@ -545,6 +545,7 @@ def main(argv=None):
     vista_cw.add_argument('--rviz', action='store_true', help='publica caja, celda e imagen para RViz (necesita ROS; brazo.sh lo carga)')
     vista_cw.add_argument('--dominio', type=int, help='dominio ROS con --rviz (por defecto 121 = simulado; 120 = robot real, exige calibración medida)')
     vista_cw.add_argument('--simulado', action='store_true', help='sesión simulada: relaja los bloqueos de calibración provisional y cámara sin verificar')
+    vista_cw.add_argument('--sin-autocalib', action='store_true', help='no recalibrar sola con los ArUco registrados cuando la cámara se mueve')
     demo = sub.add_parser('demo', help='Reproduce una toma del dataset con calibración provisional de demostración (simulado)')
     demo.add_argument('--toma', default='mov_negro_02', help='carpeta de la toma dentro del dataset (por defecto mov_negro_02)')
     demo.add_argument('--dataset', type=Path, help='carpeta del dataset (por defecto salidas/vision/dataset_2026-12-09)')

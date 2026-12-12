@@ -279,6 +279,19 @@ def _respaldo(ruta):
         shutil.copy2(ruta, ruta.with_name(f'{ruta.stem}_{datetime.datetime.now():%Y%m%d_%H%M%S}{ruta.suffix}.bak'))
 
 
+def escribir_calibracion(base, cam, cal, z_cinta, crudo, origen='aruco'):
+    """Escribe cinta_base.yaml, camara_robot.yaml y referencia_camara.png en `base` con copia .bak con sello de fecha de cada uno.
+    `crudo` es el cuadro BGR crudo que queda como referencia de cámara fija. Devuelve (ruta_cinta, ruta_ref, ruta_cam)."""
+    base = Path(base)
+    ruta_cinta, ruta_cam, ruta_ref = base / NOMBRE_CALIBRACION, base / NOMBRE_CAMARA, base / NOMBRE_REFERENCIA
+    for r in (ruta_cinta, ruta_cam, ruta_ref):
+        _respaldo(r)
+    cal.guardar(ruta_cinta)
+    guardar_camara(cam, ruta_cam, {'z_cinta_mm': float(z_cinta), 'fecha': cal.fecha, 'origen': origen})
+    cv2.imwrite(str(ruta_ref), crudo)
+    return ruta_cinta, ruta_ref, ruta_cam
+
+
 def _cuadros(args, perfil):
     """Imágenes BGR: de --imagen (repetible) o de la cámara (mismo acceso que calib_robot.capturar), con el balance del perfil.
     Devuelve (cuadros con balance, mediana cruda para guardar como referencia)."""
@@ -339,11 +352,8 @@ def aruco(args):
     if not args.escribir:
         print('Vista previa: no se escribió nada (usa --escribir para guardar cinta_base.yaml, camara_robot.yaml y referencia_camara.png).')
         return 0
-    ruta_cinta, ruta_ref = base / NOMBRE_CALIBRACION, base / NOMBRE_REFERENCIA
-    for r in (ruta_cinta, ruta_cam, ruta_ref):
-        _respaldo(r)
-    print(f'Calibración {cal.estado.upper()} guardada en {cal.guardar(ruta_cinta)}')
-    print(f'Cámara completa en {guardar_camara(cam, ruta_cam, {"z_cinta_mm": float(z_cinta), "fecha": cal.fecha, "origen": "aruco"})}')
-    cv2.imwrite(str(ruta_ref), crudo)
+    ruta_cinta, ruta_ref, _ = escribir_calibracion(base, cam, cal, z_cinta, crudo)
+    print(f'Calibración {cal.estado.upper()} guardada en {ruta_cinta}')
+    print(f'Cámara completa en {ruta_cam}')
     print(f'Referencia de cámara fija en {ruta_ref}')
     return 0

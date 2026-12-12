@@ -332,3 +332,14 @@ de la punta que da el robot.
   baja de los dedos a Z = 320) sin tocar**. El desfase sirvió en otra posición y con otra calibración, lo que
   apunta a que es de la pinza. Falta probar con el cubo girado (yaw ≠ 0–3°).
 - `area_contraria_px` va en la sección `cw:` del perfil (el recuadro_cw.yaml no lo lee).
+
+### 12/12 (tarde): sistema final, solo simulación
+- Agarre girado: con `inclinar_sobre_dedos: true` los dedos quedan horizontales y a 0,0° de las caras para cualquier
+  giro (antes, a −44°: 4,0° fuera y un dedo ~20 mm más bajo, lo que vio el usuario en la posición 3).
+- `brazo sistema` / `sistema.sh`: comprobaciones → cámara (real o simulada) → ventana de calibración ArUco (8092) →
+  celda (RViz + panel + nodos + PLC) → visión CW (8091) con autocalibración ArUco y escena en RViz.
+- Cámara simulada (`brazo vision-simular-camara`): cubos proyectados con la cámara calibrada sobre la foto real.
+  Ciclo simulado completo: negra −44° y negra 3° retiradas, blanca 20° al PLC; poses a ≤ 1 mm / 1°.
+- Detector: lo blanco pequeño del fondo (sensor de CW) se excluye; una caja blanca junto al sensor ya no sale «parcial».
+- Incidente corregido: la autocalibración en simulación sobrescribió la calibración real (0,8 mm y la foto de
+  referencia); se restauró desde git y ahora con video/ráfaga/--imagen solo recalibra en memoria.
