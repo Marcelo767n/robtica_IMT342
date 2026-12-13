@@ -241,6 +241,36 @@ def escribir(ruta, props):
             f.write(json.dumps(p, ensure_ascii=True) + '\n')
 
 
+def anteponer_traslado(props, desde, piso=400., maximo=25., punta_mm=168.):
+    """13/12: agrega al comienzo de la aproximación un traslado articular desde la postura `desde` (p. ej. la posición
+    inicial, todo en 0) hasta el primer q, en tramos <= `maximo` grados y con la punta siempre sobre `piso` mm. La pinza
+    (si hay paso de abrir) se abre antes del traslado. Devuelve el número de tramos añadidos."""
+    aprox = props[0]
+    qs = [p for p in aprox['secuencia'] if 'q' in p]
+    if not qs:
+        raise ErrorPropuesta('la aproximación no tiene posturas')
+    tramos, q, zmin = [], list(desde), float('inf')
+    for qi in _interpolar(list(desde), qs[0]['q'], maximo)[:-1]:
+        qi = _redondear(qi)
+        motivo = M.validar(qi, q)
+        if motivo:
+            raise ErrorPropuesta(f'traslado: {motivo}')
+        zmin = min(zmin, M.tramo_z_min(q, qi, punta_mm))
+        tramos.append({'q': qi})
+        q = qi
+    motivo = M.validar(qs[0]['q'], q)
+    if motivo:
+        raise ErrorPropuesta(f'traslado (último tramo): {motivo}')
+    zmin = min(zmin, M.tramo_z_min(q, qs[0]['q'], punta_mm))
+    if zmin < piso:
+        raise ErrorPropuesta(f'traslado: la punta bajaría a Z={zmin:.1f} < {piso:.0f} mm')
+    i = aprox['secuencia'].index(qs[0])
+    aprox['secuencia'][i:i] = tramos
+    aprox['z_min'] = min(aprox['z_min'], int(zmin) - 2)
+    aprox['nota'] += f' Antes: traslado desde {list(desde)} en {len(tramos) + 1} tramos.'
+    return len(tramos)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--x', type=float, required=True, help='X de la caja en base_link (mm)')
@@ -264,6 +294,8 @@ def main(argv=None):
     ap.add_argument('--pausa-s', type=float, default=1.)
     ap.add_argument('--prefijo', default='ret')
     ap.add_argument('--escribir', type=Path, metavar='RUTA', help='agrega las propuestas a este cola_movimientos.jsonl')
+    ap.add_argument('--desde', type=float, nargs=6, metavar=('J1', 'J2', 'J3', 'J4', 'J5', 'J6'),
+                    help='antepone un traslado en tramos de 25° desde esta postura (p. ej. 0 0 0 0 0 0) hasta la aproximación')
     a = ap.parse_args(argv)
     avisos = []
     try:
@@ -279,6 +311,8 @@ def main(argv=None):
                          paso_mm=a.paso_mm, z_seguridad=a.z_seguridad, margen_cinta=a.margen_cinta,
                          q_previa=a.q_previa, cfg=cfg, celda=cargar_celda(a.celda), senal=a.senal,
                          cerrar_con=a.cerrar_con, pausa_s=a.pausa_s, prefijo=a.prefijo, avisos=avisos)
+        if a.desde is not None:
+            anteponer_traslado(props, a.desde, piso=a.z_tapa + 40.)
         if a.escribir:
             escribir(a.escribir, props)
     except (ErrorPropuesta, ValueError) as exc:

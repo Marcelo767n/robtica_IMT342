@@ -129,5 +129,35 @@ class Propuestas(unittest.TestCase):
             M.time.sleep = dormir
 
 
+
+
+class TestTraslado(unittest.TestCase):
+    """13/12: traslado desde la posición inicial (todo en 0) hasta la aproximación, en tramos <= 25°."""
+
+    def test_desde_cero(self):
+        from irb120_vision import mover_cola as M
+        from irb120_vision.proponer_retiro import anteponer_traslado, proponer
+        props = proponer(532.9, 93.3, -15., aprox_mm=60., cfg=_cfg_traslado(), celda={})
+        n = anteponer_traslado(props, [0, 0, 0, 0, 0, 0], piso=385.)
+        self.assertGreaterEqual(n, 4)
+        qs = [p['q'] for p in props[0]['secuencia'] if 'q' in p]
+        q = [0.] * 6
+        for qi in qs:
+            self.assertIsNone(M.validar(qi, q))
+            q = qi
+        self.assertGreaterEqual(props[0]['z_min'], 380)
+
+    def test_piso(self):
+        from irb120_vision.proponer_retiro import ErrorPropuesta, anteponer_traslado, proponer
+        props = proponer(532.9, 93.3, -15., aprox_mm=60., cfg=_cfg_traslado(), celda={})
+        with self.assertRaises(ErrorPropuesta):
+            anteponer_traslado(props, [0, 0, 0, 0, 0, 0], piso=700.)
+
+
+def _cfg_traslado():
+    from irb120_vision import pose_caja as PC
+    return PC.ConfigAgarre(**{**PC.ConfigAgarre().__dict__, 'inclinaciones_deg': (30.,)})
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -54,6 +54,20 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
 - Arrancar la mesa: panel en AUTO (no FORZADO), «Falla: sin caja» ≥ 20000 ms, soltar la emergencia, **después**
   RESET y luego marcha. Sin probar: negra, no segura, cíclico (CX), `brazo celda` con ROS y el robot. La tabla de
   E/S exportada en `plc_s7_1200/bloques_tia_2026-12-08` tiene direcciones viejas: no cargarla al PLC.
+## Estado al 13 de diciembre de 2026 (lo último; el 12/12 sigue abajo)
+
+- **Visión CW industrial (en vivo, mesa real):** presencia contra la CW vacía (`fondo_cw.png`, botón «Fondo: CW vacía»),
+  lo que no es negro ni blanco = `no_seguro`, decisión enganchada hasta que se vacía, geometría solo con el color de la
+  caja, cubo negro girado por núcleo negro, recalibraciones ArUco < 1 mm ignoradas. Exposición 70, recuadro x 290–500 ×
+  y 200–395. Evaluador con ráfagas reales: `./brazo.sh vision-evaluar-cw` (cifras en MEDICIONES_CELDA.md, 13/12).
+- **Pinza = DO7** (DeviceNet/d652): 1 cierra, 0 abre; ya en `celda_profinet.yaml`.
+- **Robot: BLOQUEADO por cuentarrevoluciones mal contados** (batería del SMB con fallo 38215; no apagar el controlador).
+  Mañana: alinear las marcas de los 6 ejes con precisión, actualizar, y verificar con la cámara:
+  `./brazo.sh vision-proponer-retiro --x X --y Y --yaw G --aprox-mm 60 --desde 0 0 0 0 0 0 --escribir
+  ../salidas/vision/sesion_cw/cola_movimientos.jsonl` (solo la primera propuesta, «aprox»): la pinza debe verse en la
+  cámara 60 mm sobre el cubo. Recién entonces las bajadas de 5 mm, DO7 = 1 y subir. Faltan también `dejar` y
+  `fuera_de_zona`/espera visible en la cámara.
+
 ## Estado al 12 de diciembre de 2026: visión + robot probados en la mesa; sistema final listo en simulación
 
 Rama: **`vision`** (no fusionada; sin push). Prompt listo para una sesión nueva centrada en el brazo:

@@ -408,3 +408,31 @@ croma_blanco_max 15 → 25 (el cubo blanco real mide croma ≈ 17), frac_negra_m
 laterales sombreadas del cubo blanco salen amarillentas), relleno medido sobre la envolvente convexa, y los componentes
 pegados (< 25 px) al principal no cuentan como «otro objeto». Límite conocido: la silueta del cubo blanco solo incluye la
 cara superior y parte de las laterales (las sombreadas se confunden con la sombra de la cinta).
+
+### 13/12: visión en vivo, pinza y robot (mesa real)
+- **Cámara:** con exposición 130 el 47 % de los píxeles saturaba el rojo (imagen amarilla, negro como «mezcla»):
+  `perfil.yaml` → `exposicion: 70` (7,6 % saturado; tapa negra L ≈ 12). Copia: `perfil_20261213_antes_exposicion.yaml.bak`.
+- **Recuadro CW ampliado** a x 290–500, y 200–395 (+ margen 30 px), área 3000–16000 px (`recuadro_cw.yaml`; copia
+  `recuadro_cw_20261213_antes_ampliar.yaml.bak`). Con el anterior el cubo blanco quedaba fuera (38,7 % → 100 %).
+- **Fondo propio de la CW vacía** `fondo_cw.png` (botón «Fondo: CW vacía»). La autocalibración ArUco ya no lo reemplaza
+  (antes lo hacía con el cubo o una mano dentro); si la cámara se mueve ≤ 15 px se traslada, si no se invalida y avisa.
+- **Geometría para el robot** (contorno, centro, rectángulo) solo con los píxeles del color de la caja: sin sombra, sensor
+  ni cables. **Cubo negro girado** (caras laterales iluminadas, L 25–40, fracción negra 0,57): se acepta por su núcleo
+  negro macizo ≥ 2500 px sin color vivo pegado → ráfaga real girada 100 % negro, 0 cambios.
+- **Recalibraciones ArUco** que mueven la CW < 1 mm ya no se aplican (el soporte vibra ~3 px y cada una borraba la pose).
+- **Ráfagas reales etiquetadas** (`salidas/vision/sesion_cw/rafagas/`, 16 × 100 cuadros; etiquetas por rangos en el yaml
+  del worktree de Claude): vacía 98,6 %, negro 96,7 %, blanco 100 %, color/objeto 100 % no_seguro, 0 negro/blanco falsos
+  fuera de «mano» y 0 cambios de decisión con el objeto quieto. Pose en vivo con el cubo quieto: X 532,5 ± 0,3,
+  Y 93,2 ± 0,1 mm, yaw −15°.
+- **Pinza: DO7 (DeviceNet/d652, dirección 10).** Diagnóstico: `not simulated`, `phstate=valid`, unidad `running`. Con la
+  cola: **DO7 = 1 CIERRA, DO7 = 0 ABRE** (piloto apagado). Fijado en `celda_profinet.yaml` (`pinza.senal: DO7`,
+  `valor_cerrar: 1`).
+- **Robot: cuentarrevoluciones perdidos.** Registro del IRC5: 20032 «Cuentarrevoluciones no actualizado» y, al
+  actualizar, 38215 «Fallo de supervisión de batería» en los 6 ejes → **batería del SMB agotada o desconectada**: hay
+  que cambiarla (encargado del laboratorio); mientras tanto, no apagar el controlador. La primera actualización se hizo
+  con la base girada ~90° (la pinza apareció fuera de la imagen). Tras corregir el eje 1, la verificación en alto
+  (punta FK en X 533, Y 95, Z 410) se vio con la cámara en X ≈ 450–470, Y ≈ −70…+15 mm (según la altura): ~80 mm hacia el
+  robot y ~12–15° de giro → **siguen mal contados el eje 1 y probablemente el 2 o el 3**. PENDIENTE (14/12): alinear
+  exactamente las marcas de los 6 ejes (margen ≈ ½ vuelta de motor) y actualizar; luego verificación en alto.
+- **Cola:** un «si» tecleado con la cola en espera confirmó la propuesta siguiente; ahora `mover_cola.preguntar` descarta
+  lo tecleado antes de cada pregunta (una respuesta «sisi» no mueve nada).
