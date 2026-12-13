@@ -24,7 +24,7 @@ MUESTRAS_AREA = 25
 PERIODO_POSE_S = 0.2
 PERIODO_MOVIMIENTO_S = 1.0
 NOMBRE_FONDO_CW = 'fondo_cw.png'   # foto cruda de la CW VACÍA (botón «Fondo: CW vacía»); la autocalibración no la toca
-DESPLAZAMIENTO_FONDO_MAX_PX = 3.0  # si la cámara se movió más que esto, el fondo de la CW deja de valer
+DESPLAZAMIENTO_FONDO_MAX_PX = 15.0  # hasta aquí el fondo de la CW se traslada con la cámara; más, deja de valer
 COLORES = {'negro': ((20, 20, 20), (255, 255, 255)), 'blanco': ((255, 255, 255), (20, 20, 20)),
            'no_seguro': ((0, 140, 255), (0, 0, 0)), 'parcial': ((0, 220, 255), (0, 0, 0)),
            'nada': ((170, 170, 170), (0, 0, 0))}
@@ -142,13 +142,24 @@ def anotar(bgr, pol, res, estado, calib=None, pose=None, lut=None):
     return v
 
 
-def desplazamiento_px(a_bgr, b_bgr):
-    """Desplazamiento global (px) entre dos cuadros de la cámara fija (correlación de fase); None si no se puede medir."""
+def desplazamiento_xy(a_bgr, b_bgr):
+    """Traslación (dx, dy) en px de `b` respecto de `a` (cámara fija; correlación de fase); None si no se puede medir."""
     if a_bgr is None or b_bgr is None or a_bgr.shape != b_bgr.shape:
         return None
     a, b = (cv2.cvtColor(x, cv2.COLOR_BGR2GRAY).astype(np.float32) for x in (a_bgr, b_bgr))
     (dx, dy), _ = cv2.phaseCorrelate(a, b)
-    return float(np.hypot(dx, dy))
+    return float(dx), float(dy)
+
+
+def desplazamiento_px(a_bgr, b_bgr):
+    d = desplazamiento_xy(a_bgr, b_bgr)
+    return None if d is None else float(np.hypot(*d))
+
+
+def trasladar(bgr, d):
+    """Imagen trasladada (dx, dy) px; los bordes se rellenan replicando."""
+    M = np.float32([[1, 0, d[0]], [0, 1, d[1]]])
+    return cv2.warpAffine(bgr, M, (bgr.shape[1], bgr.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
 class SesionCW(Sesion):
@@ -262,8 +273,13 @@ class SesionCW(Sesion):
         ref = cv2.cvtColor(crudo, cv2.COLOR_BGR2GRAY)
         with self.cond:
             self.calib, self.referencia, self.error_pose = cal, ref, None
-            d = desplazamiento_px(self.fondo_bgr, crudo)
-            if d is None or d > DESPLAZAMIENTO_FONDO_MAX_PX:
+            d = desplazamiento_xy(self.fondo_bgr, crudo)
+            if d is not None and 0.5 < float(np.hypot(*d)) <= DESPLAZAMIENTO_FONDO_MAX_PX:
+                # movimiento pequeño del soporte: se traslada el fondo de la CW vacía en vez de perderlo (13/12)
+                self.fondo_bgr = trasladar(self.fondo_bgr, d)
+                self.detector, self.voto = DetectorCW(self.params, self.fondo_bgr), VotoCW(self.params)
+                self._msg(f'Fondo de la CW trasladado ({d[0]:+.1f}, {d[1]:+.1f}) px con la cámara')
+            elif d is None or float(np.hypot(*d)) > DESPLAZAMIENTO_FONDO_MAX_PX:
                 # 13/12: antes el fondo se reemplazaba por este cuadro aunque hubiera un cubo o una mano en CW
                 self.fondo_bgr, self.detector = None, DetectorCW(self.params, None)
                 self._msg('AVISO: la cámara se movió; el fondo de la CW ya no vale (solo se detecta negro/blanco). '

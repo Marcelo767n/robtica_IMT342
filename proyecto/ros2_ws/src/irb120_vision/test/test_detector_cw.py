@@ -170,7 +170,7 @@ class DetectorFondoTest(unittest.TestCase):
         # 10 px fuera del polígono por la izquierda, centro dentro: con margen se mide entero y se decide
         r = con_fondo(escena(NEGRO, (90, 130, 80, 80)))[1]
         self.assertEqual((r.clase, r.motivo), ('negro', 'ok'))
-        self.assertGreater(r.area_px, 6300)
+        self.assertGreater(r.area_px, 5900)   # 13/12: geometría del color, ~2 px por lado bajo el difuminado del borde
         # con margen 0 la misma caja queda cortada por el borde
         self.assertEqual(con_fondo(escena(NEGRO, (90, 130, 80, 80)), margen_px=0)[1].clase, 'parcial')
 

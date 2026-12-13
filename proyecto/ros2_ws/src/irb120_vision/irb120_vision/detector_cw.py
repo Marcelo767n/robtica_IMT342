@@ -403,6 +403,24 @@ class DetectorCW:
         if otros:
             c0 = 'negro' if fneg >= p.frac_negra_min else ('blanco' if fblan >= p.frac_blanca_min else 'otra')
             return res('no_seguro', 'mezcla' if {c0, clase_de(otros[0])} == {'negro', 'blanco'} else 'varios_objetos')
+        # 13/12: la geometría que va al robot (contorno, centro, rectángulo, área, relleno) sale SOLO de los píxeles del
+        # color de la caja dentro del objeto; sombra, sensor tapado y cables quedan fuera (antes el rectángulo los incluía)
+        if fneg >= p.frac_negra_min or fblan >= p.frac_blanca_min:
+            color = ((L < p.L_negro_max) & (C < p.croma_negro_max)) if fneg >= p.frac_negra_min else \
+                ((L > p.L_blanco_min) & (C < p.croma_blanco_max))
+            mc = cv2.morphologyEx(cv2.morphologyEx((color & obj).astype(np.uint8) * 255, cv2.MORPH_OPEN, K5), cv2.MORPH_CLOSE, K7)
+            nc, etc_, stc, _ = cv2.connectedComponentsWithStats(mc)
+            if nc > 1:
+                j = 1 + int(np.argmax(stc[1:, 4]))
+                obj = etc_ == j
+                cnt = max(cv2.findContours(obj.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
+                mo = cv2.moments(cnt)
+                centro = (mo['m10'] / mo['m00'] + ox, mo['m01'] / mo['m00'] + oy) if mo['m00'] else None
+                (cx, cy), lados, ang = cv2.minAreaRect(cnt)
+                area = int(stc[j, 4])
+                hull = cv2.convexHull(cnt)
+                (_, _), lh, _ = cv2.minAreaRect(hull)
+                relleno = float(cv2.contourArea(hull)) / (lh[0] * lh[1]) if lh[0] * lh[1] else 0.
         if int((obj & g['ring']).sum()) > 6:
             return res('parcial', 'toca_borde')
         if centro is None or cv2.pointPolygonTest(self.pol.astype(np.float32), centro, False) < 0:
