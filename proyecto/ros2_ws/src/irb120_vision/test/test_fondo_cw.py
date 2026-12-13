@@ -37,5 +37,18 @@ class TestDesplazamiento(unittest.TestCase):
         self.assertIsNone(desplazamiento_px(None, _escena()))
 
 
+class TestCambioCalibracion(unittest.TestCase):
+    def test_misma_calibracion_es_cero_y_otra_no(self):
+        from irb120_vision.cinta_base import CalibracionCinta
+        from irb120_vision.vista_cw import cambio_calibracion_mm
+        H = np.array([[1., 0, 0], [0, 1, 0], [0, 0, 1]])
+        a = CalibracionCinta('provisional', [640, 480], H, 295., [500., 300., 900.], camara_xy_supuesta=False)
+        b = CalibracionCinta('provisional', [640, 480], H + [[0, 0, 3], [0, 0, 0], [0, 0, 0]], 295., [500., 300., 900.], camara_xy_supuesta=False)
+        pol = [[290, 200], [500, 200], [500, 395], [290, 395]]
+        self.assertLess(cambio_calibracion_mm(a, a, pol), 1e-6)
+        self.assertGreater(cambio_calibracion_mm(a, b, pol), 1.)
+        self.assertIsNone(cambio_calibracion_mm(None, b, pol))
+
+
 if __name__ == '__main__':
     unittest.main()

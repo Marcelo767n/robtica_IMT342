@@ -24,6 +24,7 @@ MUESTRAS_AREA = 25
 PERIODO_POSE_S = 0.2
 PERIODO_MOVIMIENTO_S = 1.0
 NOMBRE_FONDO_CW = 'fondo_cw.png'   # foto cruda de la CW VACÍA (botón «Fondo: CW vacía»); la autocalibración no la toca
+CAMBIO_CALIB_MIN_MM = 1.0          # una recalibración ArUco que mueve la CW menos que esto no se aplica (solo ruido)
 DESPLAZAMIENTO_FONDO_MAX_PX = 15.0  # hasta aquí el fondo de la CW se traslada con la cámara; más, deja de valer
 COLORES = {'negro': ((20, 20, 20), (255, 255, 255)), 'blanco': ((255, 255, 255), (20, 20, 20)),
            'no_seguro': ((0, 140, 255), (0, 0, 0)), 'parcial': ((0, 220, 255), (0, 0, 0)),
@@ -140,6 +141,23 @@ def anotar(bgr, pol, res, estado, calib=None, pose=None, lut=None):
     cv2.putText(v, texto, pos, cv2.FONT_HERSHEY_SIMPLEX, esc, bg, 6, cv2.LINE_AA)
     cv2.putText(v, texto, pos, cv2.FONT_HERSHEY_SIMPLEX, esc, fg, 2, cv2.LINE_AA)
     return v
+
+
+def cambio_calibracion_mm(vieja, nueva, poligono_px, z_extra_mm=50.):
+    """Máximo desplazamiento (mm) en base_link que la calibración nueva da a una malla de píxeles del recuadro de CW, a la
+    altura de la tapa del cubo; None si no se puede comparar."""
+    if vieja is None or nueva is None or poligono_px is None:
+        return None
+    q = np.asarray(poligono_px, float)
+    us = np.linspace(q[:, 0].min(), q[:, 0].max(), 5)
+    vs = np.linspace(q[:, 1].min(), q[:, 1].max(), 5)
+    uv = np.stack(np.meshgrid(us, vs), -1).reshape(-1, 2)
+    try:
+        a = vieja.pixel_a_base(uv, vieja.z_cinta_mm + z_extra_mm)
+        b = nueva.pixel_a_base(uv, nueva.z_cinta_mm + z_extra_mm)
+    except Exception:
+        return None
+    return float(np.max(np.linalg.norm(np.asarray(a) - np.asarray(b), axis=-1)))
 
 
 def desplazamiento_xy(a_bgr, b_bgr):
@@ -262,6 +280,17 @@ class SesionCW(Sesion):
             return False
         res = self.autocalib.paso(crudo, mov)
         if res is None:
+            return False
+        cambio = cambio_calibracion_mm(self.calib, res.cal, self.params.poligono_px)
+        if cambio is not None and cambio < CAMBIO_CALIB_MIN_MM:
+            # 13/12: el soporte vibra ~3 px y cada aviso de «movida» rehacía la calibración y borraba la pose; si la CW
+            # queda donde estaba (< 1 mm), solo se renueva la referencia de movimiento
+            ref = cv2.cvtColor(res.crudo, cv2.COLOR_BGR2GRAY)
+            with self.cond:
+                self.referencia = ref
+                self.mov_det = self._crear_movimiento()
+                self.mov = self.mov_det.medir(ref) if self.mov_det is not None else None
+                self.t_mov = time.monotonic()
             return False
         self.aplicar_calibracion(res.cal, res.crudo)
         self._msg(self.autocalib.guardar(res))
