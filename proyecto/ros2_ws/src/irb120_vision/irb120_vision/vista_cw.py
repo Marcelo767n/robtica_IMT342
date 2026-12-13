@@ -23,6 +23,8 @@ NOMBRE_RECUADRO = 'recuadro_cw.yaml'
 MUESTRAS_AREA = 25
 PERIODO_POSE_S = 0.2
 PERIODO_MOVIMIENTO_S = 1.0
+NOMBRE_FONDO_CW = 'fondo_cw.png'   # foto cruda de la CW VACÍA (botón «Fondo: CW vacía»); la autocalibración no la toca
+DESPLAZAMIENTO_FONDO_MAX_PX = 3.0  # si la cámara se movió más que esto, el fondo de la CW deja de valer
 COLORES = {'negro': ((20, 20, 20), (255, 255, 255)), 'blanco': ((255, 255, 255), (20, 20, 20)),
            'no_seguro': ((0, 140, 255), (0, 0, 0)), 'parcial': ((0, 220, 255), (0, 0, 0)),
            'nada': ((170, 170, 170), (0, 0, 0))}
@@ -140,6 +142,15 @@ def anotar(bgr, pol, res, estado, calib=None, pose=None, lut=None):
     return v
 
 
+def desplazamiento_px(a_bgr, b_bgr):
+    """Desplazamiento global (px) entre dos cuadros de la cámara fija (correlación de fase); None si no se puede medir."""
+    if a_bgr is None or b_bgr is None or a_bgr.shape != b_bgr.shape:
+        return None
+    a, b = (cv2.cvtColor(x, cv2.COLOR_BGR2GRAY).astype(np.float32) for x in (a_bgr, b_bgr))
+    (dx, dy), _ = cv2.phaseCorrelate(a, b)
+    return float(np.hypot(dx, dy))
+
+
 class SesionCW(Sesion):
     def __init__(self, fuente, params, base, calib=None, cajas=None, cfg_agarre=None, referencia=None, simulado=False, autocalib=None, fondo_bgr=None):
         """`calib` (CalibracionCinta) activa la pose de la caja; `referencia` es la imagen gris de la cámara fija;
@@ -251,9 +262,12 @@ class SesionCW(Sesion):
         ref = cv2.cvtColor(crudo, cv2.COLOR_BGR2GRAY)
         with self.cond:
             self.calib, self.referencia, self.error_pose = cal, ref, None
-            self.fondo_bgr, self.detector = crudo, DetectorCW(self.params, crudo)
-            if self.detector.aviso_fondo:
-                self._msg(f'AVISO: {self.detector.aviso_fondo}')
+            d = desplazamiento_px(self.fondo_bgr, crudo)
+            if d is None or d > DESPLAZAMIENTO_FONDO_MAX_PX:
+                # 13/12: antes el fondo se reemplazaba por este cuadro aunque hubiera un cubo o una mano en CW
+                self.fondo_bgr, self.detector = None, DetectorCW(self.params, None)
+                self._msg('AVISO: la cámara se movió; el fondo de la CW ya no vale (solo se detecta negro/blanco). '
+                          'Deja la CW VACÍA y pulsa «Fondo: CW vacía».')
             self.pose = self.agarre = self.sello_pose = None
             self.mov_det = self._crear_movimiento()
             self.mov = self.mov_det.medir(ref) if self.mov_det is not None else None
@@ -361,6 +375,21 @@ class SesionCW(Sesion):
             self.grabacion = None
             self.mensaje = f"Ráfaga guardada: {g['dir']} ({g['n']} cuadros)"
 
+    def capturar_fondo(self):
+        """Toma el cuadro actual como fondo de la CW VACÍA (lo decide el operador) y lo guarda en fondo_cw.png (.bak)."""
+        with self.cond:
+            crudo = None if self.crudo is None else self.crudo.copy()
+        if crudo is None:
+            return 'Aún no hay cuadro'
+        ruta = self.base / NOMBRE_FONDO_CW
+        if ruta.is_file():
+            shutil.copy2(ruta, ruta.with_name(f"fondo_cw_{time.strftime('%Y%m%d_%H%M%S')}.png.bak"))
+        cv2.imwrite(str(ruta), crudo)
+        det = DetectorCW(self.params, crudo)
+        with self.cond:
+            self.fondo_bgr, self.detector, self.voto = crudo, det, VotoCW(self.params)
+        return (f'AVISO: {det.aviso_fondo}' if det.aviso_fondo else f'Fondo de la CW vacía guardado en {ruta}')
+
     def pedir_grabacion(self, etiqueta, segundos=10., fps=10.):
         etiqueta = ''.join(c if c.isalnum() or c in '-_' else '_' for c in etiqueta)[:40] or 'toma'
         d = self.base / 'rafagas' / f"{time.strftime('%Y%m%d_%H%M%S')}_{etiqueta}"
@@ -407,6 +436,8 @@ class SesionCW(Sesion):
             if self.autocalib is None:
                 return self._msg('Autocalibración con ArUco desactivada (faltan marcadores_aruco.yaml/camara_robot.yaml o --sin-autocalib)')
             return self._msg(self.autocalib.pedir())
+        if ruta == '/fondo_cw':
+            return self._msg(self.capturar_fondo())
         if ruta == '/grabar':
             if self.grabacion is not None:
                 return self._msg('Ya hay una ráfaga grabándose')
@@ -469,6 +500,7 @@ button{margin:2px;padding:6px 10px}pre{background:#111;padding:8px;min-height:12
 <button id="ba" onclick="a('/recalibrar_aruco')" style="display:none" title="Recalibra la cámara con los ArUco registrados si se ven 3 quietos">Recalibrar con ArUco</button>
 <button id="be" onclick="a('/enviar')" style="display:none" title="Publica UNA pose de aproximación en el buzón del panel; no mueve el robot">Enviar al buzón</button>
 <button id="bc" onclick="if(confirm('¿Confirmas que el robot retire la caja negra? El brazo se moverá.'))a('/confirmar_retiro?t='+tok)" style="display:none" title="Autoriza UN retiro de caja negra que la celda esté esperando; el brazo se mueve">Confirmar retiro</button>
+<button onclick="if(confirm('¿La CW está VACÍA (sin cubo, mano ni objetos)?'))a('/fondo_cw')" title="Guarda el cuadro actual como fondo de la CW vacía (fondo_cw.png)">Fondo: CW vacía</button>
 <button onclick="{const e=prompt('Etiqueta de la ráfaga (p. ej. vacia, negro_centro, blanco, rojo, mano):','toma');if(e)a('/grabar?etiqueta='+encodeURIComponent(e));}" title="Guarda 10 s de cuadros crudos (10 por segundo) en sesion_cw/rafagas/">Grabar 10 s</button>
 <button onclick="a('/salir')">Salir (q)</button></div><pre id="t"></pre><pre id="p"></pre><pre id="ar" style="min-height:2em;font-size:14px"></pre>
 <script>
@@ -573,7 +605,10 @@ def vista_cw(args):
         ref = base / NOMBRE_REFERENCIA
         if ref.is_file():
             referencia = cv2.imread(str(ref), cv2.IMREAD_GRAYSCALE)
-            fondo_bgr = cv2.imread(str(ref))
+            fondo_cw = base / NOMBRE_FONDO_CW
+            fondo_bgr = cv2.imread(str(fondo_cw if fondo_cw.is_file() else ref))
+            if not fondo_cw.is_file():
+                print(f'Sin {NOMBRE_FONDO_CW}: se usa {NOMBRE_REFERENCIA} como fondo; con la CW vacía pulsa «Fondo: CW vacía»')
             if referencia is None or list(referencia.shape[1::-1]) != calib.resolucion_px:
                 raise ValueError(f'{ref} no se lee o no mide {calib.resolucion_px[0]}x{calib.resolucion_px[1]}')
         print(f'Calibración de cinta {calib.estado.upper()} ({ruta_cal})' + ('' if referencia is not None else '; sin referencia_camara.png: la cámara queda sin verificar'))
