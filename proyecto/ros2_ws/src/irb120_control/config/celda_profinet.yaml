@@ -12,13 +12,13 @@ celda_profinet:
     vigencia_s: 1.0              # sin trama válida o sin cambio del bit de vida durante este tiempo → sin enlace
     salidas_caducan_s: 3.0       # sin /robot_salidas durante este tiempo → se envía RB_Listo = 0
   pinza:                         # DO de la pinza en el IRC5 por RWS (opcional)
-    senal: null                  # PENDIENTE: nombre del DO de la pinza; null = sin pinza por RWS
+    senal: DO7                   # 13/12 medido en la mesa: DO7 = 1 cierra, DO7 = 0 abre (piloto apagado)
     host: 192.168.125.1
     usuario: Default User        # la contraseña se pide en la terminal y no se guarda
     red: DeviceNet
-    dispositivo: d652            # 12/12: DO0–DO15 están en DeviceNet/d652 (brazo pinza senales); la DO de la pinza sigue PENDIENTE (¿DO7?)
+    dispositivo: d652            # DeviceNet/d652 (DSQC 652, dirección 10): unidad running, DO7 física válida (13/12)
     timeout_s: 0.5
-    valor_cerrar: 1              # PENDIENTE: valor del DO que CIERRA la pinza (SMC MHZ2-20S, simple efecto); abrir = el contrario
+    valor_cerrar: 1              # 13/12 medido: DO7 = 1 CIERRA la pinza (SMC MHZ2-20S, simple efecto); abrir = 0
 
   tiempos:
     t_lectura_max_s: 10          # < T_Robot (15 s) del PLC

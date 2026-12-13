@@ -127,9 +127,10 @@ class Real:
         p, inc = punta(brida, q, punta_mm)
         return p, inc, brida, q, ejes
 
-    def arrancar_si_hace_falta(self, entrada=input):
+    def arrancar_si_hace_falta(self, entrada=None):
         """Como `brazo sesion` en AUTO: el FlexPendant no deja «PP a rutina» en AUTO, así que la PC pone el PP en
         LabJointRws/ServidorPC y arranca RAPID (con el «si» del operador); luego el operador pulsa «Iniciar»."""
+        entrada = entrada or preguntar
         with self.m.lock:
             st = self.m.status()
         if st['opmode'] != 'AUTO' or st['execution'] == 'running':
@@ -160,6 +161,19 @@ class Real:
             logout(self.m)
         except Exception:
             pass
+
+
+def preguntar(texto):
+    """input() que antes DESCARTA lo tecleado mientras no había pregunta (13/12: un «si» escrito de más con la cola en
+    espera confirmó solo la propuesta siguiente y el robot se movió)."""
+    try:
+        import sys
+        import termios
+        if sys.stdin.isatty():
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    except (ImportError, OSError, ValueError):
+        pass
+    return input(texto)
 
 
 def responder(ruta, fila):
@@ -272,7 +286,8 @@ def omitir_resto(lineas, hechos, res, motivo, procesadas=None):
             print(f'[{d.get("id")}] omitida: {motivo}')
 
 
-def bucle(robot, carpeta, punta_mm, entrada=input, periodo=0.5):
+def bucle(robot, carpeta, punta_mm, entrada=None, periodo=0.5):
+    entrada = entrada or preguntar
     cola, res, toques = carpeta / COLA, carpeta / RESULTADOS, carpeta / NOMBRE_TOQUES
     hechos = set()
     if res.exists():
