@@ -38,6 +38,8 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
                                --cajas "x,y,yaw,negro|blanco" ...; con la PS Eye: --camara-real)
     ./brazo.sh sistema --real  lo mismo en la mesa real (IRC5 con servidor v4, PLC, PS Eye); pide la contraseña RWS
     ./brazo.sh vision-transformadas --perfil P   matrices homogéneas cámara→base→caja→TCP, IK y verificación FK
+    ./brazo.sh vision-evaluar-cw --perfil P --rafagas DIR   evalúa offline el detector CW + voto sobre ráfagas
+                               (carpetas <fecha>_<etiqueta>/cuadro_*.png): clase por cuadro, decisión, cambios
     ./brazo.sh sesion          una contraseña: comprueba el enlace, guía AUTO (llave, módulo, Motors On,
                                arranque, «Iniciar») y abre RViz + panel + Estudio de trayectorias
     ./brazo.sh sesion --simulado  la misma sesión SIN robot (prueba): RViz + panel + Estudio, robot ficticio
@@ -515,6 +517,10 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.transformadas "$@" ;;
+  vision-evaluar-cw)
+    export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.evaluar_cw "$@" ;;
   vision-ros)
     source /opt/ros/jazzy/setup.bash
     if [[ -f "$here/install/local_setup.bash" ]]; then

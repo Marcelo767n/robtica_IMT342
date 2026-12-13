@@ -147,8 +147,10 @@ class SesionCW(Sesion):
         super().__init__(fuente, {}, base)
         self.params, self.base = params, Path(base)
         self.grabacion = None   # ráfaga cruda en curso: {'dir', 'restantes', 'cada'} (botón «Grabar 10 s»)
-        self.fondo_bgr = fondo_bgr          # foto cruda de la cámara fija: lo blanco pequeño de ella se ignora (sensor de CW)
+        self.fondo_bgr = fondo_bgr          # foto cruda de la CW VACÍA: fondo de la sustracción de presencia del detector
         self.detector, self.voto = DetectorCW(params, fondo_bgr), VotoCW(params)
+        if self.detector.aviso_fondo:
+            self._msg(f'AVISO: {self.detector.aviso_fondo}')
         self.pagina = PAGINA_CW
         self.res, self.info, self.ms, self.areas, self.dim, self.error_poligono = None, {}, 0., None, None, None
         self.calib, self.simulado = calib, simulado
@@ -250,6 +252,8 @@ class SesionCW(Sesion):
         with self.cond:
             self.calib, self.referencia, self.error_pose = cal, ref, None
             self.fondo_bgr, self.detector = crudo, DetectorCW(self.params, crudo)
+            if self.detector.aviso_fondo:
+                self._msg(f'AVISO: {self.detector.aviso_fondo}')
             self.pose = self.agarre = self.sello_pose = None
             self.mov_det = self._crear_movimiento()
             self.mov = self.mov_det.medir(ref) if self.mov_det is not None else None

@@ -343,3 +343,68 @@ de la punta que da el robot.
 - Detector: lo blanco pequeño del fondo (sensor de CW) se excluye; una caja blanca junto al sensor ya no sale «parcial».
 - Incidente corregido: la autocalibración en simulación sobrescribió la calibración real (0,8 mm y la foto de
   referencia); se restauró desde git y ahora con video/ráfaga/--imagen solo recalibra en memoria.
+
+## 13 de diciembre de 2026
+
+### 13/12: detector CW robusto
+Quejas del operador en la mesa: (1) hay posiciones del cubo negro que no detecta, (2) una caja o un objeto de color sale
+«nada» en vez de «no_seguro», (3) se confunde con partes de la propia CW (sensor, etiqueta, guarda, sombras), (4) con el
+objeto quieto la decisión/«detenido» parpadea. El algoritmo completo y todos los parámetros están en el bloque al inicio de
+`detector_cw.py`; resumen:
+
+- **Presencia por sustracción de fondo** contra la foto de CW vacía (`referencia_camara.png`): ΔE en Lab con peso 0,5 en L,
+  compensación de la mediana de ΔL (±12), descarte de sombras (L/L_fondo 0,55–0,97 sin cambio de matiz > 20), apertura 5×5,
+  cierre 7×7 y componente mayor. Lo que está en el fondo no cuenta. Todo lo que no sea claramente negro o blanco es
+  `no_seguro/color_desconocido`.
+- **Clasificación por fracciones** del interior erosionado: negro si ≥ 0,75 de píxeles (L < 25, croma < 25) y croma mediana
+  ≤ 25; blanco si ≥ 0,55 (L > 60, croma < 25: el cubo blanco real mide croma ≈ 17). Área de análisis = recuadro + 30 px de margen: una caja que asoma del recuadro
+  se mide entera y solo es `parcial` si toca el borde del margen o su centroide queda fuera del recuadro.
+- **Fondo adaptable** solo con la CW vacía (30 cuadros «nada» seguidos, α = 0,02, solo píxeles que coinciden con el fondo).
+- **Fondo con caja**: si la foto de referencia ya trae algo del tamaño de una caja dentro del recuadro, se descarta con un
+  aviso y se usa el modo antiguo (solo negro/blanco). **La `referencia_camara.png` actual (13/12 13:18) tiene el cubo negro
+  dentro del recuadro (7264 px en (436, 272)) y todas sus copias .bak de hoy también: hay que recalibrar con la CW VACÍA.**
+- **VotoCW**: VACIO → LLEGANDO → DETENIDO → DECIDIDO. Detenido = rango de las últimas 10 posiciones (sin el extremo de cada
+  lado) ≤ 3 px, con histéresis (sigue detenido hasta 6 px). Decisión por mayoría ≥ 80 % de la ventana de 10 cuadros
+  detenidos; sin acuerdo → `no_seguro`; con «parcial» en más del 20 % no se decide. La decisión queda enganchada hasta
+  `cuadros_ausente` (5) cuadros «nada» seguidos, o hasta que otro objeto aparezca a > 40 px sostenidamente. Salida nueva:
+  clave `estado` además de `decision`, `id`, `detenido`, `posicion`. Se decide a los 10 cuadros detenidos (antes a los 5).
+
+Cifras medidas:
+
+| Medida | Valor |
+|---|---|
+| Ruido ΔE de la CW vacía (dataset 9/12, vacía contra vacía) | mediana 2,2; p99 7,1–7,3; p99,9 ≈ 9–10 (umbral 14) |
+| Halo de sombra del cubo negro (dataset 9/12) | ΔE 14,6–20, L/L_fondo ≈ 0,79, Δ(a,b) 12–18 → por eso `sombra_croma_max` = 20 |
+| Tiempo del detector por cuadro (portátil, 640×480) | ≈ 6,5 ms |
+| Barrido sintético sobre `sim_fondo.png` (cubo 80 px, 160 posiciones/ángulos con el centro dentro del recuadro 134×166) | negro detectado 99/160 (antes 33/160); blanco 97/160 (antes 19); rojo, azul y verde `no_seguro` 97/160 (antes `nada` 160/160); el resto `parcial` (el cubo asoma > 30 px) |
+| Ráfagas sintéticas (ruido σ 2, exposición ±3 %): vacía, negro centro/borde, blanco, rojo, azul, mano, gris | 8/8 correctas, 0 cambios de decisión, decisión a los 10 cuadros |
+
+Dataset 9/12 (otro encuadre y exposición: se usó como regresión de la lógica, recuadro 200,290–540,440, fondo = primer cuadro de
+`neg_vacia_03`, `./brazo.sh vision-evaluar-cw`): 39 ráfagas, **0 cambios de decisión en todas**; negro 13/16 correctas,
+blanco 14/16, no_seguro 3/6 (rojo, mano y bola), vacía 1/1. Los fallos son objetos que quedan fuera o cortados por el recuadro
+de prueba (`est_*_06`, `res_negro_10`), ráfagas con la cámara movida respecto del fondo (`mov_*`, `neg_mixto_01/03`)
+y una mano que entra y sale; ninguno publicó una clase equivocada negro↔blanco.
+
+Pendiente en la mesa: recalibrar con la CW vacía (renueva el fondo), grabar ráfagas con el botón «Grabar 10 s»
+(`rafagas/<fecha>_<etiqueta>/`) y pasar `./brazo.sh vision-evaluar-cw --perfil P --rafagas DIR` para ajustar `dE_umbral`
+y las fracciones con la mesa real.
+
+Ráfagas reales del 13/12 (15 ráfagas × 100 cuadros, etiquetas por rangos en `rafagas/etiquetas_13-12.yaml`, fondo = mesa_03
+cuadro 0, área 3000–16000 px). `./brazo.sh vision-evaluar-cw --perfil P --rafagas DIR --etiquetas Y --fondo auto [--poligono ...]`.
+
+| etiqueta | recuadro actual (362–496 × 226–392): acierto | recuadro ampliado 290,200–500,395: acierto |
+|---|---|---|
+| vacia (348 cuadros) | 98,9 % (1,1 % parcial), 0 falsos | 98,6 %, 0 falsos |
+| negro quieto (211) | 96,2 % | 96,7 % |
+| blanco (292) | 38,7 % (el cubo está fuera o a medio entrar en mesa_01/02/10) | **100 %** |
+| color, caja marrón (71) | 100 % no_seguro/parcial, 0 negro/blanco falsos | 100 % |
+| objeto (25) | 100 % | 100 % |
+| mano (395) | 0 decisiones falsas; 17 cuadros «negro» | 35 cuadros negro/blanco, 0 decisiones falsas |
+
+0 cambios de decisión en todas las etiquetas. Los cuadros negro/blanco en «mano» son cuadros en que el cubo ya está en la CW
+y la mano llega o se va (cubo visible, 9–9,7 kpx y fracción negra 0,89), no la mano; la decisión enganchada no se altera.
+Recomendación: usar el recuadro ampliado 290,200, 500,200, 500,395, 290,395. Retoques hechos con estos datos:
+croma_blanco_max 15 → 25 (el cubo blanco real mide croma ≈ 17), frac_negra_min 0,75, frac_blanca_min 0,55 (las caras
+laterales sombreadas del cubo blanco salen amarillentas), relleno medido sobre la envolvente convexa, y los componentes
+pegados (< 25 px) al principal no cuentan como «otro objeto». Límite conocido: la silueta del cubo blanco solo incluye la
+cara superior y parte de las laterales (las sombreadas se confunden con la sombra de la cinta).

@@ -95,16 +95,140 @@ class DetectorTest(unittest.TestCase):
         self.assertEqual(d.procesar(escena(NEGRO)).clase, 'negro')
 
 
+def con_fondo(img, fondo=None, **kw):
+    """Detector con fondo (CW vacía = escena() sin objeto salvo que se pase otro) y su resultado sobre `img`."""
+    d = DetectorCW(ParametrosCW(poligono_px=POL, **kw), escena() if fondo is None else fondo)
+    return d, d.procesar(img)
+
+
+def ruido(img, sigma=2., semilla=1):
+    r = np.random.default_rng(semilla)
+    return np.clip(img.astype(float) + r.normal(0, sigma, img.shape), 0, 255).astype(np.uint8)
+
+
+class DetectorFondoTest(unittest.TestCase):
+    """13/12: presencia por sustracción de fondo (ΔE en Lab) y clasificación por fracciones."""
+
+    def test_negro_y_blanco_con_fondo(self):
+        for c, clase in ((NEGRO, 'negro'), (BLANCO, 'blanco')):
+            d, r = con_fondo(escena(c))
+            self.assertEqual((d.modo, r.clase, r.motivo), ('fondo', clase, 'ok'))
+            self.assertAlmostEqual(r.centro[0], 239.5, delta=1.5)
+            self.assertAlmostEqual(r.centro[1], 159.5, delta=1.5)
+            self.assertGreater(r.frac_negra if clase == 'negro' else r.frac_blanca, 0.95)
+
+    def test_objeto_de_color_es_no_seguro(self):
+        for c in ((30, 30, 200), (200, 60, 30), (40, 160, 40), (120, 120, 120), (70, 110, 160), (60, 70, 90)):
+            r = con_fondo(escena(c))[1]
+            self.assertEqual((r.clase, r.motivo), ('no_seguro', 'color_desconocido'), c)
+
+    def test_objeto_de_color_sin_fondo_sigue_invisible(self):
+        self.assertEqual(detectar(escena((30, 30, 200))).clase, 'nada')      # modo antiguo: solo negro y blanco
+
+    def test_vacia_con_ruido_y_cambio_de_luz_es_nada(self):
+        d = DetectorCW(ParametrosCW(poligono_px=POL), escena())
+        for k in range(8):
+            self.assertEqual(d.procesar(ruido(escena(), 3., k)).clase, 'nada')
+        self.assertEqual(d.procesar(ruido(escena(fondo=(90, 166, 194)), 2.)).clase, 'nada')   # exposición -10 %
+        self.assertEqual(d.procesar(ruido(escena(fondo=(110, 204, 236)), 2.)).clase, 'nada')  # +10 %
+
+    def test_sombra_no_es_objeto(self):
+        sombra = tuple(int(c * 0.75) for c in AMARILLO)
+        self.assertEqual(con_fondo(escena(sombra))[1].clase, 'nada')
+
+    def test_partes_del_fondo_no_cuentan(self):
+        # el fondo ya trae un sensor blanco, una etiqueta negra y una guarda oscura junto a donde cae la caja
+        fijas = [(BLANCO, (330, 120, 25, 30)), ((20, 20, 20), (110, 190, 40, 25)), ((25, 25, 25), (150, 112, 120, 6))]
+        fondo = escena(extra=fijas)
+        d, r = con_fondo(fondo.copy(), fondo)
+        self.assertEqual(r.clase, 'nada')
+        for c, clase in ((NEGRO, 'negro'), (BLANCO, 'blanco')):
+            img = escena(c, (250, 118, 75, 75), extra=fijas)      # junto al sensor y bajo la guarda, sin tocarlos
+            r = d.procesar(img)
+            self.assertEqual((r.clase, r.motivo), (clase, 'ok'), c)
+            self.assertAlmostEqual(r.area_px / 75 ** 2, 1., delta=0.1)
+        # una caja de color con las mismas partes fijas: no_seguro, no «nada»
+        self.assertEqual(d.procesar(escena((30, 30, 200), (250, 118, 75, 75), extra=fijas)).clase, 'no_seguro')
+
+    def test_fraccion_mixta_no_es_negro(self):
+        img = escena(NEGRO, (200, 120, 80, 80), extra=[((30, 30, 200), (200, 120, 80, 30))])   # 37 % rojo
+        r = con_fondo(img)[1]
+        self.assertEqual((r.clase, r.motivo), ('no_seguro', 'color_desconocido'))
+        self.assertLess(r.frac_negra, 0.8)
+
+    def test_objeto_gris_oscuro_no_es_negro(self):
+        r = con_fondo(escena((60, 60, 60)))[1]
+        self.assertEqual(r.clase, 'no_seguro')
+
+    def test_parcial_en_el_borde_del_area(self):
+        r = con_fondo(escena(NEGRO, (60, 120, 80, 80)))[1]              # sale 40 px del recuadro: pasa del margen (20)
+        self.assertEqual((r.clase, r.motivo), ('parcial', 'toca_borde'))
+        r = con_fondo(escena(NEGRO, (330, 120, 150, 80)), None)[1]
+        self.assertEqual(r.clase, 'parcial')
+
+    def test_margen_mide_completo_un_objeto_que_asoma(self):
+        # 10 px fuera del polígono por la izquierda, centro dentro: con margen se mide entero y se decide
+        r = con_fondo(escena(NEGRO, (90, 130, 80, 80)))[1]
+        self.assertEqual((r.clase, r.motivo), ('negro', 'ok'))
+        self.assertGreater(r.area_px, 6300)
+        # con margen 0 la misma caja queda cortada por el borde
+        self.assertEqual(con_fondo(escena(NEGRO, (90, 130, 80, 80)), margen_px=0)[1].clase, 'parcial')
+
+    def test_objeto_fuera_del_recuadro_ignorado(self):
+        self.assertEqual(con_fondo(escena(NEGRO, (200, 260, 80, 40)))[1].clase, 'nada')
+
+    def test_areas(self):
+        self.assertEqual(con_fondo(escena(NEGRO, (200, 120, 20, 20)))[1].clase, 'nada')                       # < area_ruido
+        r = con_fondo(escena(NEGRO, (200, 120, 35, 35)))[1]                                                    # 1225: entre ruido y mínimo
+        self.assertEqual((r.clase, r.motivo), ('no_seguro', 'area_pequena'))
+        r = con_fondo(escena(NEGRO, (200, 115, 80, 80)), area_max_px=5000)[1]
+        self.assertEqual((r.clase, r.motivo), ('no_seguro', 'area_grande'))
+
+    def test_dos_objetos(self):
+        r = con_fondo(escena(NEGRO, (130, 120, 70, 70), extra=[(BLANCO, (260, 120, 70, 70))]))[1]
+        self.assertEqual((r.clase, r.motivo), ('no_seguro', 'mezcla'))
+        r = con_fondo(escena(NEGRO, (130, 120, 70, 70), extra=[((30, 30, 200), (260, 120, 70, 70))]))[1]
+        self.assertEqual((r.clase, r.motivo), ('no_seguro', 'varios_objetos'))
+
+    def test_fondo_con_caja_se_descarta_con_aviso(self):
+        d = DetectorCW(ParametrosCW(poligono_px=POL), escena(NEGRO))
+        self.assertEqual(d.modo, 'sin_fondo')
+        self.assertIn('recalibra', d.aviso_fondo)
+        self.assertEqual(d.procesar(escena(NEGRO)).clase, 'negro')       # modo antiguo: la caja sigue viéndose
+
+    def test_fondo_adaptable_solo_en_vacio(self):
+        d = DetectorCW(ParametrosCW(poligono_px=POL, fondo_vacio_cuadros=5, fondo_alfa=0.1), escena())
+        L0 = d.fondo[0].copy()
+        mas_claro = escena(fondo=(106, 197, 229))                         # +6 %, dentro de lo que la compensación no absorbe del todo
+        for _ in range(40):
+            self.assertEqual(d.procesar(mas_claro).clase, 'nada')
+        self.assertGreater(float(np.median(d.fondo[0] - L0)), 2.)          # el fondo siguió la luz
+        # con un objeto presente el fondo no cambia, ni siquiera donde está el objeto
+        antes = [c.copy() for c in d.fondo]
+        for _ in range(60):
+            self.assertEqual(d.procesar(escena(NEGRO, fondo=(106, 197, 229))).clase, 'negro')
+        self.assertTrue(all(np.array_equal(a, b) for a, b in zip(antes, d.fondo)))
+
+    def test_imagen_de_otro_tamano_cae_a_modo_antiguo(self):
+        d = DetectorCW(ParametrosCW(poligono_px=POL), escena())
+        img = np.full((360, 600, 3), AMARILLO, np.uint8)
+        img[120:200, 200:280] = NEGRO
+        self.assertEqual(d.procesar(img).clase, 'negro')
+
+
 class ParametrosTest(unittest.TestCase):
     def test_defectos_y_perfil(self):
         p = ParametrosCW.desde_perfil(perfil(area_min_px=2000, poligono_px=POL))
         self.assertEqual((p.area_min_px, p.votos, p.L_negro_max), (2000, 5, 25))
+        self.assertEqual((p.margen_px, p.dE_umbral, p.acuerdo_min, p.parada_px), (30, 14, 0.8, 3.0))
         r = ParametrosCW.desde_perfil({'fotometria': {'balance_bgr': [1.6, 1, 1.1]}}, recuadro=POL)
         self.assertEqual((r.poligono_px, r.balance_bgr), (POL, [1.6, 1, 1.1]))
 
     def test_invalidos(self):
         for cw in ({'rara': 1}, {'votos': 0}, {'votos': 2.5}, {'relleno_min': 0}, {'area_min_px': 99999},
-                   {'poligono_px': [[0, 0], [1, 1]]}, {'poligono_px': [[0, 0]] * 4}, {'L_negro_max': 'a'}):
+                   {'poligono_px': [[0, 0], [1, 1]]}, {'poligono_px': [[0, 0]] * 4}, {'L_negro_max': 'a'},
+                   {'acuerdo_min': 0.4}, {'fondo_alfa': 0.9}, {'frac_negra_min': 0}, {'parada_salida_px': 1, 'parada_px': 3},
+                   {'fondo_vacio_cuadros': 0}, {'dE_umbral': 0}):
             with self.assertRaises(ValueError, msg=cw):
                 ParametrosCW.desde_perfil(perfil(**cw))
         with self.assertRaises(ValueError):
@@ -115,56 +239,93 @@ def R(clase, centro=(100., 100.)):
     return ResultadoCW(clase, 'ok', 3000, centro)
 
 
+def correr(voto, clases, centro=(100., 100.)):
+    return [voto.actualizar(R(c, centro) if c != 'nada' else ResultadoCW()) for c in clases]
+
+
 class VotoTest(unittest.TestCase):
-    def alimentar(self, voto, clases):
-        return [voto.actualizar(R(c) if c != 'nada' else ResultadoCW()) for c in clases]
-
-    def test_decide_a_los_cinco(self):
+    def test_decide_con_objeto_detenido(self):
         v = VotoCW(ParametrosCW())
-        out = self.alimentar(v, ['negro'] * 5)
-        self.assertIsNone(out[3]['decision'])
-        self.assertEqual((out[4]['decision'], out[4]['id']), ('negro', 1))
+        out = correr(v, ['negro'] * 10)
+        self.assertTrue(all(o['decision'] is None for o in out[:9]))
+        self.assertEqual((out[9]['decision'], out[9]['id'], out[9]['estado']), ('negro', 1, 'DECIDIDO'))
+        self.assertTrue(out[9]['detenido'])
+        self.assertEqual(out[9]['posicion'], (100., 100.))
 
-    def test_cuadro_suelto_malo(self):
+    def test_en_movimiento_no_decide(self):
         v = VotoCW(ParametrosCW())
-        self.alimentar(v, ['negro'] * 5)
-        out = self.alimentar(v, ['blanco', 'negro', 'nada', 'negro'])
-        self.assertTrue(all(o['decision'] == 'negro' for o in out))
+        for i in range(40):
+            o = v.actualizar(R('negro', (100. + i * 5, 50.)))
+        self.assertIsNone(o['decision'])
+        self.assertFalse(o['detenido'])
+        self.assertEqual(o['estado'], 'LLEGANDO')
 
-    def test_contrario_y_no_seguro(self):
+    def test_cuadro_suelto_no_altera(self):
         v = VotoCW(ParametrosCW())
-        self.alimentar(v, ['negro'] * 5)
-        out = self.alimentar(v, ['blanco'] * 5 + ['negro'] * 9)
-        self.assertEqual(out[3]['decision'], 'negro')
-        self.assertEqual(out[4]['decision'], 'no_seguro')
+        correr(v, ['negro'] * 4 + ['blanco'] + ['negro'] * 5)       # un blanco suelto en la ventana: 90 % de acuerdo
+        o = correr(v, ['blanco', 'negro', 'nada', 'negro', 'no_seguro', 'negro'])
+        self.assertTrue(all(x['decision'] == 'negro' and x['id'] == 1 for x in o))
+
+    def test_sin_acuerdo_no_seguro(self):
+        v = VotoCW(ParametrosCW())
+        out = correr(v, ['negro', 'blanco'] * 5)
         self.assertEqual(out[-1]['decision'], 'no_seguro')
         v = VotoCW(ParametrosCW())
-        self.alimentar(v, ['blanco'] * 5)
-        self.assertEqual(self.alimentar(v, ['no_seguro'] * 5)[-1]['decision'], 'no_seguro')
-        v = VotoCW(ParametrosCW())
-        self.assertEqual(self.alimentar(v, ['no_seguro'] * 5)[-1]['decision'], 'no_seguro')
+        self.assertEqual(correr(v, ['no_seguro'] * 10)[-1]['decision'], 'no_seguro')
 
-    def test_salida_y_nuevo_id(self):
+    def test_latch_nunca_cambia_hasta_ausencia(self):
         v = VotoCW(ParametrosCW())
-        self.alimentar(v, ['blanco'] * 6)
-        out = self.alimentar(v, ['nada'] * 4)
-        self.assertEqual(out[-1]['decision'], 'blanco')
-        self.assertIsNone(self.alimentar(v, ['nada'])[0]['decision'])
-        out = self.alimentar(v, ['negro'] * 5)
-        self.assertEqual((out[-1]['decision'], out[-1]['id']), ('negro', 2))
+        correr(v, ['negro'] * 10)
+        o = correr(v, ['blanco'] * 30 + ['no_seguro'] * 30)
+        self.assertTrue(all(x['decision'] == 'negro' and x['id'] == 1 for x in o))
+        o = correr(v, ['nada'] * 4)                                # 4 < 5 cuadros ausentes: sigue
+        self.assertEqual(o[-1]['decision'], 'negro')
+        o = correr(v, ['nada'])
+        self.assertIsNone(o[0]['decision'])
+        self.assertEqual(o[0]['estado'], 'VACIO')
+        o = correr(v, ['blanco'] * 10)
+        self.assertEqual((o[-1]['decision'], o[-1]['id']), ('blanco', 2))
 
-    def test_detenido(self):
+    def test_ausencia_aislada_no_reinicia(self):
+        v = VotoCW(ParametrosCW())
+        correr(v, ['negro'] * 10)
+        o = correr(v, ['nada', 'negro', 'nada', 'nada', 'negro'])
+        self.assertTrue(all(x['decision'] == 'negro' for x in o))
+
+    def test_parcial_no_decide(self):
+        v = VotoCW(ParametrosCW())
+        o = correr(v, ['parcial'] * 30)
+        self.assertIsNone(o[-1]['decision'])
+        self.assertTrue(o[-1]['detenido'])
+        o = correr(v, ['negro'] * 10)                               # ya recortado del todo: decide
+        self.assertEqual(o[-1]['decision'], 'negro')
+
+    def test_detenido_con_tolerancia_e_histeresis(self):
         v = VotoCW(ParametrosCW())
         for i in range(9):
             o = v.actualizar(R('negro', (100. + i * 10, 50.)))
         self.assertFalse(o['detenido'])
-        for _ in range(10):
-            o = v.actualizar(R('negro', (200., 60.)))
+        for i in range(10):                                         # vibra 2,5 px: detenido
+            o = v.actualizar(R('negro', (200. + (i % 2) * 2.5, 60.)))
         self.assertTrue(o['detenido'])
-        self.assertEqual(o['posicion'], (200., 60.))
-        o = v.actualizar(R('negro', (205., 60.)))
+        self.assertAlmostEqual(o['posicion'][0], 201.25, delta=1.3)
+        o = v.actualizar(R('negro', (205.5, 60.)))                   # rango 5,5: sale del umbral de entrada (3) pero no del de salida (6)
+        self.assertTrue(o['detenido'])
+        o = v.actualizar(R('negro', (215., 60.)))                    # un centro errático suelto no rompe el «detenido»
+        o = v.actualizar(R('negro', (200., 60.)))
+        self.assertTrue(o['detenido'])
+        for i in range(10):
+            o = v.actualizar(R('negro', (210. + i * 3, 60.)))        # se mueve de verdad
         self.assertFalse(o['detenido'])
         self.assertIsNone(o['posicion'])
+        self.assertEqual(o['decision'], 'negro')                     # la decisión sigue enganchada
+
+    def test_otro_objeto_sin_pasar_por_vacio(self):
+        v = VotoCW(ParametrosCW())
+        correr(v, ['negro'] * 10)
+        o = correr(v, ['blanco'] * 20, centro=(300., 100.))          # centro a 200 px del decidido, sostenido
+        self.assertEqual(o[-1]['decision'], 'blanco')
+        self.assertEqual(o[-1]['id'], 2)
 
 
 class Fuente:

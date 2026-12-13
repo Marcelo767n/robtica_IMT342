@@ -1,5 +1,46 @@
-"""Detector CW de cubos negro/blanco en un recuadro fijo (puro: sin ROS, cámara ni red)."""
-from collections import deque
+"""Detector CW de cubos negro/blanco en un recuadro fijo (puro: sin ROS, cámara ni red).
+
+Detector CW robusto (13/12). Todo ocurre dentro del recuadro (polígono) más un margen de `margen_px` píxeles.
+
+1. PRESENCIA por sustracción de fondo. `fondo_bgr` es una foto de la CW VACÍA (referencia_camara.png, que se reescribe
+   al recalibrar con ArUco). Se pasa a Lab (tras el balance de blancos y un desenfoque 5x5) y por píxel se mide
+   ΔE = sqrt((peso_L·ΔL)² + Δa² + Δb²). Un píxel es «primer plano» si ΔE > dE_umbral. Para tolerar la luz:
+   (a) peso_L < 1 (la luminosidad pesa la mitad), (b) se resta la mediana de ΔL de toda la zona (cambio global de
+   exposición, acotado a ±comp_luz_max), (c) se descarta como SOMBRA lo que solo oscurece algo (0,55 <= L/L_fondo <= 0,97)
+   sin cambiar el matiz (|Δ(a,b)| < sombra_croma_max). Lo que ya está en el fondo (sensor, etiqueta, guarda,
+   estructura oscura) no cuenta nunca. Luego apertura 5x5 (quita líneas finas por pequeños corrimientos), cierre 7x7 y componentes conexas. Cuentan las componentes
+   con >= area_ruido_px y al menos el 25 % dentro del polígono. Sin `fondo_bgr` se degrada al modo antiguo (solo ve
+   componentes negras L<L_negro_max y blancas L>L_blanco_min con croma baja, con lo blanco pequeño y fijo del fondo
+   ignorado; un color queda invisible). Si el fondo ya trae una caja dentro del polígono se descarta con un aviso
+   (`aviso_fondo`) y se usa ese mismo modo.
+2. Fondo ADAPTABLE: tras `fondo_vacio_cuadros` cuadros seguidos «nada» y con casi nada de primer plano, el fondo se
+   mezcla con el cuadro (media móvil, fondo_alfa) solo en los píxeles que coinciden con él (ΔE < dE_umbral/2). Nunca
+   con un objeto presente; no cambia el fondo del evaluador salvo en vacío.
+3. CLASIFICACIÓN del objeto mayor por fracciones de píxeles de su interior erosionado (5x5): fracción negra
+   (L < L_negro_max y croma < croma_negro_max), fracción blanca (L > L_blanco_min y croma < croma_blanco_max, 25).
+   negro: fracción negra >= frac_negra_min Y croma mediana <= croma_negro_max; blanco: análogo con frac_blanca_min (0,55: las caras laterales sombreadas de un cubo blanco son amarillentas) y L mediana > L_blanco_min.
+   Muy oscuro pero con color: no_seguro/color_oscuro; todo lo demás (rojo, azul, mano, madera, gris...):
+   no_seguro/color_desconocido. Decisiones por prioridad (motivo):
+     varios_objetos|mezcla  otro componente >= area_contraria_px (mezcla si una es negra y otra blanca) -> no_seguro
+     toca_borde             el objeto toca el borde del área de análisis (polígono + margen) -> parcial (no decide)
+     centro_fuera           su centroide no está dentro del polígono -> parcial
+     area_grande            area > area_max_px -> no_seguro
+     area_pequena           area_ruido <= area < area_min_px -> no_seguro (algo hay, no es una caja)
+     relleno                área envolvente/rect.mínimo < relleno_min -> no_seguro
+     (por debajo de area_ruido_px no hay objeto: nada)
+4. ESTABILIDAD (VotoCW): VACIO -> LLEGANDO -> DETENIDO -> DECIDIDO. «Detenido» = rango de las últimas
+   `parada_cuadros` posiciones (sin el extremo más lejano de cada lado) <= parada_px; con histéresis: sigue detenido
+   mientras el rango <= parada_salida_px. Con el objeto detenido y la ventana llena se decide por mayoría: >=
+   acuerdo_min de los cuadros con la misma clase -> esa clase; sin acuerdo -> no_seguro; si la ventana tiene
+   demasiados «parcial» no se decide. La decisión queda ENGANCHADA (latch) para ese id hasta que el objeto falte
+   `cuadros_ausente` cuadros seguidos (o salte > salto_px sostenidamente: otro objeto). Un cuadro suelto no la altera.
+
+Parámetros nuevos (todos con valor por defecto; el perfil no necesita claves nuevas): margen_px 30, dE_umbral 14,
+peso_L 0,5, sombra_croma_max 20, comp_luz_max 12, area_ruido_px 600, frac_negra_min 0,75, frac_blanca_min 0,55,
+fondo_alfa 0,02, fondo_vacio_cuadros 30, acuerdo_min 0,8, parada_px 3 (antes 1,5), parada_salida_px 6, salto_px 40.
+Las cifras medidas están en MEDICIONES_CELDA.md, sección «13/12: detector CW robusto».
+"""
+from collections import Counter, deque
 from dataclasses import dataclass, fields, replace
 import math
 
@@ -7,7 +48,7 @@ import cv2
 import numpy as np
 
 K3, K7, K5 = (np.ones((n, n), np.uint8) for n in (3, 7, 5))
-ENTEROS = ('votos', 'cuadros_ausente', 'parada_cuadros')
+ENTEROS = ('votos', 'cuadros_ausente', 'parada_cuadros', 'fondo_vacio_cuadros')
 
 
 def _num(v):
@@ -19,7 +60,7 @@ class ParametrosCW:
     poligono_px: object = None
     L_negro_max: float = 25
     L_blanco_min: float = 60
-    croma_blanco_max: float = 15
+    croma_blanco_max: float = 25
     croma_negro_max: float = 25
     area_min_px: float = 1800
     area_max_px: float = 14000
@@ -28,8 +69,22 @@ class ParametrosCW:
     votos: int = 5
     cuadros_ausente: int = 5
     parada_cuadros: int = 10
-    parada_px: float = 1.5
+    parada_px: float = 3.0
     balance_bgr: object = None
+    # 13/12: sustracción de fondo, clasificación por fracciones y estabilidad
+    margen_px: float = 30
+    dE_umbral: float = 14
+    peso_L: float = 0.5
+    sombra_croma_max: float = 20
+    comp_luz_max: float = 12
+    area_ruido_px: float = 600
+    frac_negra_min: float = 0.75
+    frac_blanca_min: float = 0.55
+    fondo_alfa: float = 0.02
+    fondo_vacio_cuadros: int = 30
+    acuerdo_min: float = 0.8
+    parada_salida_px: float = 6.0
+    salto_px: float = 40
 
     def __post_init__(self):
         for f in fields(self):
@@ -40,6 +95,17 @@ class ParametrosCW:
                 raise ValueError(f'cw.{f.name} debe ser un número {"entero >= 1" if f.name in ENTEROS else ">= 0"}')
         if not 0 < self.relleno_min <= 1:
             raise ValueError('cw.relleno_min debe estar en (0, 1]')
+        for n in ('frac_negra_min', 'frac_blanca_min'):
+            if not 0 < getattr(self, n) <= 1:
+                raise ValueError(f'cw.{n} debe estar en (0, 1]')
+        if not 0.5 < self.acuerdo_min <= 1:
+            raise ValueError('cw.acuerdo_min debe estar en (0,5, 1]')
+        if self.fondo_alfa > 0.5:
+            raise ValueError('cw.fondo_alfa debe estar en [0, 0,5]')
+        if self.dE_umbral <= 0 or self.peso_L <= 0:
+            raise ValueError('cw.dE_umbral y cw.peso_L deben ser > 0')
+        if self.parada_salida_px < self.parada_px:
+            raise ValueError('cw.parada_salida_px debe ser >= cw.parada_px')
         if self.L_negro_max >= self.L_blanco_min or self.area_min_px >= self.area_max_px:
             raise ValueError('cw: L_negro_max < L_blanco_min y area_min_px < area_max_px')
         p = self.poligono_px
@@ -83,9 +149,14 @@ class ResultadoCW:
     L_mediana: object = None
     croma_mediana: object = None
     contorno: object = None
+    frac_negra: float = 0.
+    frac_blanca: float = 0.
+    primer_plano_px: int = 0     # píxeles de primer plano en el área de análisis (diagnóstico)
 
 
-class DetectorCW:
+class _DetectorAntiguo:
+    """Modo SIN fondo (comportamiento anterior al 13/12): solo ve componentes negras y blancas; lo demás es invisible."""
+
     def __init__(self, params, fondo_bgr=None):
         """`fondo_bgr`: foto cruda de la cámara fija (referencia_camara.png). Lo blanco PEQUEÑO que ya está en ella (sensor
         de CW, guarda, tornillos: < la mitad del área mínima de caja) se ignora en la máscara de blanco; sin eso una caja
@@ -173,8 +244,196 @@ class DetectorCW:
         return ResultadoCW()
 
 
+class DetectorCW:
+    def __init__(self, params, fondo_bgr=None):
+        """`fondo_bgr`: foto cruda de la cámara fija con la CW VACÍA (referencia_camara.png); activa la presencia por
+        sustracción de fondo (ver el bloque al inicio del módulo). Sin ella (o si no cabe el polígono) el detector queda en
+        modo antiguo: solo ve lo negro y lo blanco. El fondo se copia: el detector lo va adaptando solo con la CW vacía."""
+        self.p = params
+        self.lut = None if params.balance_bgr is None else np.stack(
+            [np.clip(np.arange(256) * b, 0, 255).round().astype(np.uint8) for b in params.balance_bgr], 1).reshape(1, 256, 3)
+        self.pol = None
+        self._geo = {}
+        self._antiguo = None
+        self.fondo = None            # (L, a, b) float32 del área de análisis, o None
+        self.aviso_fondo = None      # texto si el fondo recibido ya trae una caja (se descarta: modo sin_fondo)
+        self._vacios = 0
+        if params.poligono_px is not None:
+            self.pol = np.rint(np.array(params.poligono_px)).astype(np.int32)
+            self.x0, self.y0, self.w, self.h = cv2.boundingRect(self.pol)
+            if fondo_bgr is not None and fondo_bgr.ndim == 3 and fondo_bgr.shape[0] >= self.y0 + self.h \
+                    and fondo_bgr.shape[1] >= self.x0 + self.w and self.x0 >= 0 and self.y0 >= 0:
+                g = self._geometria(fondo_bgr.shape[1], fondo_bgr.shape[0])
+                lab = self._lab(fondo_bgr, g)
+                self.aviso_fondo = self._revisar_fondo(lab, g)
+                if self.aviso_fondo is None:
+                    self.fondo = tuple(c.copy() for c in lab)
+                    self._forma_fondo = fondo_bgr.shape[:2]
+        if self.pol is not None and self.fondo is None:
+            self._antiguo = _DetectorAntiguo(params, fondo_bgr)
+
+    @property
+    def modo(self):
+        return 'fondo' if self.fondo is not None else 'sin_fondo'
+
+    def _revisar_fondo(self, lab, g):
+        """Si la «foto de CW vacía» ya contiene algo del tamaño de una caja negra o blanca dentro del polígono, no sirve de
+        fondo (la caja quedaría invisible): devuelve el aviso y el detector cae al modo sin_fondo."""
+        p = self.p
+        L, a, b = lab
+        C = np.hypot(a, b)
+        m = (((L < p.L_negro_max) | ((L > p.L_blanco_min) & (C < p.croma_blanco_max))) & g['pol']).astype(np.uint8) * 255
+        m = cv2.morphologyEx(cv2.morphologyEx(m, cv2.MORPH_OPEN, K5), cv2.MORPH_CLOSE, K7)
+        n, _, st, cen = cv2.connectedComponentsWithStats(m)
+        for i in range(1, n):
+            if p.area_min_px <= st[i, 4] <= p.area_max_px and st[i, 4] >= 0.5 * st[i, 2] * st[i, 3]:
+                return (f'el fondo ya contiene un objeto de {st[i, 4]} px en ({cen[i][0] + g["x0"]:.0f}, {cen[i][1] + g["y0"]:.0f}): '
+                        'recalibra con la CW vacía; mientras tanto solo se ven cajas negras y blancas')
+        return None
+
+    def _geometria(self, W, H):
+        """Área de análisis = polígono dilatado `margen_px`, recortada a la imagen; máscaras y anillo de borde."""
+        if (W, H) in self._geo:
+            return self._geo[(W, H)]
+        m = int(round(self.p.margen_px))
+        x0, y0 = max(0, self.x0 - m), max(0, self.y0 - m)
+        x1, y1 = min(W, self.x0 + self.w + m), min(H, self.y0 + self.h + m)
+        pol = np.zeros((y1 - y0, x1 - x0), np.uint8)
+        cv2.fillPoly(pol, [self.pol - [x0, y0]], 255)
+        an = cv2.dilate(pol, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * m + 1, 2 * m + 1))) if m else pol.copy()
+        # píxeles del borde del área (3 px) y del borde de imagen: un objeto que los toca está cortado
+        ring = (an > 0) & ~cv2.erode(an, K7, borderType=cv2.BORDER_CONSTANT, borderValue=0).astype(bool)
+        g = dict(x0=x0, y0=y0, x1=x1, y1=y1, pol=pol > 0, an=an > 0, ring=ring)
+        self._geo[(W, H)] = g
+        return g
+
+    def _lab(self, bgr, g):
+        rec = bgr[g['y0']:g['y1'], g['x0']:g['x1']]
+        rec = cv2.LUT(rec, self.lut) if self.lut is not None else rec
+        lab = cv2.cvtColor(cv2.GaussianBlur(rec, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
+        return lab[..., 0] * (100 / 255), lab[..., 1] - 128, lab[..., 2] - 128
+
+    def _primer_plano(self, L, a, b, g):
+        """Máscara de primer plano y diagnóstico. Con fondo: ΔE en Lab con compensación de luz y sin sombras."""
+        p = self.p
+        Lf, af, bf = self.fondo
+        an = g['an']
+        dL = L - Lf
+        comp = float(np.clip(np.median(dL[an]), -p.comp_luz_max, p.comp_luz_max))
+        dLc = dL - comp
+        dab = np.hypot(a - af, b - bf)
+        dE = np.sqrt((p.peso_L * dLc) ** 2 + dab ** 2)
+        ratio = (L - comp) / np.maximum(Lf, 1.)
+        sombra = (ratio >= 0.55) & (ratio <= 0.97) & (dab < p.sombra_croma_max)
+        self._dE = dE
+        return (dE > p.dE_umbral) & ~sombra & an
+
+    def _adaptar(self, L, a, b, fg_n, g):
+        """Media móvil del fondo, solo con la CW vacía de forma estable y solo en píxeles que coinciden con el fondo."""
+        p = self.p
+        if self.fondo is None or p.fondo_alfa <= 0:
+            return
+        if fg_n > 0.003 * int(g['an'].sum()):
+            self._vacios = 0
+            return
+        self._vacios += 1
+        if self._vacios < p.fondo_vacio_cuadros:
+            return
+        ok = (self._dE < 0.5 * p.dE_umbral) & g['an']
+        for f, c in zip(self.fondo, (L, a, b)):
+            f[ok] += p.fondo_alfa * (c[ok] - f[ok])
+
+    def procesar(self, bgr):
+        if self.pol is None:
+            raise ValueError('falta cw.poligono_px (dibuja el recuadro)')
+        if bgr.shape[0] < self.y0 + self.h or bgr.shape[1] < self.x0 + self.w or self.x0 < 0 or self.y0 < 0:
+            raise ValueError(f'el polígono no cabe en la imagen {bgr.shape[1]}x{bgr.shape[0]}')
+        p = self.p
+        if self.fondo is not None and bgr.shape[:2] != self._forma_fondo:
+            self.fondo, self._antiguo = None, _DetectorAntiguo(p, None)   # otro encuadre/resolución: el fondo ya no vale
+        if self.fondo is None:
+            return self._antiguo.procesar(bgr)
+        g = self._geometria(bgr.shape[1], bgr.shape[0])
+        L, a, b = self._lab(bgr, g)
+        C = np.hypot(a, b)
+        fg0 = self._primer_plano(L, a, b, g)
+        fg_n = int(fg0.sum())
+        m = cv2.morphologyEx(cv2.morphologyEx(fg0.astype(np.uint8) * 255, cv2.MORPH_OPEN, K5), cv2.MORPH_CLOSE, K7)
+        n, et, st, _ = cv2.connectedComponentsWithStats(m)
+        ruido = min(p.area_ruido_px, p.area_min_px)
+        dentro = np.bincount(et[g['pol']], minlength=n) if n > 1 else np.zeros(n, int)
+        cand = sorted((i for i in range(1, n) if st[i, 4] >= ruido and dentro[i] >= 0.25 * st[i, 4]), key=lambda i: -st[i, 4])
+        if not cand:
+            self._adaptar(L, a, b, fg_n, g)
+            return ResultadoCW(primer_plano_px=fg_n)
+        self._vacios = 0
+        obj = et == cand[0]
+        er = cv2.erode(obj.astype(np.uint8), K5).astype(bool)
+        er = er if er.any() else obj
+        cnt = max(cv2.findContours(obj.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
+        mo = cv2.moments(cnt)
+        ox, oy = g['x0'], g['y0']
+        centro = (mo['m10'] / mo['m00'] + ox, mo['m01'] / mo['m00'] + oy) if mo['m00'] else None
+        (cx, cy), lados, ang = cv2.minAreaRect(cnt)
+        area = int(st[cand[0], 4])
+        Le, Ce = L[er], C[er]
+        fneg = float(((Le < p.L_negro_max) & (Ce < p.croma_negro_max)).mean())
+        fblan = float(((Le > p.L_blanco_min) & (Ce < p.croma_blanco_max)).mean())
+        foscura = float((Le < p.L_negro_max).mean())
+        Lm, Cm = float(np.median(Le)), float(np.median(Ce))
+        # relleno = área de la envolvente convexa / rectángulo mínimo de la envolvente: una cara sombreada que falta no cuenta
+        hull = cv2.convexHull(cnt)
+        (_, _), lh, _ = cv2.minAreaRect(hull)
+        relleno = float(cv2.contourArea(hull)) / (lh[0] * lh[1]) if lh[0] * lh[1] else 0.
+
+        def res(clase, motivo):
+            return ResultadoCW(clase, motivo, area, centro, ((cx + ox, cy + oy), lados, ang), relleno, Lm, Cm, cnt + [ox, oy],
+                               fneg, fblan, fg_n)
+
+        def clase_de(i):          # clase «de color» de otro componente: negro, blanco u otra
+            o = et == i
+            Li, Ci = L[o], C[o]
+            if ((Li < p.L_negro_max) & (Ci < p.croma_negro_max)).mean() >= p.frac_negra_min:
+                return 'negro'
+            return 'blanco' if ((Li > p.L_blanco_min) & (Ci < p.croma_blanco_max)).mean() >= p.frac_blanca_min else 'otra'
+        # otros objetos = componentes grandes y SEPARADOS del principal (a > 25 px): lo pegado a él son sombras, reflejos y
+        # partes del fondo tapadas por la propia caja
+        cerca = cv2.dilate(obj.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (51, 51))).astype(bool)
+        otros = [i for i in cand[1:] if st[i, 4] > p.area_contraria_px and dentro[i] >= 0.5 * st[i, 4] and not (cerca & (et == i)).any()]
+        if otros:
+            c0 = 'negro' if fneg >= p.frac_negra_min else ('blanco' if fblan >= p.frac_blanca_min else 'otra')
+            return res('no_seguro', 'mezcla' if {c0, clase_de(otros[0])} == {'negro', 'blanco'} else 'varios_objetos')
+        if int((obj & g['ring']).sum()) > 6:
+            return res('parcial', 'toca_borde')
+        if centro is None or cv2.pointPolygonTest(self.pol.astype(np.float32), centro, False) < 0:
+            return res('parcial', 'centro_fuera')
+        if area > p.area_max_px:
+            return res('no_seguro', 'area_grande')
+        if area < p.area_min_px:
+            return res('no_seguro', 'area_pequena')
+        if relleno < p.relleno_min:
+            return res('no_seguro', 'relleno')
+        if fneg >= p.frac_negra_min and Cm <= p.croma_negro_max:
+            return res('negro', 'ok')
+        if fblan >= p.frac_blanca_min and Cm <= p.croma_blanco_max and Lm > p.L_blanco_min:
+            return res('blanco', 'ok')
+        if foscura >= p.frac_negra_min:
+            return res('no_seguro', 'color_oscuro')
+        return res('no_seguro', 'color_desconocido')
+
+
+def _rango(q, recorte=True):
+    """Rango máximo por eje de los puntos q (N,2), sin el extremo de cada lado si N >= 10: un cuadro con el centro
+    errático no rompe el «detenido»."""
+    q = np.sort(np.asarray(q, float), axis=0)
+    if recorte and len(q) >= 10:
+        q = q[1:-1]
+    return float((q[-1] - q[0]).max())
+
+
 class VotoCW:
-    """Decisión estable por votos consecutivos, con un id por pasada del objeto."""
+    """Decisión estable por objeto. Estados: VACIO -> LLEGANDO -> DETENIDO -> DECIDIDO (ver el bloque del módulo).
+    La decisión se publica una sola vez por id y queda enganchada hasta que el objeto se va."""
 
     def __init__(self, params):
         self.p = params
@@ -182,30 +441,53 @@ class VotoCW:
         self._reiniciar()
 
     def _reiniciar(self):
-        self.decision, self.id, self.ausentes = None, None, 0
-        self.racha_clase, self.racha = None, 0
+        self.estado, self.decision, self.id, self.ausentes = 'VACIO', None, None, 0
+        self.detenido, self.pos_decision, self.lejos = False, None, 0
         self.centros = deque(maxlen=self.p.parada_cuadros)
+        self.clases = deque(maxlen=self.p.parada_cuadros)
+
+    def _decidir(self):
+        p, n = self.p, len(self.clases)
+        cuenta = Counter(self.clases)
+        if cuenta['parcial'] > (1 - p.acuerdo_min) * n:
+            return None                          # el objeto sigue cortado por el borde: no se decide
+        clase, k = cuenta.most_common(1)[0]
+        return clase if k >= p.acuerdo_min * n and clase in ('negro', 'blanco', 'no_seguro') else 'no_seguro'
 
     def actualizar(self, res):
         p, c = self.p, res.clase
-        self.racha = self.racha + 1 if c == self.racha_clase else 1
-        self.racha_clase = c
         if c == 'nada':
             self.ausentes += 1
             if self.ausentes >= p.cuadros_ausente:
                 self._reiniciar()
         else:
             self.ausentes = 0
-            if c in ('negro', 'blanco') and res.centro is not None:
+            if self.estado == 'DECIDIDO' and res.centro is not None and self.pos_decision is not None:
+                # otro objeto puesto sin pasar por «vacío»: el centro queda lejos del decidido de forma sostenida
+                self.lejos = self.lejos + 1 if math.dist(res.centro, self.pos_decision) > p.salto_px else 0
+                if self.lejos >= p.cuadros_ausente:
+                    self._reiniciar()
+            if self.estado == 'VACIO':
+                self.estado = 'LLEGANDO'
+            if res.centro is not None:
                 self.centros.append(res.centro)
-            informativo = c in ('negro', 'blanco', 'no_seguro')
-            if informativo and self.racha >= p.votos:
-                if self.decision is None:
-                    self.ultimo_id += 1
-                    self.decision, self.id = c, self.ultimo_id
-                elif self.decision in ('negro', 'blanco') and c != self.decision:
-                    self.decision = 'no_seguro'
-        q = np.array(self.centros) if self.centros else None
-        detenido = bool(q is not None and len(q) == p.parada_cuadros and (q.max(0) - q.min(0)).max() <= p.parada_px)
-        pos = tuple(float(v) for v in np.median(q, 0)) if detenido else None
-        return {'decision': self.decision, 'id': self.id, 'detenido': detenido, 'posicion': pos}
+            self.clases.append(c)
+            n = len(self.centros)
+            if n == p.parada_cuadros and n >= p.votos:
+                r = _rango(self.centros)
+                self.detenido = r <= (p.parada_salida_px if self.detenido else p.parada_px)
+            else:
+                self.detenido = False
+            if self.estado == 'LLEGANDO' and self.detenido and len(self.clases) == p.parada_cuadros:
+                self.estado = 'DETENIDO'
+            if self.estado == 'DETENIDO':
+                if not self.detenido:
+                    self.estado = 'LLEGANDO'
+                else:
+                    d = self._decidir()
+                    if d is not None:
+                        self.ultimo_id += 1
+                        self.decision, self.id, self.estado = d, self.ultimo_id, 'DECIDIDO'
+                        self.pos_decision, self.lejos = tuple(float(v) for v in np.median(self.centros, 0)), 0
+        pos = tuple(float(v) for v in np.median(self.centros, 0)) if self.detenido and self.centros else None
+        return {'decision': self.decision, 'id': self.id, 'detenido': self.detenido, 'posicion': pos, 'estado': self.estado}
