@@ -54,5 +54,6 @@ salidas/egm/
 /salidas/vision/sesion_cw/*.bak
 /salidas/vision/sesion_cw/toques_robot.csv
 /salidas/vision/sesion_cw/sim_camara/
+/salidas/vision/sesion_cw/rafagas/
 /salidas/vision/sesion_cw/sim_fondo.png
 /salidas/sistema/

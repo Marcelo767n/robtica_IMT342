@@ -146,6 +146,7 @@ class SesionCW(Sesion):
         `autocalib` (AutoCalibAruco) recalibra con los ArUco cuando la cámara se mueve."""
         super().__init__(fuente, {}, base)
         self.params, self.base = params, Path(base)
+        self.grabacion = None   # ráfaga cruda en curso: {'dir', 'restantes', 'cada'} (botón «Grabar 10 s»)
         self.fondo_bgr = fondo_bgr          # foto cruda de la cámara fija: lo blanco pequeño de ella se ignora (sensor de CW)
         self.detector, self.voto = DetectorCW(params, fondo_bgr), VotoCW(params)
         self.pagina = PAGINA_CW
@@ -218,6 +219,7 @@ class SesionCW(Sesion):
                             self.sello_pose = sello
                         self._muestrear(res)
                     self.crudo, self.dim, self.sello = crudo, crudo.shape[1::-1], sello
+                    self._grabar(crudo)
                     self.fps = (len(tiempos) - 1) / (tiempos[-1] - tiempos[0]) if len(tiempos) > 1 else 0.
                     if ok:
                         self.jpeg = jpg.tobytes()
@@ -344,6 +346,26 @@ class SesionCW(Sesion):
             except (ValueError, OSError) as exc:
                 self._msg(f'No se guardó el área: {exc}')
 
+    def _grabar(self, crudo):
+        """Guarda cuadros CRUDOS (sin anotar ni balance) de la ráfaga pedida; se llama con self.cond tomado."""
+        g = self.grabacion
+        if g is None or self.numero % g['cada']:
+            return
+        cv2.imwrite(str(g['dir'] / f"cuadro_{g['n']:05d}.png"), crudo, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        g['n'] += 1
+        if g['n'] >= g['total']:
+            self.grabacion = None
+            self.mensaje = f"Ráfaga guardada: {g['dir']} ({g['n']} cuadros)"
+
+    def pedir_grabacion(self, etiqueta, segundos=10., fps=10.):
+        etiqueta = ''.join(c if c.isalnum() or c in '-_' else '_' for c in etiqueta)[:40] or 'toma'
+        d = self.base / 'rafagas' / f"{time.strftime('%Y%m%d_%H%M%S')}_{etiqueta}"
+        d.mkdir(parents=True, exist_ok=False)
+        cada = max(1, round((self.fps or 50.) / fps))
+        with self.cond:
+            self.grabacion = {'dir': d, 'n': 0, 'total': max(1, round(segundos * fps)), 'cada': cada}
+        return f'Grabando {segundos:g} s en {d}'
+
     def manejar(self, ruta, q):
         if ruta == '/recuadro':
             v = [float(x) for x in q['p'][0].split(',')]
@@ -381,6 +403,13 @@ class SesionCW(Sesion):
             if self.autocalib is None:
                 return self._msg('Autocalibración con ArUco desactivada (faltan marcadores_aruco.yaml/camara_robot.yaml o --sin-autocalib)')
             return self._msg(self.autocalib.pedir())
+        if ruta == '/grabar':
+            if self.grabacion is not None:
+                return self._msg('Ya hay una ráfaga grabándose')
+            try:
+                return self._msg(self.pedir_grabacion(q.get('etiqueta', ['toma'])[0]))
+            except OSError as exc:
+                return self._msg(f'No se pudo grabar: {exc}')
         if ruta == '/area_ref':
             with self.cond:
                 self.areas = [] if self.areas is None else None
@@ -436,6 +465,7 @@ button{margin:2px;padding:6px 10px}pre{background:#111;padding:8px;min-height:12
 <button id="ba" onclick="a('/recalibrar_aruco')" style="display:none" title="Recalibra la cámara con los ArUco registrados si se ven 3 quietos">Recalibrar con ArUco</button>
 <button id="be" onclick="a('/enviar')" style="display:none" title="Publica UNA pose de aproximación en el buzón del panel; no mueve el robot">Enviar al buzón</button>
 <button id="bc" onclick="if(confirm('¿Confirmas que el robot retire la caja negra? El brazo se moverá.'))a('/confirmar_retiro?t='+tok)" style="display:none" title="Autoriza UN retiro de caja negra que la celda esté esperando; el brazo se mueve">Confirmar retiro</button>
+<button onclick="{const e=prompt('Etiqueta de la ráfaga (p. ej. vacia, negro_centro, blanco, rojo, mano):','toma');if(e)a('/grabar?etiqueta='+encodeURIComponent(e));}" title="Guarda 10 s de cuadros crudos (10 por segundo) en sesion_cw/rafagas/">Grabar 10 s</button>
 <button onclick="a('/salir')">Salir (q)</button></div><pre id="t"></pre><pre id="p"></pre><pre id="ar" style="min-height:2em;font-size:14px"></pre>
 <script>
 const im=document.getElementById('img'),cv=document.getElementById('cv'),t=document.getElementById('t');
