@@ -10,7 +10,7 @@ captura:
     exposicion_auto: 1
     ganancia_auto: 0
     balance_auto: 0
-    exposicion: 130
+    exposicion: 70  # 13/12: con 130 el 47 % de los píxeles saturaba el rojo (imagen amarilla); antes 130
     ganancia: 20
 segmentacion:
   metodo: clasico

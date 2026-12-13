@@ -1,16 +1,16 @@
 estado: medida
 resolucion_px: [640, 480]
 H:
-- [-1.1735764217528146, 0.30437223753956444, 1068.6965848817517]
-- [-0.2662751562851475, 1.3740742765191605, -218.24183339356696]
-- [-1.2132974352427984e-05, 0.0009760638044773836, 1.0]
+- [-0.9948123324202925, 0.4587311407869572, 1008.2413065707672]
+- [-0.047221216614641036, 1.3092867498823637, -232.41886562343882]
+- [0.00019727864533723163, 0.0009563182336627777, 1.0]
 z_cinta_mm: 295.0
-camara_mm: [546.8644390091617, 377.57718036444135, 915.294982647421]
+camara_mm: [532.0771275687478, 349.63385653429464, 850.32134422237]
 camara_xy_supuesta: false
-fecha: '2026-12-12T03:03:48'
-notas: 'calib-robot: rms 0.55 px, 12 puntos, sin distorsión; discrepancia cinta vs
+fecha: '2026-12-13T14:33:26'
+notas: 'calib-robot: rms 0.86 px, 12 puntos, sin distorsión; discrepancia cinta vs
   cámara completa: 0.00 mm a z_cinta, 0.00 mm a +50 mm. aruco: marcadores [1, 3, 5],
-  rms 0.55 px'
-errores: {ajuste_mm_medio: 0.5969510364777978, ajuste_mm_max: 1.4560657806734434,
-  reserva_mm_medio: 0.5368231827844203, reserva_mm_max: 1.109803965436695, n_ajuste: 12,
+  rms 0.86 px'
+errores: {ajuste_mm_medio: 0.8685327732816942, ajuste_mm_max: 2.3343222924253237,
+  reserva_mm_medio: 0.4055829334185412, reserva_mm_max: 0.7604936409420431, n_ajuste: 12,
   n_reserva: 3}
