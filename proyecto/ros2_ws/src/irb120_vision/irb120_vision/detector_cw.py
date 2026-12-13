@@ -85,6 +85,10 @@ class ParametrosCW:
     acuerdo_min: float = 0.8
     parada_salida_px: float = 6.0
     salto_px: float = 40
+    # 13/12 (tarde): cubo negro mate girado, caras laterales iluminadas a L 25–40 → fracción negra ~0,57; basta un
+    # núcleo negro macizo de al menos este tamaño sin partes de color vivo pegadas (piel, etiquetas). 0 = desactivado
+    nucleo_negro_min_px: float = 2500
+    vivo_croma_min: float = 30
 
     def __post_init__(self):
         for f in fields(self):
@@ -343,6 +347,28 @@ class DetectorCW:
         for f, c in zip(self.fondo, (L, a, b)):
             f[ok] += p.fondo_alfa * (c[ok] - f[ok])
 
+    def _nucleo_negro(self, L, C, obj):
+        """True si el objeto tiene un núcleo negro macizo (>= nucleo_negro_min_px, relleno >= relleno_min) y, fuera de su
+        entorno, casi nada de color vivo (croma > vivo_croma_min y claro): un cubo negro con caras iluminadas, no una mano."""
+        p = self.p
+        m = ((L < p.L_negro_max) & (C < p.croma_negro_max) & obj).astype(np.uint8) * 255
+        m = cv2.morphologyEx(cv2.morphologyEx(m, cv2.MORPH_OPEN, K5), cv2.MORPH_CLOSE, K7)
+        n, et, st, _ = cv2.connectedComponentsWithStats(m)
+        if n < 2:
+            return False
+        j = 1 + int(np.argmax(st[1:, 4]))
+        if st[j, 4] < p.nucleo_negro_min_px:
+            return False
+        nuc = (et == j).astype(np.uint8)
+        cnt = max(cv2.findContours(nuc, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
+        hull = cv2.convexHull(cnt)
+        (_, _), lh, _ = cv2.minAreaRect(hull)
+        if not lh[0] * lh[1] or cv2.contourArea(hull) / (lh[0] * lh[1]) < p.relleno_min:
+            return False
+        cerca = cv2.dilate(nuc, np.ones((15, 15), np.uint8)).astype(bool)
+        vivo = (C > p.vivo_croma_min) & (L > p.L_negro_max + 15) & obj & ~cerca
+        return int(vivo.sum()) <= p.area_contraria_px
+
     def procesar(self, bgr):
         if self.pol is None:
             raise ValueError('falta cw.poligono_px (dibuja el recuadro)')
@@ -403,6 +429,9 @@ class DetectorCW:
         if otros:
             c0 = 'negro' if fneg >= p.frac_negra_min else ('blanco' if fblan >= p.frac_blanca_min else 'otra')
             return res('no_seguro', 'mezcla' if {c0, clase_de(otros[0])} == {'negro', 'blanco'} else 'varios_objetos')
+        if fneg < p.frac_negra_min and fblan < p.frac_blanca_min and p.nucleo_negro_min_px > 0 and self._nucleo_negro(L, C, obj):
+            fneg = p.frac_negra_min
+            Cm = min(Cm, float(np.median(C[er & (L < p.L_negro_max + 20)]))) if (er & (L < p.L_negro_max + 20)).any() else Cm
         # 13/12: la geometría que va al robot (contorno, centro, rectángulo, área, relleno) sale SOLO de los píxeles del
         # color de la caja dentro del objeto; sombra, sensor tapado y cables quedan fuera (antes el rectángulo los incluía)
         if fneg >= p.frac_negra_min or fblan >= p.frac_blanca_min:
