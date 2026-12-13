@@ -130,6 +130,10 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
                                distribuciones L*/croma/área del conjunto de ajuste y umbrales propuestos
     ./brazo.sh vision evaluar --perfil F.yaml --dataset DIR --conjunto {ajuste,reservado,todo} --salida DIRNUEVO
                                detector móvil sobre tomas grabadas: aciertos, latencias e imágenes anotadas
+    ./brazo.sh vision-proponer-retiro --x X --y Y --yaw G [--q-previa J1..J6] [--senal DO7] [--escribir RUTA]
+                               propone el retiro de una caja por etapas (aprox, bajar de 5 en 5 mm, cerrar, subir,
+                               dejar, fuera_de_zona) como líneas JSONL para `vision-cola`; reutiliza la IK. Por defecto
+                               solo imprime (ensayo); --escribir agrega al cola_movimientos.jsonl. No mueve nada
     ./brazo.sh vision-ros launch irb120_vision captura.launch.py perfil:=F.yaml
                                inicia captura desde el paquete compilado con el Python de ROS
     ./brazo.sh ayuda           esta ayuda y los pasos del FlexPendant
@@ -492,6 +496,10 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.mover_cola --host "$host" "$@" ;;
+  vision-proponer-retiro)
+    export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.proponer_retiro "$@" ;;
   vision-aruco-vivo)
     export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
