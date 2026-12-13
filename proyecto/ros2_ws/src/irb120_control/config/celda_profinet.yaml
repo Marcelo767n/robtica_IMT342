@@ -16,7 +16,7 @@ celda_profinet:
     host: 192.168.125.1
     usuario: Default User        # la contraseña se pide en la terminal y no se guarda
     red: DeviceNet
-    dispositivo: d651            # PENDIENTE: red y dispositivo de la tarjeta de E/S del IRC5
+    dispositivo: d652            # 12/12: DO0–DO15 están en DeviceNet/d652 (brazo pinza senales); la DO de la pinza sigue PENDIENTE (¿DO7?)
     timeout_s: 0.5
     valor_cerrar: 1              # PENDIENTE: valor del DO que CIERRA la pinza (SMC MHZ2-20S, simple efecto); abrir = el contrario
 

@@ -56,7 +56,8 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
   E/S exportada en `plc_s7_1200/bloques_tia_2026-12-08` tiene direcciones viejas: no cargarla al PLC.
 ## Estado al 12 de diciembre de 2026: visión + robot probados en la mesa; sistema final listo en simulación
 
-Rama: **`vision`** (no fusionada; sin push). Leer primero, en este orden:
+Rama: **`vision`** (no fusionada; sin push). Prompt listo para una sesión nueva centrada en el brazo:
+[docs/PROMPT_NUEVA_SESION_BRAZO.md](docs/PROMPT_NUEVA_SESION_BRAZO.md). Leer primero, en este orden:
 [docs/SISTEMA_CELDA_VISION.md](docs/SISTEMA_CELDA_VISION.md) (cómo se arranca todo),
 [docs/TRANSFORMADAS_CAMARA_BASE.md](docs/TRANSFORMADAS_CAMARA_BASE.md) (calibración y cadena cámara → base → caja →
 TCP → IK, con números) y la bitácora con cifras
@@ -91,7 +92,9 @@ TCP → IK, con números) y la bitácora con cifras
   [1.603, 1, 1.136]`. El detector ignora lo blanco pequeño y fijo de la foto de referencia (sensor de CW). El soporte de la
   cámara se movió 4 veces el 12/12: los ArUco lo resuelven, pero hay que fijarlo.
 - **PENDIENTE (mesa real):** la pinza no abre ni cierra desde el robot (DO0–DO15 de la d652 escritas sin efecto en el
-  aire: revisar cableado de la electroválvula o los 24 V de salidas); postura `dejar` y zona prohibida; 4.º ArUco donde el
+  aire, pero solo se leyó el valor LÓGICO). Un documento compartido dice que es **DO7**: primero
+  `brazo pinza diagnostico --senal DO7 --red DeviceNet --dispositivo d652` (valor físico y estado de la unidad); ver
+  [compartidos/REVISION_Integracion_ABB_TIA_Vision.md](compartidos/REVISION_Integracion_ABB_TIA_Vision.md); postura `dejar` y zona prohibida; 4.º ArUco donde el
   brazo no tape (hoy tapa el ID 3 sobre la caja); probar el agarre girado nuevo; PLC con el programa real; segunda
   cámara frontal en CW (recomendada); `t_retiro` del PLC.
 - Reglas: una coordenada de visión nunca mueve el robot sola; con robot real cada movimiento o secuencia lleva el «si» del

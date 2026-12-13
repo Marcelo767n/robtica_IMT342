@@ -107,6 +107,27 @@ class RwsIo:
             raise ErrorRws(f'La señal «{nombre}» no está en la respuesta de RWS.')
         return valores[nombre]
 
+    def detalle_senal(self, nombre):
+        """SOLO LECTURA. Campos crudos de la señal: lvalue (lógico), pvalue (físico), lstate/phstate (p. ej. «simulated»,
+        «valid»). 12/12: DO0–DO15 se leían en 1 tras escribirlas, pero eso es el valor LÓGICO; sin pvalue/phstate no se
+        sabe si la tarjeta d652 sacó voltaje (unidad caída, sin 24 V, simulada)."""
+        datos = self._json(self._pedir('get', self._ruta_senal(nombre), params={'json': '1'}))
+        for item in _elementos(datos):
+            if isinstance(item, dict) and _nombre(item) == nombre:
+                return {k: item.get(k) for k in ('lvalue', 'pvalue', 'lstate', 'phstate', 'type', 'category')}
+        raise ErrorRws(f'La señal «{nombre}» no está en la respuesta de RWS.')
+
+    def detalle_dispositivo(self):
+        """SOLO LECTURA. Estado de la unidad de E/S (p. ej. DeviceNet/d652): lstate/pstate («running», «not running»…)."""
+        if not (self.red and self.dispositivo):
+            raise ErrorRws('Falta --red y --dispositivo para leer el estado de la unidad.')
+        url = f'{self.base}/rw/iosystem/devices/{self.red}/{self.dispositivo}'
+        datos = self._json(self._pedir('get', url, params={'json': '1'}))
+        for item in _elementos(datos):
+            if isinstance(item, dict):
+                return {k: v for k, v in item.items() if not k.startswith('_')}
+        return {}
+
     def leer_todas(self, nombres=None):
         """{nombre: 0/1} del dispositivo: una petición; si falta alguna de `nombres`, lee esas una a una."""
         url = f'{self.base}/rw/iosystem/signals'

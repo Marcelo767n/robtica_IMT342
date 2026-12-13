@@ -137,6 +137,16 @@ LISTA = {'_embedded': {'_state': [
 class TestRwsIo(unittest.TestCase):
     base = 'http://127.0.0.1'
 
+    def test_diagnostico_valor_fisico_y_unidad(self):
+        sen = {'_embedded': {'_state': [{'name': 'DO7', 'lvalue': '1', 'pvalue': '0', 'lstate': 'not simulated', 'phstate': 'invalid'}]}}
+        dev = {'_embedded': {'_state': [{'_title': 'd652', 'lstate': 'enabled', 'pstate': 'not running'}]}}
+        ses = SesionFalsa({('get', '/DeviceNet/d652/DO7'): Resp(200, sen), 'get': Resp(200, dev)})
+        c = rws_io.RwsIo(ses, self.base, 'DeviceNet', 'd652')
+        d = c.detalle_senal('DO7')
+        self.assertEqual((d['lvalue'], d['pvalue'], d['phstate']), ('1', '0', 'invalid'))
+        self.assertEqual(c.detalle_dispositivo()['pstate'], 'not running')
+        self.assertTrue(all(m == 'get' for m, _, _ in ses.llamadas))      # solo lectura
+
     def test_parseo_defensivo(self):
         self.assertEqual(rws_io.parsear_senales(LISTA), {'PinzaX': 1, 'RB_Listo': 0})
         self.assertEqual(rws_io.parsear_senales({'nada': 1}), {})

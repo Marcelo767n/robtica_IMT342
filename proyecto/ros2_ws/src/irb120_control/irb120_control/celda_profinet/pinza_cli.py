@@ -2,6 +2,8 @@
 
     brazo pinza senales                      SOLO LECTURA: lista las DO del IRC5 (para encontrar la de la pinza)
     brazo pinza estado --senal NOMBRE        SOLO LECTURA: lee el valor de la señal
+    brazo pinza diagnostico --senal DO7 --red DeviceNet --dispositivo d652
+                                             SOLO LECTURA: valor lógico Y físico, estado de la señal y de la unidad
     brazo pinza abrir  --senal NOMBRE        ESCRIBE la DO (pide teclear SI): mueve aire y dedos
     brazo pinza cerrar --senal NOMBRE        ESCRIBE la DO (pide teclear SI): mueve aire y dedos
 
@@ -17,7 +19,7 @@ from irb120_control.celda_profinet import config, rws_io
 
 def _parser():
     p = argparse.ArgumentParser(prog='brazo pinza', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('accion', choices=('senales', 'estado', 'abrir', 'cerrar'))
+    p.add_argument('accion', choices=('senales', 'estado', 'diagnostico', 'abrir', 'cerrar'))
     p.add_argument('--senal')
     p.add_argument('--host')
     p.add_argument('--usuario')
@@ -49,6 +51,21 @@ def main(argv=None, sesion=None, entrada=input, salida=print):
             for f in sorted(filas, key=lambda f: f['nombre']):
                 salida(f"  {f['nombre']:<28} {f['tipo'] or '?':<4} valor {f['valor'] if f['valor'] is not None else '?'}"
                        f"   red {f['red'] or '?'} / dispositivo {f['dispositivo'] or '?'}")
+            return 0
+        if args.accion == 'diagnostico':
+            d = cliente.detalle_senal(senal)
+            salida(f"{senal}: lógico lvalue={d['lvalue']}  físico pvalue={d['pvalue']}  lstate={d['lstate']}  phstate={d['phstate']}")
+            try:
+                u = cliente.detalle_dispositivo()
+                salida('Unidad ' + f'{args.red}/{args.dispositivo}: ' + ', '.join(f'{k}={v}' for k, v in u.items()))
+            except rws_io.ErrorRws as exc:
+                salida(f'Unidad: no se pudo leer ({exc})')
+            if str(d.get('lstate')) == 'simulated':
+                salida('LA SEÑAL ESTÁ SIMULADA: escribirla no saca voltaje.')
+            elif d.get('phstate') not in (None, 'valid'):
+                salida('Estado físico NO válido: la tarjeta no está entregando la salida (unidad caída, sin 24 V, mal configurada).')
+            elif d.get('lvalue') is not None and d.get('pvalue') is not None and str(d['lvalue']) != str(d['pvalue']):
+                salida('El valor lógico y el físico NO coinciden.')
             return 0
         if args.accion == 'estado':
             valor = cliente.leer_senal(senal)
