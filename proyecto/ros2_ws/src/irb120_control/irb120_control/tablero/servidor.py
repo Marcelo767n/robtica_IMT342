@@ -10,6 +10,7 @@
   GET /api/...        análisis de solo lectura (ver api_analisis.py); /vistas/X.js vistas de la página
 No hay POST: nada de lo que se ve aquí puede mover el robot ni cambiar la celda.
 """
+import errno
 import argparse
 import json
 import pathlib
@@ -366,6 +367,12 @@ def main(argv=None):
         tablero.ros_motivo = 'ROS desactivado' if a.sin_ros else 'rclpy no disponible'
     try:
         servir(tablero, a.puerto)
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        print(f'El puerto {a.puerto} ya está en uso: el tablero probablemente YA está abierto. Ábrelo en '
+              f'http://127.0.0.1:{a.puerto} o lanza otro con --puerto N.', flush=True)
+        raise SystemExit(1)
     finally:
         for f in (ros, vision):
             if f is not None:
