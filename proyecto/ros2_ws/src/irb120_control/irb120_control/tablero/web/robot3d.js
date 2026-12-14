@@ -249,9 +249,16 @@
       this.t0 = performance.now(); this.colores = null; this.cuadros = 0; this.sucio = true;
       this.activo = true; this.fps = 0; this.msCuadro = 0; this.arrastrando = false; this.w = 0; this.h = 0; this.dpr = 1;
       this.etiquetas = new Map(); this.ov = []; this._clave = '';
-      this.gl = canvas.getContext('webgl', { antialias: true, stencil: true, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
-      if (!this.gl) { this.mensaje = 'WebGL no está disponible en este navegador.'; return; }
-      try { this._iniciarGL(); } catch (e) { console.error(e); this.gl = null; this.mensaje = 'No se pudo iniciar WebGL: ' + e.message; return; }
+      // 14/12: probar varias configuraciones (Edge en Linux suele tener la aceleración desactivada) y, si no hay WebGL,
+      // mostrar el aviso en HTML (antes se dibujaba con el propio WebGL y la vista quedaba en blanco)
+      const opts = { antialias: true, stencil: true, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
+      for (const [tipo, o] of [['webgl', opts], ['webgl', { ...opts, antialias: false }], ['experimental-webgl', { stencil: true }], ['webgl', {}]]) {
+        try { this.gl = canvas.getContext(tipo, o); } catch (e) { this.gl = null; }
+        if (this.gl) break;
+      }
+      if (!this.gl) { this._aviso('El navegador no da WebGL, así que no se puede dibujar el gemelo 3D.',
+        'En Edge o Chrome: Configuración → Sistema → activa «Usar aceleración de gráficos cuando esté disponible» y reinicia el navegador (o abre el tablero en Firefox). Revisa edge://gpu o chrome://gpu: «WebGL» debe decir «Hardware accelerated» o «Software only».'); return; }
+      try { this._iniciarGL(); } catch (e) { console.error(e); this.gl = null; this._aviso('No se pudo iniciar WebGL: ' + e.message, 'Prueba a recargar la página o abrirla en otro navegador.'); return; }
       this._eventos(); this._ajustar();
       if (window.ResizeObserver) new ResizeObserver(() => this._ajustar()).observe(canvas);
       this._cargarModelo(); this._bucle();
@@ -778,6 +785,16 @@
       // 14/12: minimalista: solo IRB 120, CW y Cámara (cintas, pinza, mesa y ArUco se reconocen solos y se pisaban)
       if (m.recuadro.length) this._texto('CW', mul(m.recuadro.reduce((s, q) => add(s, q), [0, 0, 0]), 1 / m.recuadro.length), 0, 0, { color: c.acento, alinear: 'center', px: 12, negrita: true });
       this._texto('Cámara', m.camara, 14, -4, { color: c.tinta, px: 11 });
+    }
+
+    _aviso(titulo, detalle) {
+      this.mensaje = titulo;
+      const caja = this.cv.parentElement; if (!caja) return;
+      const d = document.createElement('div');
+      d.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;z-index:1;pointer-events:none';
+      const t = document.createElement('div'); t.style.cssText = 'max-width:520px;font:15px/1.5 var(--sans,system-ui);color:var(--tinta,#141413)';
+      const b = document.createElement('b'); b.textContent = titulo; const q = document.createElement('p'); q.textContent = detalle;
+      q.style.cssText = 'color:var(--texto2,#6B6A65);margin-top:8px'; t.append(b, q); d.appendChild(t); caja.appendChild(d);
     }
 
     /* ---------- bucle ---------- */
