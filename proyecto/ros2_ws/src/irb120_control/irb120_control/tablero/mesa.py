@@ -5,7 +5,7 @@ recuadro_cw.yaml) y usa la calibración real del proyecto (`CalibracionCinta.pix
 """
 import pathlib
 
-COLUMNAS, FILAS = 12, 9          # celdas de la malla de la imagen proyectada sobre la cinta
+COLUMNAS, FILAS = 24, 18          # celdas de la malla de la imagen proyectada sobre la cinta
 ARCHIVOS = ('cinta_base.yaml', 'camara_robot.yaml', 'marcadores_aruco.yaml', 'recuadro_cw.yaml')
 
 

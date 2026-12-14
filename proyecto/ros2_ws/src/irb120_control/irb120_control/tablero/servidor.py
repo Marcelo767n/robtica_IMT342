@@ -4,6 +4,7 @@
   GET /estado         el estado completo en JSON (alternativa a /eventos)
   GET /eventos        Server-Sent Events, ~10 Hz, un `data:` JSON por cambio
   GET /mesa           escena fija del gemelo digital (malla de la cinta, cámara, ArUco, recuadro), JSON
+  GET /api/modelo_robot  cadena del URDF del IRB 120 (eslabones, juntas, pinza) · GET /mallas/NOMBRE.stl  STL de la lista blanca
   GET /camara         MJPEG reexpuesto (mismo origen); /camara.jpg un solo cuadro
   GET /miniatura/N.jpg  miniatura del escaneo N
   GET /api/...        análisis de solo lectura (ver api_analisis.py); /vistas/X.js vistas de la página
@@ -191,23 +192,23 @@ def crear_servidor(tablero, puerto, host='127.0.0.1'):
         def log_message(self, *a):
             pass
 
-        def _cabeceras(self, codigo, tipo, largo=None, extra=()):
+        def _cabeceras(self, codigo, tipo, largo=None, extra=(), cache='no-store'):
             self.send_response(codigo)
             self.send_header('Content-Type', tipo)
             if largo is not None:
                 self.send_header('Content-Length', str(largo))
             else:
                 self.send_header('Connection', 'close')           # flujos sin longitud: terminan al cerrar
-            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Cache-Control', cache)
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Content-Security-Policy', CSP)
             for k, v in extra:
                 self.send_header(k, v)
             self.end_headers()
 
-        def _responder(self, codigo, cuerpo, tipo='text/plain; charset=utf-8'):
+        def _responder(self, codigo, cuerpo, tipo='text/plain; charset=utf-8', cache='no-store'):
             datos = cuerpo.encode('utf-8') if isinstance(cuerpo, str) else cuerpo
-            self._cabeceras(codigo, tipo, len(datos))
+            self._cabeceras(codigo, tipo, len(datos), cache=cache)
             if self.command != 'HEAD':
                 self.wfile.write(datos)
 
@@ -225,15 +226,26 @@ def crear_servidor(tablero, puerto, host='127.0.0.1'):
             if ruta in ESTATICOS:
                 nombre, tipo = ESTATICOS[ruta]
                 try:
-                    return self._responder(200, (WEB / nombre).read_bytes(), tipo)
+                    return self._responder(200, (WEB / nombre).read_bytes(), tipo, cache='no-cache')   # revalida: nunca versión vieja
                 except OSError:
                     return self._responder(404, 'falta ' + nombre)
+            if ruta == '/api/modelo_robot':                                        # cadena del URDF para el gemelo 3D
+                from irb120_control.tablero import modelo_robot
+                try:
+                    return self._responder(200, json.dumps(modelo_robot.cargar_modelo(), separators=(',', ':')), 'application/json')
+                except (OSError, ValueError, ImportError) as e:
+                    return self._responder(404, f'sin modelo del robot: {type(e).__name__}')
+            if ruta.startswith('/mallas/'):                                         # STL de la lista blanca (solo lectura)
+                from irb120_control.tablero import modelo_robot
+                m = re.fullmatch(r'/mallas/([a-z0-9_]+)\.stl', ruta)
+                datos = modelo_robot.malla_bytes(m.group(1)) if m else None
+                return self._responder(200, datos, 'model/stl', cache='public, max-age=3600') if datos else self._responder(404, 'malla no permitida')
             if ruta.startswith('/api/'):
                 from irb120_control.tablero import api_analisis      # análisis de solo lectura (transformadas, plan, matemática…)
                 codigo, cuerpo, tipo = api_analisis.responder(tablero, self.path)
                 return self._responder(codigo, cuerpo, tipo)
             if ruta.startswith('/vistas/') and re.fullmatch(r'/vistas/[a-z0-9_]+\.js', ruta) and (WEB / ruta[1:]).is_file():
-                return self._responder(200, (WEB / ruta[1:]).read_bytes(), 'text/javascript; charset=utf-8')
+                return self._responder(200, (WEB / ruta[1:]).read_bytes(), 'text/javascript; charset=utf-8', cache='no-cache')
             if ruta == '/estado':
                 return self._responder(200, tablero.cuerpo()[1], 'application/json')
             if ruta == '/eventos':

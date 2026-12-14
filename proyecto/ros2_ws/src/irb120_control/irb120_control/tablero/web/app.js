@@ -158,13 +158,12 @@
     const PLANTILLA = `
 <div class="celda">
   <section class="panel c-camara esqueleto" aria-label="Cámara en vivo">
-    <div class="panel-t">Cámara CW · visión<span class="nota" id="hud-nota"></span></div>
+    <div class="panel-t">Cámara CW · visión<span class="nota" data-r="hud-nota"></span></div>
     <div class="visor">
       <div class="visor-vacio" data-r="camara-vacio">Esperando imagen de la cámara…</div>
       <img data-r="camara" alt="Cámara de la celda en vivo" src="/camara" draggable="false">
-      <div class="hud hud-sup-izq"><div data-r="insignia" class="insignia insignia-nada">SIN DECISIÓN</div><div data-r="insignia-sub" class="hud-sub"></div></div>
+      <div class="hud hud-sup-izq"><div data-r="insignia" class="insignia insignia-nada">Sin decisión</div><span data-r="hud-pose" style="display:contents"></span></div>
       <div class="hud hud-sup-der"><span data-r="hud-fps" class="chip-hud">— fps</span><span data-r="hud-aruco" class="chip-hud" hidden></span></div>
-      <div class="hud hud-inf-izq" data-r="hud-pose"></div>
       <div class="hud hud-inf-der" data-r="hud-motivos"></div>
     </div>
   </section>
@@ -215,14 +214,14 @@
     }
 
     function pintarCamara(c, est) {
-      const ins = r('insignia'), sub = r('insignia-sub');
+      const ins = r('insignia'), sub = r('hud-nota');
       if (!c) {
-        ins.className = 'insignia insignia-nada'; ins.textContent = 'SIN VISIÓN'; sub.textContent = est.demo ? '' : 'no responde la visión CW';
+        ins.className = 'insignia insignia-nada'; ins.textContent = 'Sin visión'; sub.textContent = est.demo ? '' : 'no responde la visión CW';
         r('hud-fps').textContent = '— fps'; r('hud-aruco').hidden = true; r('hud-pose').replaceChildren(); r('hud-motivos').replaceChildren(); return;
       }
       const dec = DEC[c.decision] ? c.decision : null;
       ins.className = 'insignia ' + (dec ? 'insignia-' + dec : 'insignia-nada');
-      ins.textContent = dec ? DEC[dec] : (c.clase && c.clase !== 'nada' ? 'MIDIENDO…' : 'CW VACÍA');
+      ins.textContent = dec ? DEC_MIN[dec][0].toUpperCase() + DEC_MIN[dec].slice(1) : (c.clase && c.clase !== 'nada' ? 'Midiendo…' : 'CW vacía');
       if (dec && c.id !== idDecision) ins.classList.add('nuevo');
       idDecision = dec ? c.id : null;
       sub.textContent = c.motivo || '';
@@ -478,14 +477,14 @@
     es.onerror = () => { aviso.hidden = false; };
   }
   function aplicarTema(t) {
-    if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
-    const oscuro = t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    t = t === 'dark' ? 'dark' : 'light'; document.documentElement.dataset.theme = t;
+    const oscuro = t === 'dark';
     $('btn-tema').replaceChildren(icono(oscuro ? 'sol' : 'luna'));
     document.dispatchEvent(new CustomEvent('tablero-tema', { detail: { oscuro } }));
     const v = vistas.get('celda'); if (v && v.montada) { /* el gemelo relee los colores en su siguiente cuadro */ }
   }
   function alternarTema() {
-    const actualT = document.documentElement.dataset.theme || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    const actualT = document.documentElement.dataset.theme || 'light';
     const nuevo = actualT === 'dark' ? 'light' : 'dark';
     try { localStorage.setItem('tablero-tema', nuevo); } catch (e) { /* sin almacenamiento */ }
     aplicarTema(nuevo);
@@ -505,7 +504,7 @@
     for (const id of vistas.keys()) if (!vistas.get(id).cont) crearContenedor(id);
     pintarRiel();
     let guardado = null; try { guardado = localStorage.getItem('tablero-tema'); } catch (e) { /* nada */ }
-    aplicarTema(guardado === 'dark' || guardado === 'light' ? guardado : null);
+    aplicarTema(guardado === 'dark' ? 'dark' : 'light');
     $('btn-pantalla').replaceChildren(icono('pantalla'));
     $('btn-tema').addEventListener('click', alternarTema); $('btn-pantalla').addEventListener('click', alternarPantalla);
     document.addEventListener('keydown', (e) => {

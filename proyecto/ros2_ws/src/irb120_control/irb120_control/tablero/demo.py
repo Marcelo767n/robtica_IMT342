@@ -388,7 +388,7 @@ class FuenteDemo:
             cv2.polylines(img, [poli], True, tuple(int(c * .7) for c in (tapa if k == 0 else lado_a)), 1, cv2.LINE_AA)
         return V, P
 
-    def _anotar(self, img, cubo, color, decidido):
+    def _anotar(self, img, cubo, color, decidido):                # decidido se conserva por compatibilidad
         """Lo que dibuja `vista_cw.anotar`: recuadro, contorno verde, rectángulo mínimo magenta, cruz roja, cuboide y clase."""
         cv2, np = self._cv2, self._np
         x0, y0, x1, y1 = RECUADRO
@@ -410,10 +410,7 @@ class FuenteDemo:
                     cv2.line(img, tuple(p[i]), tuple(p[j]), (0, 200, 255), 1, cv2.LINE_AA)
                     cv2.line(img, tuple(p[i + 4]), tuple(p[j + 4]), (255, 255, 0), 2, cv2.LINE_AA)
                     cv2.line(img, tuple(p[i]), tuple(p[i + 4]), (0, 255, 0), 1, cv2.LINE_AA)
-        clase = color if (visto and decidido) else ('parcial' if visto else 'nada')
-        fg, bg = TEXTO_VISION[clase]
-        cv2.putText(img, clase.upper().replace('_', ' '), (10, 43), cv2.FONT_HERSHEY_SIMPLEX, 1.2, bg, 6, cv2.LINE_AA)
-        cv2.putText(img, clase.upper().replace('_', ' '), (10, 43), cv2.FONT_HERSHEY_SIMPLEX, 1.2, fg, 2, cv2.LINE_AA)
+        # sin texto quemado: la decisión la muestra el HUD del tablero
 
     def _dibujar(self, t):
         cv2 = self._cv2

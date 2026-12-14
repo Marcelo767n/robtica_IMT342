@@ -38,9 +38,9 @@
         s.append(g);
       }
       for (const n of Object.values(NODOS)) {
-        s.append(svg('g', {}, svg('rect', { x: n.x - W / 2, y: n.y - H / 2, width: W, height: H, rx: 9, fill: 'var(--grafito,#262624)' }),
-          svg('text', { x: n.x, y: n.y - 3, 'text-anchor': 'middle', 'font-size': 14.5, 'font-family': 'var(--serif, Georgia, serif)', fill: 'var(--sobre-grafito,#E8E6DC)', 'font-weight': 600, texto: n.t }),
-          svg('text', { x: n.x, y: n.y + 14, 'text-anchor': 'middle', 'font-size': 10.5, fill: 'var(--sobre-grafito2,#A19F96)', texto: n.s })));
+        s.append(svg('g', {}, svg('rect', { x: n.x - W / 2, y: n.y - H / 2, width: W, height: H, rx: 8, fill: 'var(--sup2,#fff)', stroke: 'var(--borde-f,#D3CFC2)', 'stroke-width': 1 }),
+          svg('text', { x: n.x, y: n.y - 3, 'text-anchor': 'middle', 'font-size': 14.5, 'font-family': 'var(--serif, Georgia, serif)', fill: 'var(--tinta,#141413)', 'font-weight': 600, texto: n.t }),
+          svg('text', { x: n.x, y: n.y + 14, 'text-anchor': 'middle', 'font-size': 10.5, fill: 'var(--texto2,#6B6A65)', texto: n.s })));
       }
       return s;
     }

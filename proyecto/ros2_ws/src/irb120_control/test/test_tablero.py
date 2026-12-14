@@ -4,7 +4,7 @@ import json
 import threading
 import unittest
 
-from irb120_control.tablero import cinematica, demo, diario, mesa, servidor
+from irb120_control.tablero import cinematica, demo, diario, mesa, modelo_robot, servidor
 
 
 def muestra(leidas=None, quiere=None, senales=None, enlace=True, vision=None, celda=None):
@@ -94,6 +94,28 @@ class PruebasCinematica(unittest.TestCase):
             self.assertEqual(len(r['puntos']), len(cinematica.NOMBRES))
 
 
+class PruebasModeloRobot(unittest.TestCase):
+    def test_cadena_urdf_coincide_con_fk_matriz(self):
+        import numpy as np
+        from irb120_control.panel.verificacion import fk_matriz
+        for q in ([0, 0, 0, 0, 0, 0], [10.5, 24.9, -22.1, 0, 47.2, 0], [-30, 40, -20, 60, 70, -45], [120, -60, 30, -150, -80, 200]):
+            T = modelo_robot.matrices(np.deg2rad(q))
+            brida = fk_matriz(q, 'brida')
+            np.testing.assert_allclose(T['tool0'][:3, 3], brida[:3, 3], atol=1e-3)          # < 1 mm
+            np.testing.assert_allclose(T['tool0'][:3, :3], brida[:3, :3], atol=1e-3)
+            punta = T['tool0'] @ np.array([0, 0, cinematica.PUNTA_PINZA_M, 1.])
+            np.testing.assert_allclose(punta[:3], cinematica.puntos(np.deg2rad(q))['puntos'][6], atol=1e-3)
+
+    def test_modelo_y_mallas(self):
+        m = modelo_robot.cargar_modelo()
+        self.assertEqual([j['nombre'] for j in m['juntas'] if j['tipo'] == 'revolute'], [f'joint_{i}' for i in range(1, 7)])
+        for e in m['eslabones'].values():
+            self.assertIn(e['malla'], modelo_robot.mallas_permitidas())
+        for ruta in modelo_robot.mallas_permitidas().values():
+            self.assertTrue(ruta.is_file(), ruta)
+        self.assertIsNone(modelo_robot.malla_bytes('../servidor'))
+
+
 class PruebasMesa(unittest.TestCase):
     def setUp(self):
         try:
@@ -121,6 +143,16 @@ class PruebasMesa(unittest.TestCase):
             px = self.calib.base_a_pixel(np.array([q[0], q[1], q[2]]))
             self.assertLess(float(np.hypot(px[0] - q[3], px[1] - q[4])), 1.0)
 
+    def test_estructura_estimada(self):
+        e = self.escena['estructura']
+        self.assertTrue(e['estimado'])
+        cintas = [c for c in e['cajas'] if c['id'] in ('cinta_cw', 'cinta_2')]
+        self.assertEqual(len(cintas), 2)
+        for c in cintas:                                           # la cara superior de las cintas está a Z = z_cinta
+            self.assertAlmostEqual(c['centro_mm'][2] + c['semi_mm'][2], 295.0, places=1)
+        self.assertEqual(len(self.escena['robot']['dh']), 6)
+        self.assertEqual(self.escena['camara_ejes'].keys(), {'derecha', 'abajo', 'eje'})
+
     def test_aruco_camara_y_recuadro(self):
         self.assertEqual([a['id'] for a in self.escena['aruco']], [1, 3, 5])
         self.assertEqual(len(self.escena['recuadro_mm']), 4)
@@ -147,6 +179,52 @@ class PruebasDemo(unittest.TestCase):
         tipos = {e['tipo'] for e in d.eventos}
         self.assertTrue({'enviado', 'confirmado', 'pendiente', 'escaneo', 'fase'} <= tipos)
         self.assertEqual([e['decision'] for e in d.escaneos], ['negro', 'blanco', 'no_seguro', 'negro', 'blanco'])
+
+
+class PruebasDemoImagen(unittest.TestCase):
+    def setUp(self):
+        try:
+            import cv2
+            import numpy as np
+        except ImportError:
+            self.skipTest('sin cv2')
+        self.cv2, self.np = cv2, np
+        self.f = demo.FuenteDemo(reloj=lambda: 0.)
+        if self.f.calib is None or demo._buscar_fondo() is None:
+            self.skipTest('sin sesión de la visión')
+
+    def frame(self, t):
+        self.f.reloj = lambda: t
+        self.f._cache = (None, None)
+        return self.cv2.imdecode(self.np.frombuffer(self.f.cuadro()[1], self.np.uint8), 1)
+
+    def test_cw_vacia_es_el_fondo_y_el_cubo_se_proyecta(self):
+        np = self.np
+        fondo = self.cv2.imread(str(demo._buscar_fondo())).astype(float)
+        vacia = self.frame(0.1).astype(float)                       # aún no llega la caja
+        fuera = np.ones(fondo.shape[:2], bool)
+        x0, y0, x1, y1 = demo.RECUADRO
+        fuera[max(0, y0 - 3):y1 + 4, max(0, x0 - 3):x1 + 4] = False  # el recuadro de la CW se dibuja encima
+        fuera[:60, :260] = False
+        self.assertLess(float(np.abs(vacia - fondo)[fuera].mean()), 6.0)           # solo ruido JPEG
+        con = self.frame(4.0).astype(float)                         # caja negra detenida en la CW
+        dif = np.abs(con - fondo).sum(2)
+        ys, xs = np.nonzero(dif > 60)
+        self.assertGreater(len(xs), 800)
+        tapa = self.f._mm_a_px([552., 102., 345.])
+        self.assertLess(abs(float(xs.mean()) - float(tapa[0])), 45)
+        self.assertLess(abs(float(ys.mean()) - float(tapa[1])), 45)
+
+    def test_caja_sube_con_la_pinza_y_se_deja_al_costado(self):
+        tm = self.f._tiempos(0)
+        t_ret = tm['borrado_fin']
+        reposo = self.f.cubo_mundo('negro', t_ret + 5.0, tm)
+        sube = self.f.cubo_mundo('negro', t_ret + 7.5, tm)
+        deja = self.f.cubo_mundo('negro', t_ret + 11.0, tm)
+        self.assertEqual((reposo['fase'], sube['fase'], deja['fase']), ('quieto', 'llevado', 'dejado'))
+        self.assertGreater(sube['centro_mm'][2], reposo['centro_mm'][2] + 40)
+        self.assertAlmostEqual(deja['centro_mm'][2], 320.0, places=0)
+        self.assertGreater(abs(deja['centro_mm'][1] - reposo['centro_mm'][1]), 150)
 
 
 class PruebasServidor(unittest.TestCase):
@@ -203,6 +281,20 @@ class PruebasServidor(unittest.TestCase):
         c.close()
         self.assertIsNotNone(dato)
         self.assertIn('pildoras', dato)
+
+    def test_mallas_lista_blanca_y_modelo(self):
+        for nombre in ('base_link', 'link_1', 'link_5', 'tool0', 'pinza_mhz2_20s'):
+            st, cab, cuerpo = self.pedir(f'/mallas/{nombre}.stl')
+            self.assertEqual(st, 200, nombre)
+            self.assertEqual(len(cuerpo), 84 + 50 * int.from_bytes(cuerpo[80:84], 'little'))      # STL binario íntegro
+        for malo in ('/mallas/../servidor.py', '/mallas/..%2Fservidor.stl', '/mallas/gripper_link.stl', '/mallas/otro.stl',
+                     '/mallas/base_link.stl/x', '/mallas/', '/mallas/BASE_LINK.stl', '/mallas/base_link.txt'):
+            self.assertEqual(self.pedir(malo)[0], 404, malo)
+        st, cab, cuerpo = self.pedir('/api/modelo_robot')
+        self.assertEqual(st, 200)
+        m = json.loads(cuerpo)
+        self.assertEqual(len(m['moviles']), 6)
+        self.assertEqual(m['pinza']['padre'], 'tool0')
 
     def test_solo_lectura_y_mesa(self):
         self.assertEqual(self.pedir('/estado', 'POST')[0], 405)

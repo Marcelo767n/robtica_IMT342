@@ -36,14 +36,14 @@
   const CSS = `
 .tg { color: var(--tinta,#141413); font-family: var(--sans, system-ui, sans-serif); font-size: 13px; }
 .tg h2, .tg h3, .tg h4 { text-transform: none; font-family: var(--serif, Georgia, serif); font-weight: 600; margin: 0; letter-spacing: .005em; }
-.tg h2 { font-size: 22px; } .tg h3 { font-size: 16px; } .tg h4 { font-size: 13px; font-family: var(--sans, system-ui); text-transform: uppercase; letter-spacing: .08em; color: var(--texto2,#6B6A65); }
+.tg h2 { font-size: 22px; } .tg h3 { font-size: 16px; } .tg h4 { font-size: 13px; font-family: var(--sans, system-ui); font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--texto2,#6B6A65); }
 .tg .tg-num, .tg td.n, .tg .mono { font-family: var(--mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; }
-.tg .tg-tarjeta { background: var(--sup,#FAF9F5); border: 1px solid var(--borde,#E5E2D9); border-radius: 10px; padding: 14px 16px; }
+.tg .tg-tarjeta { background: none; border: 0; border-top: 1px solid var(--borde,#E6E3DA); border-radius: 0; padding: 14px 0 6px; }
 .tg .tg-fila { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
 .tg .tg-col { flex: 1 1 320px; min-width: 0; }
 .tg .tg-suave { color: var(--texto2,#6B6A65); }
-.tg .tg-aviso-solo { display: inline-block; padding: 2px 9px; border-radius: 99px; background: var(--acento-suave, rgba(217,119,87,.12)); color: var(--acento-h,#C6613F); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
-.tg .tg-chip { display: inline-block; padding: 1px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 600; background: var(--pend-s, rgba(154,151,141,.16)); color: var(--texto2,#6B6A65); white-space: nowrap; }
+.tg .tg-aviso-solo { display: inline-block; padding: 2px 9px; border-radius: 99px; background: var(--acento-suave, rgba(217,119,87,.12)); color: var(--acento-h,#C6613F); font-size: 11.5px; font-weight: 600; }
+.tg .tg-chip { display: inline-block; padding: 1px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 600; background: var(--pend-s, rgba(154,151,141,.16)); color: var(--texto2,#6B6A65); white-space: nowrap; }
 .tg .tg-ok, .tg .tg-verificado { background: var(--ok-s, rgba(91,138,78,.14)); color: var(--ok,#5B8A4E); }
 .tg .tg-aviso, .tg .tg-parcial { background: var(--aviso-s, rgba(201,138,46,.16)); color: var(--aviso,#C98A2E); }
 .tg .tg-falla, .tg .tg-error, .tg .tg-fallido { background: var(--error-s, rgba(181,68,58,.13)); color: var(--error,#B5443A); }
@@ -52,7 +52,7 @@
 .tg .tg-vivo.tg-parado { color: var(--pend,#9A978D); } .tg .tg-vivo.tg-parado::before { animation: none; }
 @keyframes tg-pulso { 50% { opacity: .25; } }
 .tg table.tg-tabla { border-collapse: collapse; width: 100%; font-size: 12.5px; }
-.tg table.tg-tabla th { text-align: left; font-weight: 600; color: var(--texto2,#6B6A65); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 5px 8px; border-bottom: 1px solid var(--borde-f,#D3CFC2); white-space: nowrap; }
+.tg table.tg-tabla th { text-align: left; font-weight: 600; color: var(--texto2,#6B6A65); font-size: 12px; padding: 5px 8px; border-bottom: 1px solid var(--borde-f,#D3CFC2); white-space: nowrap; }
 .tg table.tg-tabla td { padding: 5px 8px; border-bottom: 1px solid var(--borde,#E5E2D9); vertical-align: top; }
 .tg table.tg-tabla td.n, .tg table.tg-tabla th.n { text-align: right; }
 .tg table.tg-tabla tr.sel td { background: var(--acento-suave, rgba(217,119,87,.12)); }
