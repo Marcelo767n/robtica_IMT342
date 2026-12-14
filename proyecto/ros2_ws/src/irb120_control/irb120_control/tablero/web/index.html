@@ -13,7 +13,7 @@
     <span id="logo-mascota" class="logo-mascota" aria-hidden="true"></span>
     <div class="barra-titulos">
       <h1 id="titulo-vista">Celda</h1>
-      <p id="subtitulo">Centro de control · solo lectura</p>
+      <p id="subtitulo">Centro de control · no mueve el robot</p>
     </div>
   </div>
   <div id="pildoras" class="pildoras" role="status" aria-live="polite"></div>
@@ -33,14 +33,15 @@
 <main id="vistas" class="vistas"></main>
 
 <footer class="pie" aria-label="Estado del tablero">
-  <span class="pie-texto">Solo lectura: nada de lo que ves aquí mueve el robot ni cambia la celda</span>
-  <span id="pie-atajos" class="pie-atajos"><kbd>T</kbd> tema <kbd>F</kbd> pantalla completa <kbd>1</kbd>–<kbd>7</kbd> secciones</span>
+  <span class="pie-texto">Ninguna acción de este tablero mueve el robot ni escribe en el PLC</span>
+  <span id="pie-atajos" class="pie-atajos"><kbd>T</kbd> tema <kbd>F</kbd> pantalla completa <kbd>1</kbd>–<kbd>8</kbd> secciones</span>
   <div id="mascota-pie" class="mascota-pie" aria-hidden="true"></div>
 </footer>
 
 <script src="/robot3d.js"></script>
 <script src="/mascotas.js"></script>
 <script src="/app.js"></script>
+<script src="/vistas/control.js"></script>
 <script src="/vistas/gemelo.js"></script>
 <script src="/vistas/transformadas.js"></script>
 <script src="/vistas/hito2.js"></script>

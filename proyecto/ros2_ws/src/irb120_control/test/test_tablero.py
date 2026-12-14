@@ -437,5 +437,13 @@ class PruebasPagina(unittest.TestCase):
         self.assertIn('localStorage', js)
 
 
+    def test_mascota_tiene_consejos_y_escena_de_control_y_perfiles(self):
+        js = (self.WEB / 'mascotas.js').read_text(encoding='utf-8')
+        bloque = js[js.index('const CONSEJOS = {'):js.index('const NOMBRES_VISTA')]
+        self.assertRegex(bloque, r"\n\s+control: \[\n(\s+'[^\n]+',\n){2,}")
+        for clave in ('control: {', 'celda: {', 'hito2: {', "'espalda'", "'perfil'"):
+            self.assertIn(clave, js[js.index('const ESC = {'):])
+
+
 if __name__ == '__main__':
     unittest.main()

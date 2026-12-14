@@ -57,7 +57,7 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
                                junto al panel ya abierto (sesion/panel). --simulado con ./brazo.sh simulado
     ./brazo.sh nodos           grafo ROS 2 en vivo: nodos, tópicos, quién publica/escucha (--simulado, --png F)
     ./brazo.sh demo            TODO sin robot: RViz + panel simulado + Estudio (--plc: + celda PLC)
-    ./brazo.sh tablero         centro de control web SOLO LECTURA (cámara + escaneos, gemelo 3D, PLC): http://127.0.0.1:8095
+    ./brazo.sh tablero         centro de control web (cámara, gemelo 3D, PLC; lanza servicios y calibra la cámara; NO mueve el robot): http://127.0.0.1:8095
                                [--simulado|--real] [--demo] [--puerto N] [--vision URL] [--sesion DIR] [--sin-ros]
     ./brazo.sh plc-simulador   PLC simulado en esta PC (sin hardware): habilitar on · ejecutar 1 40 · pausar…
 
@@ -563,6 +563,7 @@ case "$cmd" in
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero_api.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero_hito2.py' \
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero_control.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_egm*.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_vision_seguimiento.py' \
       && (source /opt/ros/jazzy/setup.bash && "$py" -m unittest discover -s src/irb120_vision/test -p 'test_*.py') ;;

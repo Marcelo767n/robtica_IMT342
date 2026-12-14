@@ -32,6 +32,7 @@
   const svg24 = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
   const NAV = {
     celda: { titulo: 'Celda', icono: svg24('M3 7.5h4l1.5-2.5h7L17 7.5h4V19H3zM12 10.5a3.4 3.4 0 1 0 .01 0') },
+    control: { titulo: 'Control', icono: svg24('M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5') },
     gemelo: { titulo: 'Gemelo digital', icono: svg24('M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9') },
     transformadas: { titulo: 'Transformadas', icono: svg24('M5 19V5M5 19h14M5 19l7-7M12 12V7M12 12h5') },
     hito2: { titulo: 'Hito 2', icono: svg24('M4 20V4M4 20h16M7 9c3 0 3 7 6 7s2-5 5-5M16 6l3 0M17.5 4.5v3') },
@@ -39,7 +40,7 @@
     hmi: { titulo: 'HMI', icono: svg24('M3 5h18v11H3zM8 20h8M12 16v4M7 12l3-3 2.5 2L17 8') },
     diario: { titulo: 'Diario', icono: svg24('M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3.5') },
   };
-  const ORDEN = ['celda', 'gemelo', 'transformadas', 'hito2', 'estudio', 'hmi', 'diario'];
+  const ORDEN = ['celda', 'control', 'gemelo', 'transformadas', 'hito2', 'estudio', 'hmi', 'diario'];
   const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v.toFixed(d === undefined ? 1 : d) : '—');
   const DEC = { negro: 'NEGRO', blanco: 'BLANCO', no_seguro: 'NO SEGURO' };
   const DEC_MIN = { negro: 'negro', blanco: 'blanco', no_seguro: 'no seguro' };
@@ -165,7 +166,7 @@
     const PLANTILLA = `
 <div class="celda">
   <section class="panel c-camara esqueleto" aria-label="Cámara en vivo">
-    <div class="panel-t">Cámara CW · visión<span class="nota" data-r="hud-nota"></span></div>
+    <div class="panel-t">Cámara CW · visión<span class="nota" data-r="hud-nota"></span><a href="#control" style="margin-left:12px" title="Calibración de la cámara y servicios">Calibración →</a></div>
     <div class="visor">
       <div class="visor-vacio" data-r="camara-vacio">Esperando imagen de la cámara…</div>
       <img data-r="camara" alt="Cámara de la celda en vivo" src="/camara" draggable="false">
@@ -468,7 +469,7 @@
   function pintar(est) {
     Tablero.estado = est;
     $('marca-demo').hidden = !est.demo;
-    $('subtitulo').textContent = 'Centro de control · solo lectura · ' + (est.demo ? 'demostración' : est.modo === 'real' ? 'mesa real' : 'celda simulada') + (est.ros && est.ros.activo === false && !est.demo ? ' · sin ROS' : '');
+    $('subtitulo').textContent = 'Centro de control · no mueve el robot · ' + (est.demo ? 'demostración' : est.modo === 'real' ? 'mesa real' : 'celda simulada') + (est.ros && est.ros.activo === false && !est.demo ? ' · sin ROS' : '');
     pintarPildoras(est.pildoras || []);
     ingerir(est);
     const v = vistas.get(actual);
@@ -519,7 +520,7 @@
       const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       const k = e.key.toLowerCase();
       if (k === 'f') alternarPantalla(); else if (k === 't') alternarTema();
-      else if (/^[1-7]$/.test(k) && ORDEN[Number(k) - 1]) Tablero.ir(ORDEN[Number(k) - 1]);
+      else if (/^[1-8]$/.test(k) && ORDEN[Number(k) - 1]) Tablero.ir(ORDEN[Number(k) - 1]);
     });
     window.addEventListener('hashchange', () => mostrar(rutaActual()));
     const reloj = $('reloj'); const tic = () => { reloj.textContent = new Date().toLocaleTimeString('es', { hour12: false }); }; tic(); setInterval(tic, 1000);

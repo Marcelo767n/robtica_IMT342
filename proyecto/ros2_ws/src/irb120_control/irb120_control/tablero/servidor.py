@@ -8,7 +8,8 @@
   GET /camara         MJPEG reexpuesto (mismo origen); /camara.jpg un solo cuadro
   GET /miniatura/N.jpg  miniatura del escaneo N
   GET /api/...        análisis de solo lectura (ver api_analisis.py); /vistas/X.js vistas de la página
-No hay POST: nada de lo que se ve aquí puede mover el robot ni cambiar la celda.
+  GET/POST /api/control/...  centro de control: servicios, calibración de la cámara, evaluación y diagnóstico (api_control.py)
+Los POST existen SOLO bajo /api/control/ (desde 127.0.0.1, con token por página); nada de aquí mueve el robot.
 """
 import errno
 import argparse
@@ -129,7 +130,8 @@ def construir_estado(raw, diario, modo, limites, t=None):
 class Tablero:
     """Orquesta fuentes + diario y mantiene el último estado publicado."""
 
-    def __init__(self, modo='simulado', ros=None, vision=None, demo=None, periodo_s=0.1, mesa=None):
+    def __init__(self, modo='simulado', ros=None, vision=None, demo=None, periodo_s=0.1, mesa=None, control=None):
+        self.control = control
         self.mesa = mesa or {'error': 'sin escena de la mesa'}
         self.modo, self.ros, self.vision, self.demo, self.periodo_s = modo, ros, vision, demo, periodo_s
         self.ros_motivo = ''
@@ -241,6 +243,10 @@ def crear_servidor(tablero, puerto, host='127.0.0.1'):
                 m = re.fullmatch(r'/mallas/([a-z0-9_]+)\.stl', ruta)
                 datos = modelo_robot.malla_bytes(m.group(1)) if m else None
                 return self._responder(200, datos, 'model/stl', cache='public, max-age=3600') if datos else self._responder(404, 'malla no permitida')
+            if ruta.startswith('/api/control/'):                           # centro de control (lecturas)
+                from irb120_control.tablero import api_control
+                codigo, cuerpo, tipo = api_control.responder_get(tablero, self.path)
+                return self._responder(codigo, cuerpo, tipo)
             if ruta.startswith('/api/hito2/'):                              # vista «Hito 2» (solo análisis)
                 from irb120_control.tablero import api_hito2
                 codigo, cuerpo, tipo = api_hito2.responder(tablero, self.path)
@@ -271,9 +277,26 @@ def crear_servidor(tablero, puerto, host='127.0.0.1'):
             self._responder(404, 'no encontrado')
 
         def do_POST(self):
-            self._responder(405, 'El tablero es de solo lectura')
+            if not self._host_ok():
+                return self._responder(403, 'Host no permitido')
+            if not urlparse(self.path).path.startswith('/api/control/'):
+                return self._responder(405, 'Solo las acciones de /api/control/ aceptan POST')
+            try:
+                largo = int(self.headers.get('Content-Length') or 0)
+            except ValueError:
+                largo = -1
+            if largo < 0 or largo > 8192:
+                return self._responder(413, 'Cuerpo demasiado grande')
+            cuerpo = self.rfile.read(largo) if largo else b''
+            from irb120_control.tablero import api_control
+            codigo, datos, tipo = api_control.responder_post(tablero, self.path, self.headers, cuerpo, self.client_address[0],
+                                                             self.server.server_address[1])
+            return self._responder(codigo, datos, tipo)
 
-        do_PUT = do_DELETE = do_PATCH = do_POST
+        def do_PUT(self):
+            self._responder(405, 'Método no permitido')
+
+        do_DELETE = do_PATCH = do_PUT
 
         def _eventos(self):
             self._cabeceras(200, 'text/event-stream', extra=(('X-Accel-Buffering', 'no'),))
@@ -318,21 +341,28 @@ def servir(tablero, puerto):
     hilos = [threading.Thread(target=tablero.bucle, daemon=True, name='tablero-bucle'),
              threading.Thread(target=servidor.serve_forever, daemon=True, name='tablero-http')]
     try:
+        import signal
+        signal.signal(signal.SIGTERM, lambda *a: tablero.parar.set())      # kill/cierre de sesión: que también paren los servicios hijos
+    except (ValueError, OSError):
+        pass
+    try:
         for h in hilos:
             h.start()
-        print(f'Tablero en http://127.0.0.1:{servidor.server_address[1]}  (solo lectura; Ctrl+C para terminar)', flush=True)
+        print(f'Tablero en http://127.0.0.1:{servidor.server_address[1]}  (centro de control; no mueve el robot; Ctrl+C para terminar)', flush=True)
         while not tablero.parar.wait(0.3):
             pass
     except KeyboardInterrupt:
         pass
     finally:
         tablero.parar.set()
+        if getattr(tablero, 'control', None) is not None:
+            tablero.control.servicios.cerrar()                  # los servicios lanzados desde la web mueren con el tablero
         servidor.shutdown()
         servidor.server_close()
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description='Tablero web de la celda IRB 120 (solo lectura).')
+    p = argparse.ArgumentParser(description='Centro de control web de la celda IRB 120 (no mueve el robot).')
     p.add_argument('--simulado', action='store_true', help='celda simulada (dominio ROS 121)')
     p.add_argument('--real', action='store_true', help='mesa real (dominio ROS 120)')
     p.add_argument('--demo', action='store_true', help='datos sintéticos, sin ROS ni cámara')
@@ -366,7 +396,14 @@ def main(argv=None):
                 ros.iniciar()
             else:
                 print(f'AVISO: rclpy no importa ({motivo}); el tablero sigue solo con la visión.', flush=True)
+    from irb120_control.tablero.servicios import Servicios
+    from irb120_control.tablero.api_control import Control
+    servicios = Servicios(sesion=a.sesion, vision_url=a.vision)
     tablero = Tablero(modo, ros, vision, demo, mesa=escena)
+    tablero.control = Control(tablero, servicios, a.vision, sesion=a.sesion)
+    servicios.iniciar_vigilancia()
+    import atexit
+    atexit.register(servicios.cerrar)
     if not a.demo and (a.sin_ros or ros is None):
         tablero.ros_motivo = 'ROS desactivado' if a.sin_ros else 'rclpy no disponible'
     try:
