@@ -310,7 +310,7 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg['io']['modo'], 'tcp')
         self.assertTrue(cfg['zona']['pendiente_medir'])
         self.assertEqual(len(cfg['zona']['cajas']), 2)
-        self.assertIsNone(cfg['pinza']['senal'])
+        self.assertEqual((cfg['pinza']['senal'], cfg['pinza']['valor_cerrar']), ('DO7', 1))   # medido en la mesa el 13/12
 
     def test_demo_se_superpone(self):
         cfg = config.cargar(config.YAML.with_name('celda_profinet_demo.yaml'))

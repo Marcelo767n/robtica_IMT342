@@ -3,6 +3,7 @@ de las secuencias, confirmación del operador, comprobaciones antes de mover, pi
 herramienta `brazo pinza`. Sin ROS, sin red, reloj falso."""
 import json
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from irb120_control.celda_profinet import config, pinza_cli, retiro_vision, rws_io
@@ -817,8 +818,16 @@ class TestPinzaCli(unittest.TestCase):
         self.assertEqual(s.senales['DO_P'], 1)
 
     def test_sin_senal_no_hace_nada(self):
-        s = Sesion()
-        codigo, texto = self.ejecutar(['cerrar'], s)
+        # 13/12: el YAML ya trae DO7; con una configuración sin señal, «cerrar» no escribe nada
+        import tempfile
+        from irb120_control.celda_profinet import config as cfg_mod
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / 'sin_pinza.yaml'
+            texto_yaml = cfg_mod.YAML.read_text(encoding='utf-8').replace('senal: DO7 ', 'senal: null')
+            self.assertIn('senal: null', texto_yaml)
+            ruta.write_text(texto_yaml, encoding='utf-8')
+            s = Sesion()
+            codigo, texto = self.ejecutar(['cerrar', '--config', str(ruta)], s)
         self.assertEqual((codigo, s.pedidos), (2, []))
 
     def test_error_403_se_informa(self):

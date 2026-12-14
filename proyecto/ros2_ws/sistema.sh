@@ -110,10 +110,16 @@ paso "5/5 Visión CW (http://127.0.0.1:8091)"
 sim=(); [[ $modo == simulado ]] && sim=(--simulado)
 "$here/brazo.sh" vision cw --perfil "$perfil" --rviz ${sim[@]+"${sim[@]}"} ${dominio[@]+"${dominio[@]}"} ${vision_fuente[@]+"${vision_fuente[@]}"} > "$log/vision.log" 2>&1 &
 procesos+=("$!")
-esperar_web http://127.0.0.1:8091/estado && abrir http://127.0.0.1:8091 || echo "   La visión no responde todavía (ver $log/vision.log)"
+esperar_web http://127.0.0.1:8091/estado || echo "   La visión no responde todavía (ver $log/vision.log)"
+
+paso "Tablero web (http://127.0.0.1:8095, solo lectura)"
+dom=(--simulado); [[ $modo == real ]] && dom=(--real)
+"$here/brazo.sh" tablero "${dom[@]}" --vision http://127.0.0.1:8091 > "$log/tablero.log" 2>&1 &
+procesos+=("$!")
+esperar_web http://127.0.0.1:8095/estado && abrir http://127.0.0.1:8095 || echo "   El tablero no responde todavía (ver $log/tablero.log)"
 
 echo
-echo "SISTEMA EN MARCHA ($modo). Vista de la cámara: http://127.0.0.1:8091   Registros: $log"
+echo "SISTEMA EN MARCHA ($modo). Tablero: http://127.0.0.1:8095 (principal)   Visión: http://127.0.0.1:8091   Registros: $log"
 echo "En RViz: pestaña «Celda» para habilitarla; el retiro de cada caja negra pide confirmación."
 if [[ $modo == real ]]; then
   echo "Abriendo el panel del robot real (pide la contraseña RWS; ServidorPC se arranca desde la PC y se pulsa «Iniciar»)."

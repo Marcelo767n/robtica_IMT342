@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Celda IRB 120 · Centro de control</title>
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<header class="barra">
+  <div class="barra-marca">
+    <span id="logo-mascota" class="logo-mascota" aria-hidden="true"></span>
+    <div class="barra-titulos">
+      <h1 id="titulo-vista">Celda</h1>
+      <p id="subtitulo">Centro de control · solo lectura</p>
+    </div>
+  </div>
+  <div id="pildoras" class="pildoras" role="status" aria-live="polite"></div>
+  <div class="barra-acciones">
+    <span id="marca-demo" class="marca-demo" hidden title="Los datos son sintéticos">DEMO</span>
+    <span id="marca-conexion" class="marca-conexion" hidden>Reconectando…</span>
+    <time id="reloj" class="reloj" aria-label="Hora local">--:--:--</time>
+    <button id="btn-tema" class="boton-icono" type="button" title="Tema claro / oscuro (T)" aria-label="Cambiar tema"></button>
+    <button id="btn-pantalla" class="boton-icono" type="button" title="Pantalla completa (F)" aria-label="Pantalla completa"></button>
+  </div>
+</header>
+
+<nav id="riel" class="riel" aria-label="Secciones"></nav>
+
+<main id="vistas" class="vistas"></main>
+
+<footer class="pie" aria-label="Estado del tablero">
+  <span class="pie-texto">Tablero de solo lectura · nada de lo que se ve aquí mueve el robot ni cambia la celda</span>
+  <span id="pie-atajos" class="pie-atajos"><kbd>T</kbd> tema <kbd>F</kbd> pantalla completa <kbd>1</kbd>–<kbd>6</kbd> secciones</span>
+  <div id="mascota-pie" class="mascota-pie" aria-hidden="true"></div>
+</footer>
+
+<script src="/robot3d.js"></script>
+<script src="/mascotas.js"></script>
+<script src="/app.js"></script>
+<script src="/vistas/gemelo.js"></script>
+<script src="/vistas/transformadas.js"></script>
+<script src="/vistas/estudio.js"></script>
+<script src="/hmi.js"></script>
+</body>
+</html>

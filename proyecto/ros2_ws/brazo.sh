@@ -57,6 +57,8 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
                                junto al panel ya abierto (sesion/panel). --simulado con ./brazo.sh simulado
     ./brazo.sh nodos           grafo ROS 2 en vivo: nodos, tópicos, quién publica/escucha (--simulado, --png F)
     ./brazo.sh demo            TODO sin robot: RViz + panel simulado + Estudio (--plc: + celda PLC)
+    ./brazo.sh tablero         centro de control web SOLO LECTURA (cámara + escaneos, gemelo 3D, PLC): http://127.0.0.1:8095
+                               [--simulado|--real] [--demo] [--puerto N] [--vision URL] [--sesion DIR] [--sin-ros]
     ./brazo.sh plc-simulador   PLC simulado en esta PC (sin hardware): habilitar on · ejecutar 1 40 · pausar…
 
   CELDA DE CLASIFICACIÓN (PLC ⇄ TCP ⇄ PC ⇄ RWS ⇄ IRC5; contrato: docs/CELDA_PROFINET.md)
@@ -277,6 +279,22 @@ case "$cmd" in
   plc-simulador)
     export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec /usr/bin/python3 -m irb120_control.plc.simulador "$@" ;;
+  tablero)
+    # Centro de control web (solo lectura): cámara con escaneos, robot y diálogo con el PLC. http://127.0.0.1:8095
+    modo=simulado; args=()
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --simulado) modo=simulado ;;
+        --real) modo=real ;;
+        *) args+=("$1") ;;
+      esac
+      shift
+    done
+    [[ $modo == real ]] && dominio=120 || dominio=121
+    source /opt/ros/jazzy/setup.bash
+    export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=$dominio PYTHONDONTWRITEBYTECODE=1
+    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion:$here/src/irb120_vision${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_control.tablero.servidor "--$modo" "${args[@]}" ;;
   egm|egm-prueba)
     # Modo EGM: nodo irb120_egm (UDP 4 ms) junto a la sesión RWS de siempre. docs/EGM_SEGUIMIENTO.md
     simulado=0; sinrviz=0; configurar=0; manual=0; vision=""; args=()
@@ -542,6 +560,8 @@ case "$cmd" in
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda_profinet*.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda_vision.py' \
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero.py' \
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero_api.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_egm*.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_vision_seguimiento.py' \
       && (source /opt/ros/jazzy/setup.bash && "$py" -m unittest discover -s src/irb120_vision/test -p 'test_*.py') ;;
