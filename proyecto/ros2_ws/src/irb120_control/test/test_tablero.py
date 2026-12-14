@@ -160,6 +160,96 @@ class PruebasMesa(unittest.TestCase):
         json.dumps(self.escena)
 
 
+class PruebasModeloMesa(unittest.TestCase):
+    """Modelo 3D medido de la mesa (modelo_mesa.py): puntos de la foto, Z de la cinta, pedestal azul y geometría sana."""
+
+    def setUp(self):
+        try:
+            self.escena = mesa.cargar_mesa()
+            self.calib = mesa.cargar_calibracion(mesa.sesion_por_defecto())
+        except Exception as e:
+            self.skipTest(f'sin sesión de la visión: {e}')
+        self.mod = self.escena.get('modelo')
+        if not self.mod or 'error' in self.mod:
+            self.skipTest(str(self.mod))
+
+    def test_puntos_medidos_reproyectan_a_su_pixel(self):
+        import numpy as np
+        self.assertGreaterEqual(len(self.mod['puntos']), 30)
+        for p in self.mod['puntos']:
+            self.assertIn(p['fuente'], ('medido', 'estimado'))
+            self.assertTrue(p['significado'])
+            px = self.calib.base_a_pixel(np.array(p['xyz_mm'], float))
+            self.assertLess(float(np.hypot(px[0] - p['px'][0], px[1] - p['px'][1])), 1.5, p['id'])
+            self.assertAlmostEqual(p['xyz_mm'][2], p['z_mm'], places=3)
+        for a in self.mod['aruco']:                                         # esquinas 3D de la calibración: reproyectan dentro de la imagen
+            self.assertEqual(len(a['patron']), 6)
+            for q in a['esquinas_mm']:
+                u, v = self.calib.base_a_pixel(np.array(q, float))
+                self.assertTrue(0 <= u <= 640 and 0 <= v <= 480)
+
+    def test_superficie_de_cinta_en_z_295(self):
+        import numpy as np
+        bandas = [s for s in self.mod['solidos'] if s['id'].startswith('banda_')]
+        self.assertEqual(len(bandas), 2)
+        for b in bandas:
+            self.assertAlmostEqual(b['z1_mm'], 295.0)
+            v = np.array(b['top']['vertices'])
+            np.testing.assert_allclose(v[:, 2], 295.0, atol=1e-6)
+            for q in v:                                                   # cada vértice de la textura cae en su píxel
+                px = self.calib.base_a_pixel(np.array(q[:3]))
+                self.assertLess(float(np.hypot(px[0] - q[3], px[1] - q[4])), 1.5)
+
+    def test_pedestal_azul_termina_en_z_0_y_llega_al_suelo(self):
+        sop = [s for s in self.mod['solidos'] if s['grupo'] == 'soporte']
+        placa = next(s for s in sop if s['id'] == 'pedestal_placa')
+        self.assertAlmostEqual(placa['centro_mm'][2] + placa['semi_mm'][2], 0.0, places=6)
+        azules = [s for s in sop if s['material'] == 'azul']
+        self.assertGreaterEqual(len(azules), 8)
+        base = min(s['centro_mm'][2] - s['semi_mm'][2] for s in azules)
+        self.assertAlmostEqual(base, self.mod['suelo']['z_mm'], places=1)
+        self.assertTrue(self.mod['suelo']['estimado'])
+        self.assertLessEqual(max(s['centro_mm'][2] + s['semi_mm'][2] for s in azules), self.mod['z_mesa_mm'])
+        self.assertLessEqual(self.mod['z_mesa_mm'], min(min(q[2] for q in a['esquinas_mm']) for a in self.mod['aruco']))
+
+    def test_geometria_finita_y_sin_degenerados(self):
+        import math
+        import numpy as np
+
+        def numeros(x):
+            if isinstance(x, dict):
+                for k, v in x.items():
+                    if k not in ('foto', 'patron'):
+                        yield from numeros(v)
+            elif isinstance(x, (list, tuple)):
+                for v in x:
+                    yield from numeros(v)
+            elif isinstance(x, (int, float)) and not isinstance(x, bool):
+                yield x
+        for n in numeros(self.mod):
+            self.assertTrue(math.isfinite(n))
+        tipos = set()
+        for s in self.mod['solidos']:
+            tipos.add(s['tipo'])
+            if s['tipo'] == 'caja':
+                self.assertTrue(all(h > 0 for h in s['semi_mm']), s['id'])
+                E = np.array(s['ejes'], float)
+                np.testing.assert_allclose(E @ E.T, np.eye(3), atol=1e-3)
+            elif s['tipo'] == 'cilindro':
+                self.assertGreater(s['r_mm'], 0)
+                self.assertGreater(np.linalg.norm(np.array(s['p1_mm']) - np.array(s['p0_mm'])), 1.0, s['id'])
+            elif s['tipo'] == 'tubo':
+                p = np.array(s['puntos_mm'], float)
+                self.assertGreaterEqual(len(p), 2)
+                self.assertGreater(float(np.linalg.norm(np.diff(p, axis=0), axis=1).min()), 0.05, s['id'])
+            elif s['tipo'] == 'prisma':
+                q = np.array(s['poligono_mm'], float)
+                area = 0.5 * abs(sum(q[i, 0] * q[(i + 1) % len(q), 1] - q[(i + 1) % len(q), 0] * q[i, 1] for i in range(len(q))))
+                self.assertGreater(area, 100.0, s['id'])
+                self.assertGreater(s['z1_mm'] - s['z0_mm'], 0.5)
+        self.assertEqual(tipos, {'caja', 'cilindro', 'tubo', 'prisma'})
+
+
 class PruebasDemo(unittest.TestCase):
     def test_estados_validos_y_ciclo_completo(self):
         f = demo.FuenteDemo(reloj=lambda: 0., con_imagen=False)
@@ -328,6 +418,23 @@ class PruebasPagina(unittest.TestCase):
             texto = (self.WEB / nombre).read_text(encoding='utf-8')
             self.assertNotIn('document.write', texto)
             self.assertNotIn('eval(', texto)
+
+
+    def test_index_carga_hito2_y_navegacion(self):
+        html = (self.WEB / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('src="/vistas/hito2.js"', html)
+        self.assertLess(html.find('/vistas/transformadas.js'), html.find('/vistas/hito2.js'))
+        self.assertLess(html.find('/vistas/hito2.js'), html.find('/vistas/estudio.js'))
+        app = (self.WEB / 'app.js').read_text(encoding='utf-8')
+        self.assertIn("hito2: { titulo: 'Hito 2'", app)
+
+    def test_mascota_tiene_consejos_para_todas_las_vistas(self):
+        js = (self.WEB / 'mascotas.js').read_text(encoding='utf-8')
+        bloque = js[js.index('const CONSEJOS = {'):js.index('const NOMBRES_VISTA')]
+        for vista in ('celda', 'gemelo', 'transformadas', 'hito2', 'estudio', 'hmi', 'diario'):
+            self.assertRegex(bloque, r'\n\s+%s: \[\n(\s+\'[^\n]+\',\n){2,}' % vista, vista)
+        self.assertIn('prefers-reduced-motion', js)
+        self.assertIn('localStorage', js)
 
 
 if __name__ == '__main__':

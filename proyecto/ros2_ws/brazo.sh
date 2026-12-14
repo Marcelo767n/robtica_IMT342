@@ -562,6 +562,7 @@ case "$cmd" in
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_celda_vision.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero_api.py' \
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero_hito2.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_egm*.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_vision_seguimiento.py' \
       && (source /opt/ros/jazzy/setup.bash && "$py" -m unittest discover -s src/irb120_vision/test -p 'test_*.py') ;;

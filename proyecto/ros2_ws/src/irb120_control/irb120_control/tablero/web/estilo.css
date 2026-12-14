@@ -72,41 +72,98 @@ kbd { font: 500 10.5px var(--mono); border: 1px solid var(--borde-f); border-rad
 /* ---------- pie ---------- */
 .pie { grid-column: 2; grid-row: 3; display: flex; align-items: center; gap: 14px; padding: 0 30px 0 14px; color: var(--texto2); font-size: 11.5px; position: relative; z-index: 12; }
 .pie-texto { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.pie-atajos { margin-left: auto; white-space: nowrap; margin-right: 64px; }
-.mascota-pie { position: absolute; right: 18px; bottom: 100%; margin-bottom: -4px; pointer-events: none; }
+.pie-atajos { margin-left: auto; white-space: nowrap; margin-right: 110px; }
+.mascota-pie { position: absolute; right: 52px; bottom: 100%; margin-bottom: -4px; pointer-events: none; z-index: 30; }
 
 /* ---------- mascota ---------- */
-.mascota { display: inline-block; position: relative; pointer-events: none; opacity: .8; transition: opacity .4s; }
-.mascota.logo { width: 40px; opacity: 1; }
-.mascota.esquina { width: 38px; }
-.mascota:not([data-estado="reposo"]) { opacity: 1; }
+/* Animaciones solo con transform/opacity y solo si html[data-mascota="anim"]; en modo «quieta» solo fundidos de opacidad. */
+.mascota { display: inline-block; position: relative; pointer-events: none; transition: opacity .4s; }
+.mascota.logo { width: 40px; }
+.mascota.esquina { width: 54px; }
+.mascota.oculta { opacity: 0; transition: none; }
 .mascota svg { width: 100%; display: block; overflow: visible; shape-rendering: crispEdges; }
-.mascota .suelo { fill: #000; opacity: .12; shape-rendering: geometricPrecision; }
-.mascota .m, .mascota g { transform-box: fill-box; }
-.mascota .m { transform-origin: 50% 100%; animation: respira 5.5s ease-in-out infinite; }
-.mascota .ojos, .mascota .ojos-x { transform-origin: 50% 50%; transition: transform .35s; }
-.mascota .ojos { animation: parpadeo 5.6s infinite; }
-.mascota.esquina .ojos { animation-duration: 6.7s; animation-delay: -2s; }
+.mascota .suelo { fill: #000; opacity: .14; shape-rendering: geometricPrecision; transform-box: fill-box; transform-origin: 50% 50%; }
+.mascota g, .mascota ellipse { transform-box: fill-box; }
+.mascota .salta, .mascota .m { transform-origin: 50% 100%; }
+.mascota .mirada { transform: translate(var(--mx, 0px), var(--my, 0px)); transition: transform .3s ease-out; }
+.mascota .ojos, .mascota .ojos-x { transform-origin: 50% 50%; }
 .mascota .ojos-x { opacity: 0; }
 .mascota .brazoI, .mascota .brazoD { transform-origin: 50% 50%; }
 .mascota .patasA, .mascota .patasB { transform-origin: 50% 0; }
+.mascota .acc, .mascota .chispa { transform-origin: 50% 50%; }
+.mascota .acc { opacity: 0; transition: opacity .5s .2s; }
+.mascota[data-vista] .acc { opacity: 1; }
+.mascota .chispa { opacity: 0; }
 .mascota .zzz { position: absolute; right: -4px; top: -8px; font: 600 11px var(--sans); color: var(--texto2); opacity: 0; }
-@keyframes respira { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.015); } }
-@keyframes parpadeo { 0%, 94%, 100% { transform: scaleY(1); } 96.5% { transform: scaleY(.12); } }
-.mascota[data-estado="mira"] .ojos { animation: none; transform: translate(.45px, .35px); }
-.mascota[data-estado="duerme"] .ojos { animation: none; transform: scaleY(.14); }
-.mascota[data-estado="duerme"] .zzz { animation: zzz 4.5s ease-in-out infinite; }
-.mascota[data-estado="falla"] .ojos { opacity: 0; animation: none; }
+.mascota[data-estado="duerme"] .ojos { transform: scaleY(.14); }
+.mascota[data-estado="duerme"] .m { filter: saturate(.8); }
+.mascota[data-estado="falla"] .ojos { opacity: 0; }
 .mascota[data-estado="falla"] .ojos-x { opacity: 1; }
 .mascota[data-estado="falla"] .cuerpo rect { fill: #B5443A; }
 .mascota[data-estado="falla"] .cuerpo rect:first-child { fill: #C65C50; } .mascota[data-estado="falla"] .cuerpo rect:last-child { fill: #8E3028; }
+html[data-mascota="anim"] .mascota .m { animation: respira 4.6s ease-in-out infinite; }
+html[data-mascota="anim"] .mascota[data-estado="duerme"] .m { animation-duration: 7s; }
+html[data-mascota="anim"] .mascota[data-estado="duerme"] .zzz { animation: zzz 3.6s ease-in-out infinite; }
+html[data-mascota="anim"] .mascota[data-estado="mira"] .mirada { transform: translate(.9px, .5px); }
+@keyframes respira { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.015, 1.045); } }
+@keyframes parpadeo { 0%, 100% { transform: scaleY(1); } 45% { transform: scaleY(.1); } }
 @keyframes zzz { 0%, 100% { opacity: 0; transform: translate(0, 2px); } 40% { opacity: .85; } 80% { opacity: 0; transform: translate(4px, -8px); } }
-.mascota.r-salto .m { animation: salto .8s cubic-bezier(.3, .8, .4, 1) 1; }
-@keyframes salto { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-7px) scale(.98, 1.03); } 70% { transform: translateY(0) scale(1.03, .96); } }
-.mascota.r-saludo .brazoD { animation: saludo .95s ease-in-out 1; }
-@keyframes saludo { 0%, 100% { transform: translateY(0) rotate(0); } 20%, 60% { transform: translateY(-3px) rotate(-18deg); } 40%, 80% { transform: translateY(-3px) rotate(14deg); } }
-.mascota.r-temblor .m { animation: temblor .7s linear 1; }
-@keyframes temblor { 0%, 100% { transform: translateX(0); } 10%, 50%, 90% { transform: translateX(-1.5px); } 30%, 70% { transform: translateX(1.5px); } }
+html[data-mascota="anim"] .mascota.r-parpadeo .ojos { animation: parpadeo .22s ease-in-out 1; }
+html[data-mascota="anim"] .mascota.r-entrada .salta { animation: entrada 1.1s cubic-bezier(.3, .7, .4, 1) 1 both; }
+html[data-mascota="anim"] .mascota.r-entrada .suelo { animation: sombra-entra 1.1s ease-out 1 both; }
+html[data-mascota="anim"] .mascota.r-entrada .acc { transition: none; opacity: 0; }
+@keyframes entrada {
+  0% { transform: translateY(70%) scale(1.08, .8); opacity: 0; } 30% { opacity: 1; }
+  48% { transform: translateY(-22%) scale(.92, 1.14); } 64% { transform: translateY(0) scale(1.1, .86); }
+  80% { transform: translateY(-6%) scale(.98, 1.04); } 100% { transform: none; opacity: 1; } }
+@keyframes sombra-entra { 0% { opacity: 0; transform: scale(.4); } 60% { opacity: .14; transform: scale(.7); } 100% { opacity: .14; transform: none; } }
+html[data-mascota="anim"] .mascota.r-salto .salta { animation: salto .8s cubic-bezier(.3, .8, .4, 1) 1; }
+@keyframes salto { 0%, 100% { transform: none; } 15% { transform: scale(1.06, .9); } 45% { transform: translateY(-18%) scale(.96, 1.08); } 75% { transform: translateY(0) scale(1.06, .92); } }
+html[data-mascota="anim"] .mascota.r-saludo .brazoD { animation: saludo .95s ease-in-out 1; }
+@keyframes saludo { 0%, 100% { transform: translateY(0) rotate(0); } 20%, 60% { transform: translateY(-3px) rotate(-22deg); } 40%, 80% { transform: translateY(-3px) rotate(16deg); } }
+html[data-mascota="anim"] .mascota.r-temblor .salta { animation: temblor .7s linear 1; }
+@keyframes temblor { 0%, 100% { transform: translateX(0); } 10%, 50%, 90% { transform: translateX(-1.6px); } 30%, 70% { transform: translateX(1.6px); } }
+html[data-mascota="anim"] .mascota.r-chispa .chispa { animation: chispa-g .9s ease-out 1; }
+html[data-mascota="anim"] .mascota.r-chispa .ch { animation: chispa-r .9s ease-out 1; }
+@keyframes chispa-g { 0% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes chispa-r { 0% { transform: translate(0, 0) scale(.4); } 100% { transform: translate(var(--dx), var(--dy)) scale(1); } }
+/* poses didácticas: solo mientras el globo está a la vista */
+html[data-mascota="anim"] .mascota.pose[data-vista="celda"] .acc { animation: lupa 2.4s ease-in-out infinite; }
+@keyframes lupa { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(1.2px, -1px); } 50% { transform: translate(-.4px, -1.6px); } 75% { transform: translate(-1.2px, -.2px); } }
+html[data-mascota="anim"] .mascota.pose[data-vista="gemelo"] .salta { animation: orbita 2.4s ease-in-out infinite; }
+html[data-mascota="anim"] .mascota.pose[data-vista="gemelo"] .mirada { transform: translate(1.1px, -.3px); }
+@keyframes orbita { 0%, 100% { transform: rotate(-4deg) translateX(-.8px); } 50% { transform: rotate(4deg) translateX(.8px); } }
+html[data-mascota="anim"] .mascota .orb-x { animation: orb-x 1.6s ease-in-out infinite alternate; }
+html[data-mascota="anim"] .mascota .orb-y { animation: orb-y .8s ease-in-out infinite alternate; }
+@keyframes orb-x { from { transform: translateX(-6px); } to { transform: translateX(6px); } }
+@keyframes orb-y { from { transform: translateY(-.8px); } to { transform: translateY(.9px); } }
+html[data-mascota="anim"] .mascota.pose[data-vista="transformadas"] .acc { animation: matriz 1.8s ease-in-out infinite; }
+@keyframes matriz { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-1.2px) rotate(3deg); } }
+html[data-mascota="anim"] .mascota.pose[data-vista="hito2"] .acc { animation: pizarra 1.6s ease-in-out infinite; }
+@keyframes pizarra { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07) rotate(-2deg); } }
+html[data-mascota="anim"] .mascota.pose[data-vista="estudio"] .p0 { animation: punto-g 2.4s ease-in-out infinite; }
+html[data-mascota="anim"] .mascota.pose[data-vista="estudio"] .p1 { animation: punto-g 2.4s ease-in-out .3s infinite; }
+html[data-mascota="anim"] .mascota.pose[data-vista="estudio"] .p2 { animation: punto-g 2.4s ease-in-out .6s infinite; }
+html[data-mascota="anim"] .mascota.pose[data-vista="estudio"] .p3 { animation: punto-g 2.4s ease-in-out .9s infinite; }
+@keyframes punto-g { 0%, 15% { opacity: .15; } 35%, 100% { opacity: 1; } }
+html[data-mascota="anim"] .mascota.pose[data-vista="hmi"] .acc { animation: casco 1.5s ease-in-out infinite; }
+@keyframes casco { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px) rotate(-2deg); } }
+html[data-mascota="anim"] .mascota.pose[data-vista="diario"] .acc { animation: libreta 1.8s ease-in-out infinite; }
+@keyframes libreta { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.88); } }
+
+/* globo de consejos: única parte de la mascota que recibe clics */
+.globo-mascota { position: absolute; right: calc(100% + 16px); bottom: 2px; width: 290px; max-width: 70vw; padding: 8px 26px 6px 10px; pointer-events: auto;
+  background: var(--sup2); color: var(--tinta); border: 1px solid var(--borde-f); border-radius: var(--radio); font-size: 12px; line-height: 1.35;
+  opacity: 0; transform: translateY(4px); transition: opacity .3s, transform .3s; }
+.globo-mascota.visible { opacity: 1; transform: none; }
+.globo-mascota::after { content: ""; position: absolute; right: -5px; bottom: 12px; width: 8px; height: 8px; background: var(--sup2); border: solid var(--borde-f); border-width: 1px 1px 0 0; transform: rotate(45deg); }
+.globo-mascota.alerta { border-color: var(--error); }
+.globo-mascota.alerta::after { border-color: var(--error); }
+.globo-texto { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.globo-x { position: absolute; top: 2px; right: 3px; width: 20px; height: 20px; border: 0; background: none; color: var(--texto2); font: 16px/1 var(--sans); cursor: pointer; border-radius: 4px; }
+.globo-x:hover, .globo-silencio:hover { color: var(--tinta); }
+.globo-silencio { margin: 3px 0 0; padding: 0; border: 0; background: none; color: var(--texto2); font: 10.5px var(--sans); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.boton-icono.apagado { opacity: .5; }
 
 /* ---------- bloques (sin tarjetas: espacio y líneas finas) ---------- */
 .panel { background: none; border: 0; border-top: 1px solid var(--borde); border-radius: 0; min-width: 0; min-height: 0; position: relative; box-shadow: none; padding-top: 12px; }
@@ -344,7 +401,7 @@ h3 small { font-weight: 400; margin-left: 4px; opacity: .8; }
   .barra-titulos h1 { font-size: 19px; } .barra-titulos p { display: none; }
   .pildoras, .reloj { display: none; }
   .barra-acciones { margin-left: auto; }
-  .mascota.logo { width: 30px; }
+  .mascota.logo { width: 30px; } .mascota.esquina { width: 46px; }
   .vista { padding: 14px 16px; }
   .c-lateral { grid-template-columns: 1fr; } .leds, .ejes, .hmi-dos, .hmi-menu { grid-template-columns: 1fr; }
   .datos { grid-template-columns: repeat(2, 1fr); }
@@ -359,5 +416,5 @@ h3 small { font-weight: 400; margin-left: 4px; opacity: .8; }
 }
 @media (min-width: 1700px) { body { font-size: 15px; } .celda { grid-template-columns: minmax(0, 1fr) 460px; } .escaneo { width: 220px; } .insignia { font-size: 24px; } .contador b { font-size: 40px; } }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  *:not(.mascota):not(.mascota *):not(.globo-mascota):not(.globo-mascota *), *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

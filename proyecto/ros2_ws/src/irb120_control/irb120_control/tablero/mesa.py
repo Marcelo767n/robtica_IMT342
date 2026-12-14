@@ -130,8 +130,14 @@ def cargar_mesa(sesion=None):
         contorno = [[round(float(x), 2), round(float(y), 2), float(calib.z_cinta_mm)] for x, y in xy]
     marcadores = [{'id': int(i), 'esquinas_mm': [[round(float(v), 2) for v in p] for p in d['esquinas_mm']]}
                   for i, d in sorted((aruco.get('marcadores') or {}).items())]
-    return {'sesion': str(sesion), 'z_cinta_mm': float(calib.z_cinta_mm), 'resolucion_px': [w, h], 'malla': m,
+    ejes_cam = orientacion_camara(cam)
+    try:
+        from irb120_control.tablero import modelo_mesa
+        modelo = modelo_mesa.construir(calib, aruco, calib.camara_mm, ejes_cam, sesion)
+    except Exception as e:                                                    # sin modelo medido el gemelo cae al estimado antiguo
+        modelo = {'error': f'{type(e).__name__}: {e}'}
+    return {'modelo': modelo, 'sesion': str(sesion), 'z_cinta_mm': float(calib.z_cinta_mm), 'resolucion_px': [w, h], 'malla': m,
             'camara_mm': [float(v) for v in calib.camara_mm], 'huella_mm': esquinas, 'aruco': marcadores,
             'lado_aruco_mm': float(aruco.get('lado_mm', 50.0)), 'recuadro_mm': contorno,
             'estado_calibracion': calib.estado, 'fecha_calibracion': calib.fecha, 'cubo_mm': 50.0,
-            'camara_ejes': orientacion_camara(cam), 'camara_k': cam.get('K'), 'estructura': estructura(calib), 'robot': datos_robot()}
+            'camara_ejes': ejes_cam, 'camara_k': cam.get('K'), 'estructura': estructura(calib), 'robot': datos_robot()}

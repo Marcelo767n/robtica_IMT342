@@ -34,11 +34,12 @@
     celda: { titulo: 'Celda', icono: svg24('M3 7.5h4l1.5-2.5h7L17 7.5h4V19H3zM12 10.5a3.4 3.4 0 1 0 .01 0') },
     gemelo: { titulo: 'Gemelo digital', icono: svg24('M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9') },
     transformadas: { titulo: 'Transformadas', icono: svg24('M5 19V5M5 19h14M5 19l7-7M12 12V7M12 12h5') },
+    hito2: { titulo: 'Hito 2', icono: svg24('M4 20V4M4 20h16M7 9c3 0 3 7 6 7s2-5 5-5M16 6l3 0M17.5 4.5v3') },
     estudio: { titulo: 'Estudio', icono: svg24('M3 9l9-4.5L21 9l-9 4.5zM7 11.5V16c0 1.5 2.5 3 5 3s5-1.5 5-3v-4.5M21 9v5') },
     hmi: { titulo: 'HMI', icono: svg24('M3 5h18v11H3zM8 20h8M12 16v4M7 12l3-3 2.5 2L17 8') },
     diario: { titulo: 'Diario', icono: svg24('M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3.5') },
   };
-  const ORDEN = ['celda', 'gemelo', 'transformadas', 'estudio', 'hmi', 'diario'];
+  const ORDEN = ['celda', 'gemelo', 'transformadas', 'hito2', 'estudio', 'hmi', 'diario'];
   const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v.toFixed(d === undefined ? 1 : d) : '—');
   const DEC = { negro: 'NEGRO', blanco: 'BLANCO', no_seguro: 'NO SEGURO' };
   const DEC_MIN = { negro: 'negro', blanco: 'blanco', no_seguro: 'no seguro' };
@@ -114,7 +115,13 @@
         const b = el('div', 'vacio'); b.append(el('b', '', 'No se pudo montar «' + (v.def.titulo || id) + '»'), el('p', '', String(e && e.message || e))); v.cont.appendChild(b);
       }
     }
-    v.activa = true; requestAnimationFrame(() => v.cont.classList.add('activa'));
+    v.activa = true;
+    // 14/12: la clase se pone un cuadro después (transición); si entretanto se cambió de vista, no se pone, y nunca quedan
+    // dos vistas «activa» a la vez (pasaba al navegar rápido o con la pestaña en segundo plano)
+    requestAnimationFrame(() => {
+      for (const [k, o] of vistas) if (k !== actual && o.cont) o.cont.classList.remove('activa');
+      if (actual === id && v.activa) v.cont.classList.add('activa');
+    });
     $('titulo-vista').textContent = v.def.titulo || id;
     document.title = (v.def.titulo || id) + ' · Celda IRB 120';
     try { if (v.def.activar) v.def.activar(); if (Tablero.estado && v.def.actualizar) v.def.actualizar(Tablero.estado); } catch (e) { console.error(e); }
@@ -512,7 +519,7 @@
       const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       const k = e.key.toLowerCase();
       if (k === 'f') alternarPantalla(); else if (k === 't') alternarTema();
-      else if (/^[1-6]$/.test(k) && ORDEN[Number(k) - 1]) Tablero.ir(ORDEN[Number(k) - 1]);
+      else if (/^[1-7]$/.test(k) && ORDEN[Number(k) - 1]) Tablero.ir(ORDEN[Number(k) - 1]);
     });
     window.addEventListener('hashchange', () => mostrar(rutaActual()));
     const reloj = $('reloj'); const tic = () => { reloj.textContent = new Date().toLocaleTimeString('es', { hour12: false }); }; tic(); setInterval(tic, 1000);

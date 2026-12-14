@@ -24,7 +24,7 @@
   const LUZ = norm([-0.45, -0.35, 0.82]);            // hacia la luz (fija en el mundo)
   const PUNTA0 = 0.168;
   const COLOR_DECISION = { negro: '#2a2a2c', blanco: '#f1efe7', no_seguro: '#a8743a' };
-  const PALETA = { mesa: '#E7E3D8', pata_mesa: '#D4D0C5', bastidor: '#C2C0B9', cinta: '#D9CBA9', cinta_cw: '#D9CBA9', cinta_2: '#D9CBA9', pata_cinta: '#C9C7BF', base_soporte: '#C4C2BA', poste: '#C4C2BA', brazo: '#C4C2BA' };
+  const FILL = norm([0.6, 0.45, 0.4]);              // relleno: del lado contrario a la luz clave
   const BLANCO = '#EDEDEA', GRIS = '#9A9A96', ALUMINIO = '#BDC0C4', AZUL = '#2F6FD8';
 
   function hex(c) { const n = parseInt(c.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
@@ -59,7 +59,7 @@
 
   /* ---------- geometría: [x y z nx ny nz r g b] por vértice ---------- */
   function geomCaja(c, ax, h, color) {
-    const out = [], col = rgb1(color);
+    const out = [], col = typeof color === 'string' ? rgb1(color) : color;
     for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
       const b = (a + 1) % 3, w = (a + 2) % 3, n = mul(ax[a], s), base = add(c, mul(ax[a], s * h[a]));
       const q = (u, v) => add(base, add(mul(ax[b], u * h[b]), mul(ax[w], v * h[w])));
@@ -70,7 +70,7 @@
     return new Float32Array(out);
   }
   function geomCil(p0, p1, r, color, seg) {
-    const out = [], col = rgb1(color), eje = norm(sub(p1, p0)), ref = Math.abs(eje[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    const out = [], col = typeof color === 'string' ? rgb1(color) : color, eje = norm(sub(p1, p0)), ref = Math.abs(eje[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
     const u = norm(cross(eje, ref)), w = cross(eje, u); seg = seg || 20;
     const rim = (i, p) => { const t = 2 * Math.PI * i / seg; return add(p, mul(add(mul(u, Math.cos(t)), mul(w, Math.sin(t))), r)); };
     for (let i = 0; i < seg; i++) {
@@ -121,34 +121,98 @@
   }
 
   /* ---------- shaders ---------- */
+  /* Iluminación de estudio: luz clave cálida (fija en el mundo), relleno frío del lado contrario, contraluz suave que sigue a la cámara,
+     ambiente hemisférico y un «entorno» de dos tonos para el brillo de los metales (uMetal). */
+  const GLSL_LUZ = `uniform vec3 uL; uniform vec3 uL2; uniform vec3 uL3; uniform vec3 uEye; uniform float uSpec; uniform float uMetal; uniform float uBrillo;
+    vec3 sombrear(vec3 alb, vec3 N, vec3 W) {
+      vec3 V = normalize(uEye - W), H = normalize(uL + V);
+      float d = max(dot(N, uL), 0.0), f = max(dot(N, uL2), 0.0), r = max(dot(N, uL3), 0.0), hemi = N.z * 0.5 + 0.5;
+      vec3 amb = mix(vec3(0.52, 0.50, 0.50), vec3(0.90, 0.90, 0.92), hemi);
+      vec3 col = alb * (amb * 0.52 + vec3(1.0, 0.97, 0.92) * d * 0.56 + vec3(0.78, 0.86, 1.0) * f * 0.22 + vec3(1.0, 0.98, 0.95) * r * 0.18);
+      float s = pow(max(dot(N, H), 0.0), mix(34.0, 90.0, uMetal)) * uSpec * step(0.0, d);
+      vec3 R = reflect(-V, N);
+      vec3 env = mix(vec3(0.40, 0.38, 0.36), vec3(0.96, 0.97, 1.0), smoothstep(-0.25, 0.7, R.z));
+      col = mix(col, alb * env * 1.05, uMetal * 0.5);
+      float fr = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+      col += vec3(s) + env * fr * 0.05 * (0.4 + uMetal);
+      return col * uBrillo;
+    }`;
   const VS_MALLA = `attribute vec3 aP; attribute vec3 aN; attribute vec3 aC; uniform mat4 uVP; uniform mat4 uM; uniform mat3 uR; uniform vec3 uTint;
     varying vec3 vN; varying vec3 vC; varying vec3 vW;
     void main() { vec4 w = uM * vec4(aP, 1.0); vW = w.xyz; vN = uR * aN; vC = aC * uTint; gl_Position = uVP * w; }`;
-  const FS_MALLA = `precision highp float; varying vec3 vN; varying vec3 vC; varying vec3 vW; uniform vec3 uL; uniform vec3 uEye; uniform float uSpec; uniform float uBrillo;
-    void main() {
-      vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
-      vec3 V = normalize(uEye - vW), H = normalize(uL + V);
-      float d = max(dot(N, uL), 0.0), hemi = N.z * 0.5 + 0.5;
-      vec3 amb = mix(vec3(0.60, 0.58, 0.56), vec3(0.92, 0.91, 0.89), hemi);
-      float rel = max(dot(-uL * vec3(1.0, 1.0, -0.4), N), 0.0) * 0.10;
-      vec3 col = vC * (amb * 0.60 + vec3(1.0, 0.985, 0.95) * d * 0.52 + rel) * uBrillo;
-      float s = pow(max(dot(N, H), 0.0), 36.0) * uSpec * step(0.0, d);
-      col += vec3(s) + vec3(pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.035);
-      gl_FragColor = vec4(col, 1.0);
-    }`;
-  const VS_PLANO = `attribute vec3 aP; uniform mat4 uVP; uniform mat4 uM; uniform float uZp; uniform vec3 uL; uniform float uSombra; varying vec2 vUV;
-    void main() { vec4 w = uM * vec4(aP, 1.0); vUV = aP.xy;
-      if (uSombra > 0.5) { float h = max(w.z - uZp, 0.0); w.xy -= uL.xy / uL.z * h; w.z = uZp + 0.0007; }
+  const FS_MALLA = `precision highp float; varying vec3 vN; varying vec3 vC; varying vec3 vW;` + GLSL_LUZ + `
+    void main() { vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N; gl_FragColor = vec4(sombrear(vC, N, vW), 1.0); }`;
+  const VS_TEXL = `attribute vec3 aP; attribute vec3 aN; attribute vec2 aUV; uniform mat4 uVP; varying vec3 vN; varying vec3 vW; varying vec2 vUV;
+    void main() { vN = aN; vW = aP; vUV = aUV; gl_Position = uVP * vec4(aP, 1.0); }`;
+  const FS_TEXL = `precision highp float; varying vec3 vN; varying vec3 vW; varying vec2 vUV; uniform sampler2D uTex; uniform float uLuz;` + GLSL_LUZ + `
+    void main() { vec3 alb = texture2D(uTex, vUV).rgb; vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
+      gl_FragColor = vec4(mix(alb, sombrear(alb, N, vW), uLuz), 1.0); }`;
+  const VS_PLANO = `attribute vec3 aP; uniform mat4 uVP; uniform mat4 uM; uniform float uZp; uniform vec3 uL; uniform float uSombra; varying vec2 vUV; varying float vH;
+    void main() { vec4 w = uM * vec4(aP, 1.0); vUV = aP.xy; vH = w.z - uZp;
+      if (uSombra > 0.5) { float h = max(vH, 0.0); w.xy -= uL.xy / uL.z * h; w.z = uZp + 0.0007; }
       gl_Position = uVP * w; }`;
-  const FS_PLANO = `precision highp float; varying vec2 vUV; uniform vec4 uColor; uniform float uBlob;
-    void main() { float a = uColor.a; if (uBlob > 0.5) a *= 1.0 - smoothstep(0.0, 1.0, length(vUV)); gl_FragColor = vec4(uColor.rgb, a); }`;
-  const VS_TEX = `attribute vec3 aP; attribute vec2 aUV; uniform mat4 uVP; varying vec2 vUV; void main() { vUV = aUV; gl_Position = uVP * vec4(aP, 1.0); }`;
-  const FS_TEX = `precision highp float; varying vec2 vUV; uniform sampler2D uTex; uniform float uHay;
-    void main() { vec3 c = uHay > 0.5 ? texture2D(uTex, vUV).rgb : vec3(0.80, 0.77, 0.70); gl_FragColor = vec4(c, 1.0); }`;
+  const FS_PLANO = `precision highp float; varying vec2 vUV; varying float vH; uniform vec4 uColor; uniform float uBlob; uniform float uSombra;
+    void main() { if (uSombra > 0.5 && vH < 0.0006) discard;
+      float a = uColor.a; if (uBlob > 1.5) a *= 1.0 - smoothstep(0.28, 1.0, length(vUV)); else if (uBlob > 0.5) a *= 1.0 - smoothstep(0.0, 1.0, length(vUV));
+      gl_FragColor = vec4(uColor.rgb, a); }`;
   const VS_OV = `attribute vec2 aP; attribute vec4 aC; attribute vec2 aUV; uniform vec2 uRes; varying vec4 vC; varying vec2 vUV;
     void main() { vC = aC; vUV = aUV; gl_Position = vec4(aP.x / uRes.x * 2.0 - 1.0, 1.0 - aP.y / uRes.y * 2.0, 0.0, 1.0); }`;
   const FS_OV = `precision highp float; varying vec4 vC; varying vec2 vUV; uniform sampler2D uTex; uniform float uUsa;
     void main() { vec4 c = vC; if (uUsa > 0.5) c *= texture2D(uTex, vUV); gl_FragColor = c; }`;
+
+  /* ---------- geometría del modelo medido de la mesa (JSON de modelo_mesa.py, mm → m) ---------- */
+  function emitTri(out, a, b, c, n, col) {
+    const ns = Array.isArray(n[0]) ? n : [n, n, n], nm = add(add(ns[0], ns[1]), ns[2]);
+    const w = dot(cross(sub(b, a), sub(c, a)), nm) < 0, t = w ? [a, c, b] : [a, b, c], k = w ? [0, 2, 1] : [0, 1, 2];
+    for (let i = 0; i < 3; i++) out.push(t[i][0], t[i][1], t[i][2], ns[k[i]][0], ns[k[i]][1], ns[k[i]][2], col[0], col[1], col[2]);
+  }
+  function emitQuad(out, a, b, c, d, n, col) { emitTri(out, a, b, c, n, col); emitTri(out, a, c, d, n, col); }
+  function cajaChaflan(out, c, ax, h, bb, col) {                     // caja con los 12 cantos achaflanados (6 caras, 12 tiras y 8 esquinas)
+    bb = Math.min(bb, h[0] * 0.9, h[1] * 0.9, h[2] * 0.9);
+    const q = (x) => add(c, add(mul(ax[0], x[0]), add(mul(ax[1], x[1]), mul(ax[2], x[2]))));
+    for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
+      const b = (a + 1) % 3, w = (a + 2) % 3, pt = (u, v) => { const x = [0, 0, 0]; x[a] = s * h[a]; x[b] = u * (h[b] - bb); x[w] = v * (h[w] - bb); return q(x); };
+      emitQuad(out, pt(-1, -1), pt(1, -1), pt(1, 1), pt(-1, 1), mul(ax[a], s), col);
+    }
+    for (let a = 0; a < 3; a++) for (let b = a + 1; b < 3; b++) for (const s of [-1, 1]) for (const t of [-1, 1]) {
+      const w = 3 - a - b, pt = (k, borde) => { const x = [0, 0, 0]; if (borde) { x[a] = s * h[a]; x[b] = t * (h[b] - bb); } else { x[a] = s * (h[a] - bb); x[b] = t * h[b]; } x[w] = k * (h[w] - bb); return q(x); };
+      emitQuad(out, pt(-1, true), pt(1, true), pt(1, false), pt(-1, false), norm(add(mul(ax[a], s), mul(ax[b], t))), col);
+    }
+    for (const sa of [-1, 1]) for (const sb of [-1, 1]) for (const sw of [-1, 1]) {
+      const A = q([sa * h[0], sb * (h[1] - bb), sw * (h[2] - bb)]), B = q([sa * (h[0] - bb), sb * h[1], sw * (h[2] - bb)]), C = q([sa * (h[0] - bb), sb * (h[1] - bb), sw * h[2]]);
+      emitTri(out, A, B, C, norm(add(add(mul(ax[0], sa), mul(ax[1], sb)), mul(ax[2], sw))), col);
+    }
+  }
+  function prismaGeom(out, poli, z0, z1, col, sinTapa) {                       // polígono convexo extruido; la tapa superior va aparte si lleva foto
+    const cen = mul(poli.reduce((s, p) => add(s, p), [0, 0, 0]), 1 / poli.length);
+    for (let i = 0; i < poli.length; i++) {
+      const p = poli[i], q = poli[(i + 1) % poli.length];
+      let n = norm([q[1] - p[1], -(q[0] - p[0]), 0]); if (dot(n, sub(mul(add(p, q), 0.5), cen)) < 0) n = mul(n, -1);
+      emitQuad(out, [p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [p[0], p[1], z1], n, col);
+    }
+    if (!sinTapa) for (let i = 1; i < poli.length - 1; i++) { emitTri(out, [poli[0][0], poli[0][1], z1], [poli[i][0], poli[i][1], z1], [poli[i + 1][0], poli[i + 1][1], z1], [0, 0, 1], col); }
+    for (let i = 1; i < poli.length - 1; i++) { emitTri(out, [poli[0][0], poli[0][1], z0], [poli[i][0], poli[i][1], z0], [poli[i + 1][0], poli[i + 1][1], z0], [0, 0, -1], col); }
+  }
+  function tuboGeom(out, pts, r, col, cerrado, seg) {                 // tubo barrido con marco transportado en paralelo
+    seg = seg || 10; const n = pts.length; if (n < 2) return;
+    const T = pts.map((p, i) => { const a = pts[cerrado ? (i + n - 1) % n : Math.max(0, i - 1)], b = pts[cerrado ? (i + 1) % n : Math.min(n - 1, i + 1)]; return norm(sub(b, a)); });
+    const ref = Math.abs(T[0][2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    let N0 = norm(cross(T[0], ref)); const anillos = [];
+    for (let i = 0; i < n; i++) {
+      N0 = norm(sub(N0, mul(T[i], dot(N0, T[i])))); const B = cross(T[i], N0), an = [];
+      for (let k = 0; k < seg; k++) { const t = 2 * Math.PI * k / seg, d = add(mul(N0, Math.cos(t)), mul(B, Math.sin(t))); an.push({ p: add(pts[i], mul(d, r)), n: d }); }
+      anillos.push(an);
+    }
+    const m = cerrado ? n : n - 1;
+    for (let i = 0; i < m; i++) {
+      const A = anillos[i], Bn = anillos[(i + 1) % n];
+      for (let k = 0; k < seg; k++) {
+        const k2 = (k + 1) % seg;
+        emitTri(out, A[k].p, A[k2].p, Bn[k2].p, [A[k].n, A[k2].n, Bn[k2].n], col); emitTri(out, A[k].p, Bn[k2].p, Bn[k].p, [A[k].n, Bn[k2].n, Bn[k].n], col);
+      }
+    }
+    if (!cerrado) for (const [i, s] of [[0, -1], [n - 1, 1]]) for (let k = 0; k < seg; k++) emitTri(out, pts[i], anillos[i][k].p, anillos[i][(k + 1) % seg].p, mul(T[i], s), col);
+  }
 
   function programa(gl, vs, fs, atributos) {
     const mk = (tipo, src) => { const s = gl.createShader(tipo); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
@@ -177,7 +241,8 @@
       this.cv = canvas; this.opciones = opciones || {}; (window.__gemelos = window.__gemelos || []).push(this);   // útil para depurar desde la consola
       this.vista0 = { yaw: rad(-62), pitch: rad(28), dist: 2.4, objetivo: [0.5, 0.05, 0.35], roll: 0 };
       this.vista = this._copia(this.vista0); this.auto = true; this.anim = null; this.presetActual = 'iso';
-      this.capas = { camara: true, frustum: true, aruco: true, estela: true, mesa: true, rotulos: true, cubo: true, agarre: true };
+      this.capas = { mesa: true, soporte: true, proyeccion: false, frustum: true, aruco: true, cubo: true, agarre: true, estela: true, rotulos: true, camobj: true };
+      this.vel = { yaw: 0, pitch: 0 }; this.zoomObj = null; this.modelo3 = null; this.fotoImg = null; this.fotoSrc = null; this.fotoNueva = false;
       this.mesa = null; this.tex = null; this.estatico = null; this.modelo = null; this.mensaje = 'Cargando el modelo del robot…';
       this.q = null; this.qObj = null; this.pinza = 0; this.pinzaObj = 0; this.cerrada = false; this.F = null; this.tool = null;
       this.cubo = null; this.agarre = null; this.estela = []; this.plan = null; this.texNueva = false;
@@ -198,14 +263,19 @@
       const gl = this.gl;
       this.pm = programa(gl, VS_MALLA, FS_MALLA, ['aP', 'aN', 'aC']);
       this.pp = programa(gl, VS_PLANO, FS_PLANO, ['aP']);
-      this.pt = programa(gl, VS_TEX, FS_TEX, ['aP', 'aUV']);
+      this.ptl = programa(gl, VS_TEXL, FS_TEXL, ['aP', 'aN', 'aUV']);
       this.po = programa(gl, VS_OV, FS_OV, ['aP', 'aC', 'aUV']);
       this.bufOv = gl.createBuffer();
       this.quad = this._buffer(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0]));
-      this.texCinta = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.texCinta);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([200, 195, 180, 255]));
-      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-      this.hayTex = false;
+      const textura = (px) => {
+        const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(px));
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        return t;
+      };
+      this.texCinta = textura([200, 195, 180, 255]);        // imagen en vivo de la cámara (capa opcional «proyección»)
+      this.texFoto = textura([216, 201, 160, 255]);         // foto de la CW vacía con la que se texturiza la banda
+      this.hayTex = false; this.hayFoto = false;
     }
     _buffer(datos) { const gl = this.gl, b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, datos, gl.STATIC_DRAW); return { b, n: datos.length }; }
     _malla(datos, extra) { const o = this._buffer(datos); o.n = datos.length / 9; return Object.assign(o, extra || {}); }
@@ -222,12 +292,12 @@
           const clasif = nombre === 'base_link' || nombre === 'tool0' ? () => gris
             : (c, n) => (Math.abs(n[2]) > 0.93 ? gris : blanco);                       // tapas de junta en gris, carcasa blanca
           const pre = preparar(stl[e.malla], clasif, nombre === 'base_link' ? 35 : 42);
-          partes[nombre] = this._malla(empaquetar(pre), { spec: 0.16 });
+          partes[nombre] = this._malla(empaquetar(pre), { spec: 0.18, metal: 0.08 });
         }
         const pz = modelo.pinza, pinzaPre = preparar(stl[pz.malla], (c) => (c[2] > 0.146 && Math.abs(c[1]) > 0.02 ? azul : (c[2] < 0.008 ? oscuro : alu)), 45);
         const dedo = (s) => (t, x, y, z) => z >= 0.075 && Math.sign(y) === s;
-        this.pinzaMallas = { cuerpo: this._malla(empaquetar(pinzaPre, (t, x, y, z) => z < 0.075), { spec: 0.35 }),
-          dedoP: this._malla(empaquetar(pinzaPre, dedo(1)), { spec: 0.35 }), dedoN: this._malla(empaquetar(pinzaPre, dedo(-1)), { spec: 0.35 }) };
+        this.pinzaMallas = { cuerpo: this._malla(empaquetar(pinzaPre, (t, x, y, z) => z < 0.075), { spec: 0.4, metal: 0.55 }),
+          dedoP: this._malla(empaquetar(pinzaPre, dedo(1)), { spec: 0.4, metal: 0.55 }), dedoN: this._malla(empaquetar(pinzaPre, dedo(-1)), { spec: 0.4, metal: 0.55 }) };
         this.modelo = modelo; this.partes = partes; this.mensaje = '';
         if (this.qObj) this._recalcular();
       } catch (e) { console.error(e); this.mensaje = 'Sin modelo del robot (' + e.message + ')'; }
@@ -245,52 +315,72 @@
 
     /* ---------- datos ---------- */
     fijarMesa(m) {
-      if (!m || m.error) { this.mesa = null; this.estatico = null; this.sucio = true; return; }
-      const v = m.malla.vertices;
+      if (!m || m.error) { this.mesa = null; this.estatico = null; this.modelo3 = null; this.sucio = true; return; }
       this.mesa = {
-        cols: m.malla.columnas, filas: m.malla.filas, res: m.malla.resolucion_px,
-        vert: v.map((q) => ({ p: mm(q), u: q[3], v: q[4] })),
         huella: m.huella_mm.map(mm), recuadro: (m.recuadro_mm || []).map(mm), camara: mm(m.camara_mm),
         aruco: (m.aruco || []).map((a) => ({ id: a.id, c: a.esquinas_mm.map(mm) })), zCinta: m.z_cinta_mm / 1000,
-        cubo: (m.cubo_mm || 50) / 1000, ejes: m.camara_ejes || null, est: m.estructura || null, fpx: m.camara_k ? m.camara_k[1][1] : 740,
+        cubo: (m.cubo_mm || 50) / 1000, ejes: m.camara_ejes || null, fpx: m.camara_k ? m.camara_k[1][1] : 740, res: m.resolucion_px || [640, 480],
       };
+      this.modelo3 = m.modelo && !m.modelo.error ? m.modelo : null;
+      this.fotoSrc = this.modelo3 && this.modelo3.foto ? this.modelo3.foto : null;
+      if (this.fotoSrc) { const im = new Image(); im.onload = () => { this.fotoImg = im; this.fotoNueva = true; this.sucio = true; }; im.src = this.fotoSrc; }
       if (this.gl) { this._construirEstatico(); this.auto = true; this.restablecer(true); }
       this.sucio = true;
     }
     fijarTextura(img) { this.tex = img; this.texNueva = true; this.sucio = true; }
     _construirEstatico() {
-      const m = this.mesa, gl = this.gl, E = { mallas: [], clipMesa: [], clipCinta: [], cintas: [], interes: [], plano: null, camara: [], aruco: [] };
-      this.estatico = E; const ex = m.est;
-      if (ex) {
-        for (const c of ex.cajas) {
-          const ejes = c.ejes.map((e) => norm(e)), h = c.semi_mm.map((s) => s / 1000), cen = mm(c.centro_mm), base = c.id.replace(/_\d+$/, '');
-          const tapa = c.cinta ? 0.0008 : 0;                                  // la cara superior baja un poco para que la imagen no pelee con ella
-          E.mallas.push(this._malla(geomCaja(add(cen, [0, 0, -tapa / 2]), ejes, [h[0], h[1], h[2] - tapa / 2], PALETA[base] || c.color), { spec: 0.05 }));
-          if (c.id === 'mesa') E.clipMesa.push(...[[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => add(add(cen, [0, 0, h[2]]), add(mul(ejes[0], a * h[0]), mul(ejes[1], b * h[1])))));
-          if (c.cinta) {
-            E.cintas.push({ id: c.id, nombre: c.nombre, centro: cen, h, ejes });
-            E.clipCinta.push(...[[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => add(add(cen, [0, 0, h[2] - tapa]), add(mul(ejes[0], a * h[0]), mul(ejes[1], b * h[1])))));
+      const m = this.mesa, gl = this.gl, mod = this.modelo3;
+      const E = { mallas: [], tops: [], camara: [], aruco: null, receptores: [], interes: [], pies: [], zSuelo: -0.65, zMesa: 0.118 };
+      this.estatico = E;
+      const hojas = [];                                           // polígonos receptores de sombra: [z, [[x,y]...], grupo, alfa, casters]
+      if (mod) {
+        E.zSuelo = mod.suelo.z_mm / 1000; E.zMesa = mod.z_mesa_mm / 1000;
+        const acc = {}, res = mod.resolucion_px || [640, 480];
+        for (const s of mod.solidos) {
+          const Mt = mod.materiales[s.material] || { color: '#999999', spec: 0.1, metal: 0 }, col = rgb1(Mt.color);
+          const clave = s.grupo + '|' + s.material, a = acc[clave] || (acc[clave] = { grupo: s.grupo, spec: Mt.spec, metal: Mt.metal, v: [] });
+          if (s.tipo === 'caja') {
+            const ax = s.ejes.map(norm), h = s.semi_mm.map((x) => x / 1000), c = mm(s.centro_mm);
+            if (s.chaflan_mm > 0) cajaChaflan(a.v, c, ax, h, s.chaflan_mm / 1000, col); else for (const v of geomCaja(c, ax, h, col)) a.v.push(v);
+            if (s.id === 'pedestal_placa') hojas.push([c[2] + h[2], [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => add(c, add(mul(ax[0], i * h[0]), mul(ax[1], j * h[1])))), 'soporte', 0.30, []]);
+            if (/^(pedestal_pata|pata_mesa)/.test(s.id)) E.pies.push([c[0], c[1], E.zSuelo]);
+          } else if (s.tipo === 'cilindro') {
+            for (const v of geomCil(mm(s.p0_mm), mm(s.p1_mm), s.r_mm / 1000, col, s.r_mm > 8 ? 24 : 12)) a.v.push(v);
+            if (/^pata_tripode/.test(s.id)) E.pies.push([s.p1_mm[0] / 1000, s.p1_mm[1] / 1000, E.zSuelo]);
+          } else if (s.tipo === 'tubo') {
+            tuboGeom(a.v, s.puntos_mm.map(mm), s.r_mm / 1000, col, s.cerrado, s.r_mm < 4 ? 8 : 12);
+          } else if (s.tipo === 'prisma') {
+            const poli = s.poligono_mm.map((p) => [p[0] / 1000, p[1] / 1000, 0]), z0 = s.z0_mm / 1000, z1 = s.z1_mm / 1000;
+            prismaGeom(a.v, poli, z0, z1, col, !!s.top);
+            if (s.top) {                                          // cara superior con la foto recortada a la banda: x y z nx ny nz u v
+              const T = s.top, W = T.cols + 1, d = [];
+              for (let j = 0; j < T.filas; j++) for (let i = 0; i < T.cols; i++) {
+                const k0 = j * W + i;
+                for (const k of [k0, k0 + 1, k0 + W + 1, k0, k0 + W + 1, k0 + W]) { const q = T.vertices[k]; d.push(q[0] / 1000, q[1] / 1000, q[2] / 1000, 0, 0, 1, q[3] / res[0], q[4] / res[1]); }
+              }
+              const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW);
+              E.tops.push({ id: s.id, b, n: d.length / 8 });
+              hojas.push([z1, poli, 'mesa', 0.2, ['mesa']]);
+            } else if (s.id === 'mesa_cubierta') hojas.push([z1, poli, 'mesa', 0.2, ['mesa']]);
           }
         }
-        for (const c of ex.cilindros) E.mallas.push(this._malla(geomCil(mm(c.p0_mm), mm(c.p1_mm), c.r_mm / 1000, PALETA[c.id] || c.color, 16), { spec: 0.05 }));
-      }
+        for (const a of Object.values(acc)) E.mallas.push(this._malla(new Float32Array(a.v), { spec: a.spec, metal: a.metal, grupo: a.grupo }));
+        const S = 3.5;
+        E.receptores.push({ z: E.zSuelo, clip: [[-S, -S], [S + 1, -S], [S + 1, S], [-S, -S], [S + 1, S], [-S, S]].map((q) => [q[0], q[1], E.zSuelo]).flat(), grupo: 'suelo', alfa: 0.22, casters: ['mesa', 'soporte', 'camara'] });
+        for (const [z, poli, grupo, alfa, casters] of hojas) {
+          const tri = []; for (let i = 1; i < poli.length - 1; i++) for (const k of [0, i, i + 1]) tri.push(poli[k][0], poli[k][1], z);
+          E.receptores.push({ z, clip: tri, grupo, alfa, casters });
+        }
+        E.aruco = (mod.aruco || []).map((a) => ({ id: a.id, c: a.esquinas_mm.map(mm), patron: a.patron }));
+      } else E.aruco = (m.aruco || []).map((a) => ({ id: a.id, c: a.c, patron: null }));
       if (m.ejes) {
         const r = norm(m.ejes.derecha), d = norm(m.ejes.abajo), z = norm(m.ejes.eje);
-        E.camara.push(this._malla(geomCaja(add(m.camara, mul(z, -0.012)), [r, d, z], [0.034, 0.024, 0.03], '#3B3D42'), { spec: 0.2 }));
-        E.camara.push(this._malla(geomCil(add(m.camara, mul(z, 0.016)), add(m.camara, mul(z, 0.05)), 0.016, '#26282C', 20), { spec: 0.3 }));
+        E.camara.push(this._malla(geomCaja(add(m.camara, mul(z, -0.012)), [r, d, z], [0.034, 0.024, 0.03], '#3B3D42'), { spec: 0.2, metal: 0.2 }));
+        E.camara.push(this._malla(geomCil(add(m.camara, mul(z, 0.016)), add(m.camara, mul(z, 0.05)), 0.016, '#26282C', 20), { spec: 0.3, metal: 0.3 }));
       }
-      // plano de la cinta con la imagen de la cámara: vértices x y z u v
-      const W = m.cols + 1, d = [];
-      for (let j = 0; j < m.filas; j++) for (let i = 0; i < m.cols; i++) {
-        const a = j * W + i, idx = [a, a + 1, a + W + 1, a, a + W + 1, a + W];
-        for (const k of idx) d.push(...m.vert[k].p, m.vert[k].u / m.res[0], m.vert[k].v / m.res[1]);
-      }
-      const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW); E.plano = { b, n: d.length / 5 };
-      const huella = m.huella;
-      E.huellaTris = [];
-      const pts = [[-0.2, -0.2, 0], [-0.2, 0.2, 0.7], [0.2, 0.2, 0.7], [0.55, 0, 0.75], [0, 0.2, 0.2], m.camara.slice(), [m.camara[0], m.camara[1] + 0.11, 0]];
-      for (const q of huella) pts.push(q.slice());
-      for (const c of E.cintas) for (const sx of [-1, 1]) for (const sy of [-1, 1]) pts.push(add(c.centro, add(mul(c.ejes[0], sx * c.h[0]), mul(c.ejes[1], sy * c.h[1]))));
+      const pts = [[-0.2, -0.2, 0], [-0.2, 0.2, 0.7], [0.2, 0.2, 0.7], [0.55, 0, 0.75], [0, 0.2, 0.2], m.camara.slice(), [0, 0, E.zSuelo + 0.05], [0.3, -0.3, 0]];
+      for (const q of m.huella) pts.push(q.slice());
+      if (mod) for (const c of Object.values(mod.cintas || {})) for (const q of c.esquinas_mm) pts.push(mm(q));
       E.interes = pts;
     }
     fijar(est) {
@@ -333,17 +423,27 @@
       const cv = this.cv; let arr = null;
       cv.style.touchAction = 'none';
       cv.addEventListener('contextmenu', (e) => e.preventDefault());
-      cv.addEventListener('pointerdown', (e) => { arr = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey }; this.arrastrando = true; this.anim = null; this.auto = false; cv.setPointerCapture(e.pointerId); });
+      cv.addEventListener('pointerdown', (e) => {
+        arr = { x: e.clientX, y: e.clientY, t: e.timeStamp, pan: e.button === 2 || e.shiftKey }; this.arrastrando = true; this.anim = null; this.auto = false; this.presetActual = null;
+        this.vel.yaw = this.vel.pitch = 0; this.zoomObj = null; cv.setPointerCapture(e.pointerId);
+      });
       cv.addEventListener('pointermove', (e) => {
         if (!arr) return;
-        const dx = e.clientX - arr.x, dy = e.clientY - arr.y, v = this.vista;
+        const dx = e.clientX - arr.x, dy = e.clientY - arr.y, v = this.vista, dtm = Math.max(4, e.timeStamp - arr.t) / 1000;
         if (arr.pan) { const k = v.dist * 0.0016; v.objetivo = add(v.objetivo, add(mul(this.der, -dx * k), mul(this.arr, dy * k))); }
-        else { if (v.roll) v.roll *= 0.8; v.yaw -= dx * 0.008; v.pitch = Math.max(rad(-8), Math.min(rad(89), v.pitch + dy * 0.006)); }
-        arr.x = e.clientX; arr.y = e.clientY; this.sucio = true;
+        else {
+          if (v.roll) v.roll *= 0.8; v.fov = v.fov || rad(35);
+          const dyaw = -dx * 0.008, dp = dy * 0.006; v.yaw += dyaw; v.pitch = Math.max(rad(-8), Math.min(rad(89), v.pitch + dp));
+          this.vel.yaw = 0.5 * this.vel.yaw + 0.5 * dyaw / dtm; this.vel.pitch = 0.5 * this.vel.pitch + 0.5 * dp / dtm; this._tVel = e.timeStamp;
+        }
+        arr.x = e.clientX; arr.y = e.clientY; arr.t = e.timeStamp; this.sucio = true;
       });
-      const fin = () => { arr = null; this.arrastrando = false; this.sucio = true; };
+      const fin = (e) => { if (arr && e && e.timeStamp - (this._tVel || 0) > 90) this.vel.yaw = this.vel.pitch = 0; arr = null; this.arrastrando = false; this.sucio = true; };
       cv.addEventListener('pointerup', fin); cv.addEventListener('pointercancel', fin);
-      cv.addEventListener('wheel', (e) => { e.preventDefault(); this.auto = false; this.vista.dist = Math.max(0.4, Math.min(6, this.vista.dist * Math.exp(e.deltaY * 0.0012))); this.sucio = true; }, { passive: false });
+      cv.addEventListener('wheel', (e) => {
+        e.preventDefault(); this.auto = false; this.presetActual = null; this.anim = null;
+        const base = this.zoomObj != null ? this.zoomObj : this.vista.dist; this.zoomObj = Math.max(0.25, Math.min(8, base * Math.exp(e.deltaY * 0.0012))); this.sucio = true;
+      }, { passive: false });
       cv.addEventListener('dblclick', () => this.restablecer());
     }
     _fov() { return this.vista.fov || rad(35); }
@@ -373,7 +473,7 @@
       return this._encuadrar(P[0], P[1]);
     }
     preset(nombre, instantaneo) {
-      const d = this._destino(nombre); this.presetActual = nombre; this.auto = nombre === 'iso';
+      const d = this._destino(nombre); this.presetActual = nombre; this.zoomObj = null; this.vel.yaw = this.vel.pitch = 0; this.auto = nombre === 'iso';
       if (nombre !== 'camara') d.fov = rad(35);
       if (instantaneo) { this.vista = d; this.anim = null; } else this.anim = { t: 0, dur: 0.7, de: this._copia(this.vista), a: d };
       this.vista.fov = this.vista.fov || rad(35); this.sucio = true;
@@ -405,6 +505,7 @@
       const d0 = norm(cross(this.fw, [0, 0, 1])), a0 = cross(d0, this.fw), cr = Math.cos(v.roll || 0), sr = Math.sin(v.roll || 0);
       this.der = add(mul(d0, cr), mul(a0, sr)); this.arr = add(mul(a0, cr), mul(d0, -sr));
       this.f = (this.h * 0.5) / Math.tan(this._fov() / 2);
+      this.rim = norm([this.fw[0] * 0.8, this.fw[1] * 0.8, 0.5]);       // contraluz: detrás de lo que mira la cámara
     }
     P(p) {
       const q0 = p[0] - this.pos[0], q1 = p[1] - this.pos[1], q2 = p[2] - this.pos[2];
@@ -419,9 +520,12 @@
     }
 
     /* ---------- dibujo de mallas ---------- */
+    _luces(p) {
+      const gl = this.gl; gl.uniform3fv(p.u.uL, LUZ); gl.uniform3fv(p.u.uL2, FILL); gl.uniform3fv(p.u.uL3, this.rim); gl.uniform3fv(p.u.uEye, this.pos); gl.uniform1f(p.u.uBrillo, this.col.brillo);
+    }
     _usarMalla() {
       const gl = this.gl, p = this.pm; gl.useProgram(p.p);
-      gl.uniformMatrix4fv(p.u.uVP, false, this.vp); gl.uniform3fv(p.u.uL, LUZ); gl.uniform3fv(p.u.uEye, this.pos); gl.uniform1f(p.u.uBrillo, this.col.brillo);
+      gl.uniformMatrix4fv(p.u.uVP, false, this.vp); this._luces(p);
       for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i);
     }
     _dibujarMalla(m, M, tint) {
@@ -429,9 +533,10 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, m.b);
       gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
       gl.uniformMatrix4fv(p.u.uM, false, glCol(M)); gl.uniformMatrix3fv(p.u.uR, false, glRot(M));
-      gl.uniform3fv(p.u.uTint, tint || [1, 1, 1]); gl.uniform1f(p.u.uSpec, m.spec || 0.1);
+      gl.uniform3fv(p.u.uTint, tint || [1, 1, 1]); gl.uniform1f(p.u.uSpec, m.spec || 0.1); gl.uniform1f(p.u.uMetal, m.metal || 0);
       gl.drawArrays(gl.TRIANGLES, 0, m.n);
     }
+    _visible(x) { const c = this.capas; return x.grupo === 'mesa' ? c.mesa : x.grupo === 'soporte' ? c.soporte : x.grupo === 'camara' ? c.camobj : true; }
     _sombraMalla(m, M, zp) {                          // misma malla aplastada contra el plano z = zp
       const gl = this.gl, p = this.pp;
       gl.bindBuffer(gl.ARRAY_BUFFER, m.b); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
@@ -509,17 +614,19 @@
       gl.clearColor(...bg(c.fondoA), 1); gl.clearDepth(1); gl.clearStencil(0); gl.depthMask(true); gl.stencilMask(255); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       const A = [...bg(c.fondoA), 1], B = [...bg(c.fondoB), 1];
       this._ov(0, 0, A); this._ov(this.w, 0, A); this._ov(this.w, this.h, B); this._ov(0, 0, A); this._ov(this.w, this.h, B); this._ov(0, this.h, B);
-      this._rejilla(); this._vaciarOv();
+      this._vaciarOv();
       this._preparar(); this.vp = this._matVP();
-      gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND);
       const E = this.estatico, m = this.mesa, I = I4();
+      gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+      this._suelo();
+      gl.disable(gl.BLEND);
       this._usarMalla();
-      if (E && this.capas.mesa) for (const x of E.mallas) this._dibujarMalla(x, I, [1, 1, 1]);
-      if (E && E.camara.length && this.capas.camara && m && Math.hypot(this.pos[0] - m.camara[0], this.pos[1] - m.camara[1], this.pos[2] - m.camara[2]) > 0.25) for (const x of E.camara) this._dibujarMalla(x, I, [1, 1, 1]);
+      if (E) for (const x of E.mallas) if (this._visible(x)) this._dibujarMalla(x, I, [1, 1, 1]);
+      if (E && E.camara.length && this.capas.camobj && m && Math.hypot(this.pos[0] - m.camara[0], this.pos[1] - m.camara[1], this.pos[2] - m.camara[2]) > 0.25) for (const x of E.camara) this._dibujarMalla(x, I, [1, 1, 1]);
       if (this.modelo && this.F) this._robot();
       if (this.cubo && this.capas.cubo) this._cuboMalla();
+      this._tops();
       for (let i = 0; i < 3; i++) gl.disableVertexAttribArray(i);
-      if (E && E.plano && this.capas.camara) this._plano();
       gl.enable(gl.BLEND); gl.depthMask(false);
       this._sombras();
       this._planos3d();
@@ -528,10 +635,11 @@
       if (this.mensaje) { this._texto(this.mensaje, this.vista.objetivo, 0, 0, { alinear: 'center', color: c.texto2 }); }
       this._vaciarOv();
     }
-    _rejilla() {
-      const c = this.col.rejilla, zs = -0.8, seg = (a, b) => { const p = this.P(a), q = this.P(b); if (p.z > 0.1 && q.z > 0.1) this._linea(p, q, 1, c); };
-      for (let i = -6; i <= 16; i++) seg([i / 10, -1.0, zs], [i / 10, 1.2, zs]);
-      for (let j = -10; j <= 12; j++) seg([-0.6, j / 10, zs], [1.6, j / 10, zs]);
+    _suelo() {                                        // suelo infinito crema: disco enorme que se desvanece hacia el color del fondo
+      const gl = this.gl, p = this.pp, E = this.estatico, z = E ? E.zSuelo : -0.65; gl.useProgram(p.p);
+      gl.uniformMatrix4fv(p.u.uVP, false, this.vp); gl.uniform3fv(p.u.uL, LUZ); gl.enableVertexAttribArray(0);
+      const k = this.col.oscuro ? [0.19, 0.18, 0.17] : [0.94, 0.92, 0.87], S = 7;
+      this._planoFlat([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0], [k[0], k[1], k[2], 1], { M: [S, 0, 0, 0.5, 0, S, 0, 0, 0, 0, 1, z, 0, 0, 0, 1], blob: 2 });
     }
     _robot() {
       const T = this.F, P = this.partes, M = this.modelo, pz = this.pinzaMallas;
@@ -549,74 +657,92 @@
       if (!this._cm || this._cm.h !== h || this._cm.dec !== q.dec) this._cm = { h, dec: q.dec, m: this._malla(geomCaja([0, 0, 0], [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [h, h, h], COLOR_DECISION[q.dec] || '#8f8c82'), { spec: 0.08 }) };
       this._usarMalla(); this._dibujarMalla(this._cm.m, this._matCubo(), [1, 1, 1]);
     }
-    _plano() {
-      const gl = this.gl, E = this.estatico, p = this.pt; gl.useProgram(p.p);
-      gl.uniformMatrix4fv(p.u.uVP, false, this.vp); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.texCinta); gl.uniform1i(p.u.uTex, 0);
+    _tops() {                                          // caras superiores de las bandas: foto de la CW vacía (o la cámara en vivo si se activa la proyección)
+      const gl = this.gl, E = this.estatico, p = this.ptl; if (!E || !E.tops.length || !this.capas.mesa) return;
       if (this.texNueva && this.tex && this.tex.complete && this.tex.naturalWidth > 0) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, this.tex); this.hayTex = true; this.texNueva = false;
+        gl.bindTexture(gl.TEXTURE_2D, this.texCinta); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, this.tex); this.hayTex = true; this.texNueva = false;
       }
-      gl.uniform1f(p.u.uHay, this.hayTex ? 1 : 0);
-      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -2);
-      gl.bindBuffer(gl.ARRAY_BUFFER, E.plano.b); gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
-      gl.drawArrays(gl.TRIANGLES, 0, E.plano.n); gl.disableVertexAttribArray(1); gl.disable(gl.POLYGON_OFFSET_FILL);
+      if (this.fotoNueva && this.fotoImg) { gl.bindTexture(gl.TEXTURE_2D, this.texFoto); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, this.fotoImg); this.hayFoto = true; this.fotoNueva = false; }
+      const vivo = this.capas.proyeccion && this.hayTex;
+      gl.useProgram(p.p); gl.uniformMatrix4fv(p.u.uVP, false, this.vp); this._luces(p); gl.uniform1f(p.u.uSpec, 0.03); gl.uniform1f(p.u.uMetal, 0);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, vivo ? this.texCinta : this.texFoto); gl.uniform1i(p.u.uTex, 0); gl.uniform1f(p.u.uLuz, vivo ? 0 : (this.hayFoto ? 0.5 : 1));
+      for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i);
+      for (const t of E.tops) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, t.b);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+        gl.drawArrays(gl.TRIANGLES, 0, t.n);
+      }
     }
     _sombras() {
       const gl = this.gl, p = this.pp, E = this.estatico, m = this.mesa; gl.useProgram(p.p);
       gl.uniformMatrix4fv(p.u.uVP, false, this.vp); gl.uniform3fv(p.u.uL, LUZ); gl.enableVertexAttribArray(0);
-      const lanzar = (zp, clip, tapas) => {
-        if (!clip || !clip.length) return;
+      const lanzar = (zp, clip, tapas, alfa) => {
+        if (!clip || !clip.length || !tapas.length) return;
         gl.enable(gl.STENCIL_TEST); gl.clear(gl.STENCIL_BUFFER_BIT);
         gl.colorMask(false, false, false, false); gl.disable(gl.DEPTH_TEST);
         gl.stencilFunc(gl.ALWAYS, 2, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
         this._planoFlat(clip, [0, 0, 0, 1]);
         gl.colorMask(true, true, true, true); gl.enable(gl.DEPTH_TEST);
         gl.stencilFunc(gl.EQUAL, 2, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
-        gl.uniform4f(p.u.uColor, this.col.sombra[0], this.col.sombra[1], this.col.sombra[2], this.col.oscuro ? 0.32 : 0.2); gl.uniform1f(p.u.uBlob, 0); gl.uniform1f(p.u.uSombra, 1); gl.uniform1f(p.u.uZp, zp);
+        gl.uniform4f(p.u.uColor, this.col.sombra[0], this.col.sombra[1], this.col.sombra[2], alfa * (this.col.oscuro ? 1.5 : 1)); gl.uniform1f(p.u.uBlob, 0); gl.uniform1f(p.u.uSombra, 1); gl.uniform1f(p.u.uZp, zp);
         for (const [malla, M] of tapas) this._sombraMalla(malla, M, zp);
         gl.uniform1f(p.u.uSombra, 0); gl.disable(gl.STENCIL_TEST);
       };
-      const partes = [];
+      const dinamicos = [];
       if (this.F && this.partes) {
-        for (const [n, mal] of Object.entries(this.partes)) if (this.F[n]) partes.push([mal, this.F[n]]);
+        for (const [n, mal] of Object.entries(this.partes)) if (this.F[n]) dinamicos.push([mal, this.F[n]]);
         const t = this.tool, d = 0.0035 * this.pinza, pz = this.pinzaMallas;
-        partes.push([pz.cuerpo, t], [pz.dedoP, mMul(t, mTras(0, -d, 0))], [pz.dedoN, mMul(t, mTras(0, d, 0))]);
+        dinamicos.push([pz.cuerpo, t], [pz.dedoP, mMul(t, mTras(0, -d, 0))], [pz.dedoN, mMul(t, mTras(0, d, 0))]);
       }
-      const conCubo = partes.slice(); if (this.cubo && this.capas.cubo && this._cm) conCubo.push([this._cm.m, this._matCubo()]);
-      if (E && this.capas.mesa) lanzar(0, E.clipMesa, conCubo);
-      if (E && m) lanzar(m.zCinta, E.clipCinta, conCubo);
+      if (this.cubo && this.capas.cubo && this._cm) dinamicos.push([this._cm.m, this._matCubo()]);
+      const I = I4();
+      if (E) for (const r of E.receptores) {
+        const vis = r.grupo === 'suelo' || (r.grupo === 'mesa' ? this.capas.mesa : this.capas.soporte); if (!vis) continue;
+        const est = E.mallas.filter((x) => r.casters.includes(x.grupo) && this._visible(x)).map((x) => [x, I]);
+        lanzar(r.z, r.clip, [...dinamicos, ...est], r.alfa);
+      }
       gl.useProgram(p.p);
-      // manchas suaves de contacto
+      // manchas suaves de contacto: pie del robot, patas y trípode sobre el suelo
       this._mancha([0, 0, 0.0008], 0.2, this.col.oscuro ? 0.5 : 0.3);
+      if (E && E.pies.length) {
+        for (const q of E.pies) this._mancha([q[0], q[1], q[2] + 0.0008], 0.085, this.col.oscuro ? 0.5 : 0.34);
+        this._mancha([0.55, 0, E.zSuelo + 0.0006], 1.3, this.col.oscuro ? 0.26 : 0.13);
+      }
       const k = this.cubo;
       if (k && this.capas.cubo && (k.estado === 'cinta' || k.estado === 'dejado') && m) this._mancha([k.pos[0], k.pos[1], m.zCinta + 0.0008], 0.05, 0.3);
     }
     _planos3d() {
-      const m = this.mesa, gl = this.gl, p = this.pp; if (!m) return;
+      const m = this.mesa, gl = this.gl, p = this.pp, E = this.estatico; if (!m) return;
       gl.useProgram(p.p); gl.uniformMatrix4fv(p.u.uVP, false, this.vp); gl.enableVertexAttribArray(0);
-      if (this.capas.camara && m.recuadro.length === 4) {
+      if (this.capas.proyeccion && m.recuadro.length === 4) {
         const r = m.recuadro, z = m.zCinta + 0.0012, a = this.col.acentoC;
         this._planoFlat([r[0], r[1], r[2], r[0], r[2], r[3]].flatMap((q) => [q[0], q[1], z]), [a[0], a[1], a[2], 0.16]);
       }
-      if (this.capas.aruco) for (const a of m.aruco) {
-        const cc = mul(a.c.reduce((s, q) => add(s, q), [0, 0, 0]), 0.25), niv = [[1, '#F6F5EF'], [0.72, '#141413'], [0.34, '#F6F5EF']];
-        niv.forEach(([k, col], i) => {
-          const q = a.c.map((x) => add(cc, mul(sub(x, cc), k))), rgb = rgb1(col);
-          gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-3 - i, -3 - i);
-          this._planoFlat([q[0], q[1], q[2], q[0], q[2], q[3]].flatMap((x) => x), [rgb[0], rgb[1], rgb[2], 0.96]);
-        });
+      if (this.capas.aruco && E && E.aruco) for (const a of E.aruco) {
+        const c = a.c, cc = mul(c.reduce((s, q) => add(s, q), [0, 0, 0]), 0.25);
+        let n = norm(cross(sub(c[1], c[0]), sub(c[3], c[0]))); if (n[2] < 0) n = mul(n, -1);
+        const cap = (k, col, sal, esq) => { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-3 - k, -3 - k); this._planoFlat(esq.flatMap((q) => add(q, mul(n, sal))), col); };
+        const hoja = c.map((q) => add(cc, mul(sub(q, cc), 1.2))), papel = rgb1('#F6F5EF'), negro = rgb1('#141413');
+        cap(0, [papel[0], papel[1], papel[2], 1], 0.0004, [hoja[0], hoja[1], hoja[2], hoja[0], hoja[2], hoja[3]]);
+        const P = (fu, fv) => add(c[0], add(mul(sub(c[1], c[0]), fu), mul(sub(c[3], c[0]), fv)));
+        if (a.patron) {
+          const tri = [];
+          for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) if (!a.patron[i][j]) { const q = [P(j / 6, i / 6), P((j + 1) / 6, i / 6), P((j + 1) / 6, (i + 1) / 6), P(j / 6, (i + 1) / 6)]; tri.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]); }
+          gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-4, -4); this._planoFlat(tri.map((v, i) => (i % 3 === 2 ? v + 0.0007 : v)), [negro[0], negro[1], negro[2], 1]);
+        } else {
+          const q = c.map((x) => add(cc, mul(sub(x, cc), 0.72))); cap(1, [negro[0], negro[1], negro[2], 1], 0.0004, [q[0], q[1], q[2], q[0], q[2], q[3]]);
+        }
         gl.disable(gl.POLYGON_OFFSET_FILL);
       }
     }
     _pasada2d() {
       const m = this.mesa, c = this.col, ac = [...c.acentoC, 1], gris = [...c.texto2c, 0.55];
-      if (m && this.capas.camara) {
+      if (m && this.capas.proyeccion) {
         this._contorno(m.huella.map((h) => this.P(h)), 1, [...c.texto2c, 0.4]);
         if (m.recuadro.length) this._contorno(m.recuadro.map((h) => this.P(h)), 2, ac);
       }
       if (m && this.capas.frustum) {
-        const a = this.P(m.camara), q = m.huella.map((h) => this.P(h));
-        for (let i = 0; i < 4; i++) { this._poli([a, q[i], q[(i + 1) % 4]], [...c.acentoC, 0.05]); this._lineaPunteada(a, q[i], 1, [...c.acentoC, 0.55], 5, 4); }
+        const a = this.P(m.camara), q = m.huella.map((h) => this.P(h)); if (a.z > 0.1 && q.every((v) => v.z > 0.1)) for (let i = 0; i < 4; i++) { this._poli([a, q[i], q[(i + 1) % 4]], [...c.acentoC, 0.025]); this._lineaPunteada(a, q[i], 0.8, [...c.acentoC, 0.3], 5, 5); }
       }
       if (this.capas.estela && this.estela.length > 1) {
         const n = this.estela.length;
@@ -667,6 +793,14 @@
       if (!this.w) { this._ajustar(); if (!this.w) return; }
       const dt = Math.min(0.1, Math.max(0.001, (t - this.t0) / 1000)); this.t0 = t;
       this._animar(dt);
+      if (!this.arrastrando && !this.anim && (Math.abs(this.vel.yaw) > 0.02 || Math.abs(this.vel.pitch) > 0.02)) {      // inercia suave de la órbita
+        const v = this.vista; v.yaw += this.vel.yaw * dt; v.pitch = Math.max(rad(-8), Math.min(rad(89), v.pitch + this.vel.pitch * dt));
+        const f = Math.exp(-dt * 3.2); this.vel.yaw *= f; this.vel.pitch *= f; this.sucio = true;
+      }
+      if (this.zoomObj != null && !this.anim) {
+        const d = this.zoomObj - this.vista.dist; this.vista.dist += d * (1 - Math.exp(-dt * 11)); this.sucio = true;
+        if (Math.abs(d) < 0.0005) this.zoomObj = null;
+      }
       if (this.q && this.qObj) {
         const k = 1 - Math.exp(-dt * 14); let mov = 0;
         for (let i = 0; i < 6; i++) { const d = this.qObj[i] - this.q[i]; this.q[i] += d * k; mov += Math.abs(d); }

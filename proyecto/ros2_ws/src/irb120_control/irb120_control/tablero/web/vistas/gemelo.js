@@ -28,10 +28,15 @@
   .gm-kv span:last-child { font-variant-numeric: tabular-nums; text-align: right; }
   .gm-capas label { display: flex; align-items: center; gap: 8px; margin: 5px 0; cursor: pointer; }
   .gm-capas input { accent-color: var(--acento); }
+  .gm-foto { position: absolute; top: 0; left: 50%; height: 100%; transform: translateX(-50%); pointer-events: none; z-index: 1; display: none; opacity: .5; }
+  .gm-mezcla { position: absolute; left: 12px; bottom: 12px; z-index: 3; display: none; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--borde);
+    background: color-mix(in srgb, var(--sup2, #fff) 92%, transparent); font-size: 12px; color: var(--tinta); }
+  .gm-mezcla input { width: 190px; accent-color: var(--acento); }
   .gm-pie { margin-top: 10px; color: var(--texto2); font-size: 11px; line-height: 1.4; }
   `;
-  const CAPAS = [['camara', 'Imagen de la cámara'], ['frustum', 'Frustum de la cámara'], ['aruco', 'Marcadores ArUco'], ['estela', 'Estela de la punta'],
-    ['mesa', 'Mesa y cintas (estimado)'], ['cubo', 'Cubo'], ['agarre', 'Objetivo de agarre'], ['rotulos', 'Rótulos']];
+  const CAPAS = [['mesa', 'Mesa medida'], ['soporte', 'Soporte azul del robot (estimado)'], ['proyeccion', 'Proyección de la cámara'], ['frustum', 'Frustum'], ['aruco', 'ArUco'],
+    ['cubo', 'Cubo'], ['agarre', 'Agarre'], ['estela', 'Estela'], ['rotulos', 'Rótulos'], ['camobj', 'Cámara y su soporte (estimado)']];
+  const CAPAS_APAGADAS = { proyeccion: true };                          // la imagen de la cámara es opcional: apagada por defecto
   const VISTAS = [['iso', 'Isométrica'], ['frente', 'Frente'], ['arriba', 'Arriba'], ['camara', 'Cámara']];
   const f1 = (v) => (v == null || !isFinite(v) ? '—' : v.toFixed(1));
   const f0 = (v) => (v == null || !isFinite(v) ? '—' : v.toFixed(0));
@@ -41,7 +46,7 @@
   function crearVista() {
     let g = null, raiz = null, activa = false, limites = [[-165, 165], [-110, 110], [-110, 70], [-160, 160], [-120, 120], [-400, 400]];
     let est = null, tick = null, tex = null, texOcupado = false, texTimer = null;
-    const refs = { j: [], kv: {} };
+    const refs = { j: [], kv: {}, capas: {} };
 
     function kv(padre, clave, etiqueta) {
       const f = el('div', 'gm-kv'), a = el('span', '', etiqueta), b = el('span', '', '—'); f.append(a, b); padre.appendChild(f); refs.kv[clave] = b;
@@ -50,14 +55,20 @@
       if (!document.getElementById('gm-css')) { const s = el('style'); s.id = 'gm-css'; s.textContent = CSS; document.head.appendChild(s); }
       raiz = el('div', 'gm'); cont.appendChild(raiz);
       const cv = el('canvas'); cv.setAttribute('aria-label', 'Gemelo digital 3D del robot y la mesa'); raiz.appendChild(cv);
+      const foto = el('img', 'gm-foto'); foto.alt = 'Foto real de la cámara superpuesta al modelo'; raiz.appendChild(foto); refs.foto = foto;
+      const mez = el('label', 'gm-mezcla'), mezTxt = el('span', '', 'Modelo'), mezIn = el('input'), mezTxt2 = el('span', '', 'Foto');
+      mezIn.type = 'range'; mezIn.min = '0'; mezIn.max = '100'; mezIn.value = '50'; mezIn.setAttribute('aria-label', 'Mezcla entre el modelo 3D y la foto de la cámara');
+      mezIn.addEventListener('input', () => { foto.style.opacity = String(mezIn.value / 100); });
+      mez.append(mezTxt, mezIn, mezTxt2); raiz.appendChild(mez); refs.mez = mez;
       const barra = el('div', 'gm-vistas'); raiz.appendChild(barra);
       const botones = {};
       for (const [id, txt] of VISTAS) {
         const b = el('button', '', txt); b.type = 'button'; b.setAttribute('aria-pressed', id === 'iso' ? 'true' : 'false');
-        b.addEventListener('click', () => { if (g) g.preset(id); for (const k in botones) botones[k].setAttribute('aria-pressed', k === id ? 'true' : 'false'); });
+        b.addEventListener('click', () => { if (g) g.preset(id); refrescarVista(); });
         botones[id] = b; barra.appendChild(b);
       }
-      cv.addEventListener('dblclick', () => { for (const k in botones) botones[k].setAttribute('aria-pressed', k === 'iso' ? 'true' : 'false'); });
+      refs.botones = botones;
+      cv.addEventListener('dblclick', () => setTimeout(refrescarVista, 0));
       const plegar = el('button', 'gm-plegar', 'Panel'); plegar.type = 'button'; plegar.setAttribute('aria-expanded', 'true');
       plegar.addEventListener('click', () => { const p = raiz.classList.toggle('plegado'); plegar.setAttribute('aria-expanded', p ? 'false' : 'true'); });
       raiz.appendChild(plegar);
@@ -74,28 +85,38 @@
       panel.appendChild(el('h3', '', 'Capas'));
       const capas = el('div', 'gm-capas'); panel.appendChild(capas);
       for (const [k, txt] of CAPAS) {
-        const l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = true;
-        c.addEventListener('change', () => { if (g) { g.capas[k] = c.checked; g.sucio = true; } });
+        const l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = !CAPAS_APAGADAS[k]; refs.capas[k] = c;
+        c.addEventListener('change', () => { if (g) { g.capas[k] = c.checked; g.sucio = true; } refrescarVista(); });
         l.append(c, el('span', '', txt)); capas.appendChild(l);
       }
-      panel.appendChild(el('div', 'gm-pie', 'Arrastrar: girar · Mayús o botón derecho: desplazar · rueda: zoom · doble clic: vista inicial. Mesa, cintas y soporte son estimados (no medidos).'));
+      panel.appendChild(el('div', 'gm-pie', 'Arrastrar: girar · Mayús o botón derecho: desplazar · rueda: zoom · doble clic: vista inicial. La mesa está medida sobre la foto de la CW vacía (posiciones y cintas a Z = 295 mm); alturas de guías, mesa, soporte azul y suelo son estimadas. En la vista Cámara, el deslizador mezcla modelo y foto.'));
       refs.pie = el('div', 'gm-pie'); panel.appendChild(refs.pie);
       const arrancar = () => {
         if (!window.Gemelo3D) { setTimeout(arrancar, 150); return; }
         g = window.Gemelo3D.crear(cv);
+        for (const k in refs.capas) g.capas[k] = refs.capas[k].checked;
         fetch('/mesa').then((r) => r.json()).then((m) => { if (g) g.fijarMesa(m); }).catch(() => {});
         if (est) g.fijar(est);
       };
       arrancar();
     }
+    function refrescarVista() {                                          // botones de vista y superposición de la foto (solo en la vista Cámara)
+      if (!g || !refs.botones) return;
+      for (const k in refs.botones) refs.botones[k].setAttribute('aria-pressed', g.presetActual === k ? 'true' : 'false');
+      const cam = g.presetActual === 'camara', fuente = (g.capas.proyeccion && tex && tex.src) ? tex.src : g.fotoSrc;
+      refs.mez.style.display = cam && fuente ? 'flex' : 'none';
+      refs.foto.style.display = cam && fuente ? 'block' : 'none';
+      if (cam && fuente && refs.foto.dataset.src !== fuente) { refs.foto.dataset.src = fuente; refs.foto.src = fuente; }
+    }
     function pedirTextura() {
-      if (texOcupado || document.hidden || !g || !activa) return;
+      if (texOcupado || document.hidden || !g || !activa || !g.capas.proyeccion) return;
       texOcupado = true; const im = new Image();
-      im.onload = () => { texOcupado = false; tex = im; if (g) g.fijarTextura(im); }; im.onerror = () => { texOcupado = false; };
+      im.onload = () => { texOcupado = false; tex = im; if (g) g.fijarTextura(im); if (g && g.presetActual === 'camara' && g.capas.proyeccion) refrescarVista(); }; im.onerror = () => { texOcupado = false; };
       im.src = '/camara.jpg?t=' + Date.now();
     }
     function pintarPanel() {
       if (!g || !activa) return;
+      refrescarVista();
       const l = g.lectura(), k = refs.kv;
       for (let i = 0; i < 6; i++) {
         const q = l.q ? l.q[i] : null, [lo, hi] = limites[i] || [-180, 180], r = refs.j[i];

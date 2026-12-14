@@ -241,6 +241,10 @@ def crear_servidor(tablero, puerto, host='127.0.0.1'):
                 m = re.fullmatch(r'/mallas/([a-z0-9_]+)\.stl', ruta)
                 datos = modelo_robot.malla_bytes(m.group(1)) if m else None
                 return self._responder(200, datos, 'model/stl', cache='public, max-age=3600') if datos else self._responder(404, 'malla no permitida')
+            if ruta.startswith('/api/hito2/'):                              # vista «Hito 2» (solo análisis)
+                from irb120_control.tablero import api_hito2
+                codigo, cuerpo, tipo = api_hito2.responder(tablero, self.path)
+                return self._responder(codigo, cuerpo, tipo)
             if ruta.startswith('/api/'):
                 from irb120_control.tablero import api_analisis      # análisis de solo lectura (transformadas, plan, matemática…)
                 codigo, cuerpo, tipo = api_analisis.responder(tablero, self.path)
