@@ -150,7 +150,7 @@ class Varilla(unittest.TestCase):
     def test_sin_altura_medida_con_holgura_estimada_suficiente_se_escribe_con_aviso(self):
         with tempfile.TemporaryDirectory() as d:
             cola = Path(d) / 'cola.jsonl'
-            r, msg = self._main(escribir=cola)                       # tapa a 345: la esquina baja (320) queda sobre los 288 estimados
+            r, msg = self._main(escribir=cola)                       # tapa a 385 (perfil): la esquina baja queda sobre los 328 estimados
             self.assertEqual(r, 0, msg)
             self.assertIn('ESTIMADA', msg)
             self.assertGreater(len(cola.read_text().splitlines()), 10)
@@ -405,7 +405,7 @@ class Planta(unittest.TestCase):
     def test_main_tapa_del_perfil_largo_ancho_y_rechazo(self):
         r, msg = self._main()
         self.assertEqual(r, 0, msg)
-        self.assertIn('tapa a Z=345 mm (cinta 255 + alto 90', msg)
+        self.assertIn('tapa a Z=385 mm (cinta 295 + alto 90', msg)
         r, msg = self._main('--largo', '70', '--ancho', '50')
         self.assertEqual(r, 0, msg)
         self.assertIn('70 × 50', msg)

@@ -485,3 +485,25 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - Pose: la caja con marco ya llega a medirse (50 de 50 cuadros, antes 0), pero se rechaza por IoU: la calibración del 13/12 no vale
   con la cámara movida. PENDIENTE: calibrar con el robot; entonces el marco (`tapa_marco.py`) da el centro y el giro de la tapa.
 - Pruebas de visión: 462 en verde. `test_tablero` (2) falla desde el cambio de la cinta a 255: el gemelo aún usa 295 (pendiente aparte).
+
+### 15/12 (madrugada, mesa real): calibración con el robot y PRIMER AGARRE REAL con la cámara
+- **Robot:** `estado` → `servidor_v4_auto`, AUTO, motores ON, ejes a ±0,006° del cero. Las 6 marcas a la vista: coinciden (usuario).
+  Los «FALTA instalar la v5 / permitirAuto» de `estado` son falsas alarmas: sin `--modulo` compara con el v5.
+- **Calibración cámara–robot:** 27 posturas `cal01`–`cal27` del 12/12 con la cola (CW vacía, puntas a Z 380/430/480). El detector de
+  «puntas» tomaba el azul fijo de la mesa (pinza «NO SACAR», manguera) y las 27 salieron mal. Corregido en `calib_robot.detectar_puntas_pinza`:
+  solo el azul que no está en `fondo_cw.png`, sobre la imagen SIN balance, y punta en el borde = rechazo. Resultado (`redetectar` + `resolver`):
+  21 puntos, RANSAC descarta 2; **ajuste 0,62 / 1,12 mm, reserva 0,96 / 1,19 mm** (medio / máx), f = 715 px, cámara en (533, 217, 725) mm.
+  Datos viejos (12/12 y la calibración del 13/12) en `sesion_cw/calib_robot_archivo_20261212/`.
+- **Cinta a Z 295, no 255 (tapa de las cajas de 90 mm a 385).** Sin regla: con la calibración nueva la tapa con marco mide 57 × 55 mm si se
+  supone a 345 y **50,1 × 49,8 mm** a 385; la caja mide 50. Confirmado con el robot: puntas a Z 384,7 (`bajar07`) a la altura de la tapa,
+  aire a los dos lados. La varilla estimada pasa de 288 a **328** (33 sobre la cinta; sigue sin medir). `perfil.yaml: cinta_z_mm: 295`.
+- **La cámara se movió dos veces** (16 px a las ~03:30, 10 px a las 04:15, al pulsar Iniciar cerca del soporte): se corrigió moviendo H,
+  recuadro y fondo (`*_antes_corr10px_*.bak`). Tras la corrección, la pose volvió a ±2,6 mm de la anterior. **Fijar el soporte.**
+- **Visión en vivo** (`brazo vision cw --sin-autocalib`: la autocalibración ArUco usa el registro viejo y pisaría la calibración): caja con
+  marco NEGRO, pose por el marco, consenso 10/10, **X 552,0 · Y 101,5 · yaw −1,2°**, σ 0,03 mm.
+- **Verificación en alto** (`ret_15042628_aprox`, punta a Z 455): «centrada sobre la caja, errores mínimos» (usuario).
+- **Agarre C con `--devolver`** (`ret_15042856_*`, 16 propuestas, cada una con «si»): aprox Z 420, 10 bajadas de 5 mm hasta **Z 369,7**,
+  cerrar (DO7 = 1), subir a 419,7, devolver a 371,7, soltar, subir. Todas «llegada», puntas en X 552,0 · Y 103,2 en todo el recorrido.
+  **Primer agarre real guiado por la cámara: la caja se levantó y volvió a su sitio.** El usuario dice que podría haber bajado un poco más.
+- **Pendiente:** el traslado gira la muñeca casi 180° (J4 0 → −104°, J6 0 → −70° y en el agarre J4 −135°): funciona pero no es lo óptimo
+  (`objetivo_agarre` no elige el giro equivalente que menos mueve). `dejar` en el recipiente sin definir.

@@ -476,8 +476,12 @@ HSV_PUNTAS = ((83, 150, 30), (110, 255, 190))
 RESERVA_GRUESA_PX = 12.
 
 
-def detectar_puntas_pinza(bgr, u_max=640, area_min=250, n_extremo=12):
+def detectar_puntas_pinza(bgr, u_max=640, area_min=250, n_extremo=12, fondo=None, dE_fondo=25., borde_px=4):
     """((u, v, área), '') del punto medio entre las dos puntas de los dedos, o (None, motivo).
+
+    15/12: con `fondo` (la CW vacía, misma cámara) solo cuenta el azul que NO está en el fondo: la pinza azul de «NO SACAR» y la
+    manguera se tomaban por un dedo y las 27 puntas salían mal. Una punta a menos de `borde_px` del borde de la imagen se rechaza
+    (el dedo sale del cuadro y su extremo visible no es la punta).
 
     Cada punta es la media de los `n_extremo` píxeles más a la izquierda de su dedo: la pinza va inclinada hacia la
     cinta (+X de la base, izquierda de la imagen), así que la punta es el extremo izquierdo. Vale para la cámara del
@@ -485,6 +489,9 @@ def detectar_puntas_pinza(bgr, u_max=640, area_min=250, n_extremo=12):
     h = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     m = cv2.inRange(h, *HSV_PUNTAS)
     m[:, int(u_max):] = 0
+    if fondo is not None and fondo.shape == bgr.shape:
+        lab = lambda x: cv2.cvtColor(cv2.GaussianBlur(x, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
+        m[np.linalg.norm(lab(bgr) - lab(fondo), axis=2) < dE_fondo] = 0
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
     n, lab, st, _ = cv2.connectedComponentsWithStats(m)
     comps = sorted([(st[k, cv2.CC_STAT_AREA], k) for k in range(1, n) if st[k, cv2.CC_STAT_AREA] >= area_min], reverse=True)[:2]
@@ -494,7 +501,10 @@ def detectar_puntas_pinza(bgr, u_max=640, area_min=250, n_extremo=12):
     for _, k in comps:
         ys, xs = np.where(lab == k)
         j = np.argsort(xs)[:n_extremo]
-        puntas.append((float(xs[j].mean()), float(ys[j].mean())))
+        u, v = float(xs[j].mean()), float(ys[j].mean())
+        if u < borde_px or v < borde_px or v > m.shape[0] - 1 - borde_px:
+            return None, 'una punta está en el borde de la imagen (el dedo sale del cuadro)'
+        puntas.append((u, v))
     (u1, v1), (u2, v2) = puntas
     return ((u1 + u2) / 2., (v1 + v2) / 2., float(comps[0][0] + comps[1][0])), ''
 
@@ -541,10 +551,17 @@ def _predecir(historial, xyz, resolucion):
     return base_a_pixel(cam, xyz) if cam.rms_px <= PRED_RMS_MAX_PX else None
 
 
+def _fondo(carpeta):
+    """fondo_cw.png (CW vacía) junto al perfil, o None: sirve para que las puntas no se confundan con el azul fijo de la mesa.
+    Debe ser de la MISMA posición de la cámara que las fotos de calibración."""
+    ruta = Path(carpeta) / 'fondo_cw.png'
+    return cv2.imread(str(ruta), cv2.IMREAD_COLOR) if ruta.is_file() else None
+
+
 def _detectar_fila(fila, img, det, historial, marcador_mm, resolucion):
     xyz = centro_marcador(fila, marcador_mm)
     if det['color'] == 'puntas':
-        res, motivo = detectar_puntas_pinza(img)
+        res, motivo = detectar_puntas_pinza(img, fondo=det.get('fondo'))
     else:
         res, motivo = detectar_marcador(img, det['color'], det.get('hsv'), det.get('area_min', 30), det.get('area_max', 6000),
                                         _predecir(historial, xyz, resolucion), det.get('max_dist_px', 40.))
@@ -575,6 +592,7 @@ def capturar(perfil, carpeta, color='rojo', hsv=None, puntos=None, marcador_mm=0
     cam_ = camara or CamaraV4L2(perfil['captura'])
     res = tuple(perfil['captura'].get('resolucion_px') or (640, 480))
     balance, det = _balance(perfil), dict(color=color, hsv=hsv, area_min=area_min, area_max=area_max, max_dist_px=max_dist_px)
+    det['fondo'] = _fondo(carpeta)          # puntas: imagen y fondo SIN balance (con balance los dedos se parten)
     ruta_t, ruta_p = carpeta / NOMBRE_TOQUES, carpeta / NOMBRE_PIXELES
     previas = leer_pixeles(ruta_p)
     historial = []
@@ -598,7 +616,7 @@ def capturar(perfil, carpeta, color='rojo', hsv=None, puntos=None, marcador_mm=0
             crudo = np.median([cam_.siguiente() for _ in range(5)], axis=0).astype(np.uint8)
             et = fila['etiqueta']
             cv2.imwrite(str(carpeta / CARPETA_PNG / f'{et}.png'), crudo)
-            r, motivo = _detectar_fila(fila, _preparar(crudo, balance), det, historial, marcador_mm, res)
+            r, motivo = _detectar_fila(fila, crudo if color == 'puntas' else _preparar(crudo, balance), det, historial, marcador_mm, res)
             _escribir_pixeles(ruta_p, [_fila_pixel(et, r, motivo)])
             hechas += 1
             imprimir(f'{et}: ' + (f'u={r[0]:.1f} v={r[1]:.1f} área={r[2]:.0f}' if r else f'SIN MARCA ({motivo})'))
@@ -615,6 +633,7 @@ def redetectar(perfil, carpeta, color='rojo', hsv=None, marcador_mm=0., area_min
     carpeta = Path(carpeta)
     res = tuple(perfil['captura'].get('resolucion_px') or (640, 480))
     balance, det = _balance(perfil), dict(color=color, hsv=hsv, area_min=area_min, area_max=area_max, max_dist_px=max_dist_px)
+    det['fondo'] = _fondo(carpeta)          # puntas: imagen y fondo SIN balance (con balance los dedos se parten)
     historial, filas_csv = [], []
     for fila in {f['etiqueta']: f for f in leer_toques(carpeta / NOMBRE_TOQUES)}.values():
         et = fila['etiqueta']
@@ -622,7 +641,7 @@ def redetectar(perfil, carpeta, color='rojo', hsv=None, marcador_mm=0., area_min
         if crudo is None:
             imprimir(f'{et}: sin PNG, se omite')
             continue
-        r, motivo = _detectar_fila(fila, _preparar(crudo, balance), det, historial, marcador_mm, res)
+        r, motivo = _detectar_fila(fila, crudo if color == 'puntas' else _preparar(crudo, balance), det, historial, marcador_mm, res)
         filas_csv.append(_fila_pixel(et, r, motivo))
         imprimir(f'{et}: ' + (f'u={r[0]:.1f} v={r[1]:.1f} área={r[2]:.0f}' if r else f'SIN MARCA ({motivo})'))
     ruta = carpeta / NOMBRE_PIXELES

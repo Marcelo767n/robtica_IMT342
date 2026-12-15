@@ -38,7 +38,10 @@ lectura:
 # la forma de la tapa y las medidas en planta pueden variar (proponer_retiro: --largo, --ancho).
 # 15/12: la cinta está a Z 255 en base_link. El 295 anterior era «tapa 345 menos 50 mm» suponiendo un cubo; las fotos del 13/12 dan cajas de
 # ~90 mm, y el ArUco pegado en el cartón de la CW medía 260. La TAPA (345) sí la tocó el robot el 12/12.
-cinta_z_mm: 255
+# 15/12 (tarde): SIN medir con regla. Con la calibración nueva (cámara a Z≈720), la tapa con marco mide 57×55 mm a Z 345 y 51×49 a Z 385:
+# con cajas de 50 mm la tapa está a ≈384 → cinta ≈295. Se usa 295 (la hipótesis más ALTA: si fuera 255 la pinza queda 40 mm más arriba,
+# del lado seguro). PENDIENTE confirmarla acercando el robot por pasos sobre la caja.
+cinta_z_mm: 295
 cajas:
   - nombre: caja_50x50x90
     dimensiones_mm: [50, 50, 90]

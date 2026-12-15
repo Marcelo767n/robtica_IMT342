@@ -1,16 +1,32 @@
 estado: medida
-resolucion_px: [640, 480]
+resolucion_px:
+- 640
+- 480
 H:
-- [-1.0740298597170816, 0.45512222389586227, 1042.53955078125]
-- [-0.05559091425009331, 1.3795110195471774, -274.3443298339844]
-- [0.00019727859381865406, 0.0009563183036265662, 1.0]
-z_cinta_mm: 255.0
-camara_mm: [532.0771275687478, 349.63385653429464, 850.32134422237]
+- - -0.6807407624198692
+  - 0.30933117862444964
+  - 737.562755681332
+- - 0.06737709664014525
+  - 0.7755063322657234
+  - -105.99861775651165
+- - 4.2534022086048434e-05
+  - 0.0004658702317839043
+  - 1.0
+z_cinta_mm: 295.0
+camara_mm:
+- 533.1816925425795
+- 217.32767294801278
+- 725.2320175917864
 camara_xy_supuesta: false
-fecha: '2026-12-13T14:33:26'
-notas: 'calib-robot: rms 0.86 px, 12 puntos, sin distorsión; discrepancia cinta vs
-  cámara completa: 0.00 mm a z_cinta, 0.00 mm a +50 mm. aruco: marcadores [1, 3, 5],
-  rms 0.86 px 15/12: referida a la cinta a Z 255'
-errores: {ajuste_mm_medio: 0.8685327732816942, ajuste_mm_max: 2.3343222924253237,
-  reserva_mm_medio: 0.4055829334185412, reserva_mm_max: 0.7604936409420431, n_ajuste: 12,
-  n_reserva: 3}
+fecha: '2026-12-15T04:25:22'
+notas: "calib-robot: rms 1.48 px, 16 puntos, sin distorsi\xF3n; discrepancia cinta\
+  \ vs c\xE1mara completa: 0.00 mm a z_cinta, 0.00 mm a +50 mm. | 04:25: c\xE1mara\
+  \ movida (-9,7, -0,65) px tras la captura: H corregida por traslaci\xF3n (aprox.\
+  \ de giro peque\xF1o)."
+errores:
+  ajuste_mm_medio: 0.6248042155474233
+  ajuste_mm_max: 1.1212479011948602
+  reserva_mm_medio: 0.9569201053965972
+  reserva_mm_max: 1.1886429054713261
+  n_ajuste: 16
+  n_reserva: 5
