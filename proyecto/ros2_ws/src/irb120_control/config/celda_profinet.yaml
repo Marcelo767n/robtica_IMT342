@@ -44,6 +44,11 @@ celda_profinet:
     dejar: [-69.930, 12.260, 41.850, 14.920, -34.460, 176.000]   # medida 20261215 con la cola (brazo llevado a mano)
     sobre_dejar: [-69.930, -3.725, 22.182, 103.996, -8.635, 84.241]   # calculada: dejar +180 mm en Z (misma orientación), punta Z 447
 
+  recipiente:                    # 16/12: donde se suelta la caja del ciclo con cámara. La MUÑECA no se mueve: J4..J6 quedan como al
+                                 # agarrar y J1..J3 se calculan para llevar las puntas aquí (bajada vertical desde alto_sobre_mm).
+    punta_mm: [143.3, -494.2, 251.8]   # X, Y del recipiente medidos el 15/12 (dejar); Z 15 mm más abajo que entonces (usuario)
+    alto_sobre_mm: 180
+
   lectura: []                    # pasos antes de pedir el color (p. ej. ir a la cámara); vacío = sin movimiento
 
   # Retiro de la caja negra con la cámara. Pasos: {pinza 0|1} · {espera s} · {posicion nombre} · {trayectoria NN} ·

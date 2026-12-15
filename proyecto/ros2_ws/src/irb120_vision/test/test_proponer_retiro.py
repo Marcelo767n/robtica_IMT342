@@ -183,6 +183,7 @@ class TestCeldaReal(unittest.TestCase):
         from irb120_vision.proponer_retiro import cargar_celda, proponer
         celda = cargar_celda()
         celda['posturas'] = {'dejar': None, 'fuera_de_zona': [0, 0, 0, 0, 30, 0]}
+        celda['recipiente'] = {}                      # sin recipiente: termina arriba con la caja
         props = proponer(532.9, 93.3, -15., cfg=_cfg_traslado(), celda=celda)
         self.assertEqual(props[0]['secuencia'][0]['pinza'], {'senal': 'DO7', 'valor': 0})
         etapas = [p['id'].split('_')[-1] for p in props]

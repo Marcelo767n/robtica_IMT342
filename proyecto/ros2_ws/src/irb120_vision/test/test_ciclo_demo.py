@@ -35,6 +35,22 @@ class Ruta(unittest.TestCase):
             RR.proponer(LEVANTADA, POSTURAS, z_cinta=355., pinza_abrir=ABRIR, prefijo='t')
 
 
+class RutaMunecaFija(unittest.TestCase):
+    def test_la_muneca_no_se_mueve_y_baja_en_vertical(self):
+        rec = {'punta_mm': [143.3, -494.2, 251.8], 'alto_sobre_mm': 180}
+        ps = RR.proponer_punto(LEVANTADA, rec, z_cinta=295., pinza_abrir=ABRIR, prefijo='t')
+        for p in ps[:2] + ps[3:4]:                      # ida, bajada y subida: J4..J6 iguales a los del agarre
+            for paso in p['secuencia']:
+                self.assertEqual([round(v, 3) for v in paso['q'][3:]], [round(v, 3) for v in LEVANTADA[3:]])
+        fin = M.fk_punta(ps[1]['secuencia'][-1]['q'], 168.)[0]
+        self.assertAlmostEqual(fin[0], 143.3, delta=0.1)
+        self.assertAlmostEqual(fin[1], -494.2, delta=0.1)
+        self.assertAlmostEqual(fin[2], 251.8, delta=0.1)
+        self.assertGreaterEqual(ps[0]['z_min'], 295 + RR.COLGANDO_MM + RR.MARGEN_MM)
+        xy = [M.fk_punta(s['q'], 168.)[0][:2] for s in ps[1]['secuencia']]
+        self.assertLess(max(abs(x - 143.3) + abs(y + 494.2) for x, y in xy), 0.3)   # vertical
+
+
 class Agrupar(unittest.TestCase):
     def test_etapas_y_pisos(self):
         ids = ['aprox', 'bajar01', 'bajar02', 'cerrar', 'subir', 'al_recipiente', 'bajar_recipiente', 'soltar',

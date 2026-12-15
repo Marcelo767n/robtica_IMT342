@@ -73,6 +73,75 @@ def subir_a(q_ini, z_punta, punta_mm=168., paso_mm=PASO_VERTICAL_MM):
     return qs
 
 
+def brazo_a(xyz, q_ref, punta_mm=168., tol_mm=0.05, iteraciones=60):
+    """16/12: postura con la MUÑECA FIJA (J4..J6 = los de q_ref) y J1..J3 tales que la punta quede en xyz (Newton numérico con
+    la FK del proyecto). ErrorRuta si no converge o se sale de los límites."""
+    import numpy as np
+    fijos = [float(v) for v in q_ref[3:]]
+    q = np.array(q_ref[:3], float)
+    for _ in range(iteraciones):
+        p = np.array(M.fk_punta([*q, *fijos], punta_mm)[0])
+        e = np.asarray(xyz, float) - p
+        if np.linalg.norm(e) < tol_mm:
+            break
+        J = np.zeros((3, 3))
+        for i in range(3):
+            dq = q.copy()
+            dq[i] += 1e-3
+            J[:, i] = (np.array(M.fk_punta([*dq, *fijos], punta_mm)[0]) - p) / 1e-3
+        paso = np.linalg.lstsq(J, e, rcond=None)[0]
+        q += np.clip(paso, -5., 5.)
+    else:
+        raise ErrorRuta(f'con la muñeca fija no se alcanza la punta en {[round(v) for v in xyz]}')
+    qf = [round(float(v), 3) for v in q] + fijos
+    for k, (v, (lo, hi)) in enumerate(zip(qf, M.LIMITES)):
+        if not lo <= v <= hi:
+            raise ErrorRuta(f'con la muñeca fija J{k + 1}={v:.1f} sale de [{lo}, {hi}]')
+    return qf
+
+
+def vertical_muneca_fija(q_ini, z_fin, punta_mm=168., paso_mm=PASO_VERTICAL_MM):
+    """Posturas de q_ini a la punta en Z = z_fin, misma XY, MUÑECA FIJA (solo J1..J3), de a `paso_mm`."""
+    x, y, z0 = M.fk_punta(q_ini, punta_mm)[0]
+    n = max(1, int(math.ceil(abs(z_fin - z0) / paso_mm)))
+    qs, q = [], list(q_ini)
+    for k in range(1, n + 1):
+        q = brazo_a([x, y, z0 + (z_fin - z0) * k / n], q, punta_mm)
+        qs.append(q)
+    return qs
+
+
+def proponer_punto(q_previa, recipiente, *, z_cinta, pinza_abrir, prefijo, punta_mm=168.):
+    """16/12: la caja va al recipiente SIN MOVER LA MUÑECA (J4..J6 quedan como al agarrar). `recipiente` = {'punta_mm': [x, y, z]
+    de las puntas al soltar, 'alto_sobre_mm': cuánto más arriba se llega antes de bajar en vertical}."""
+    x, y, z = [float(v) for v in recipiente['punta_mm']]
+    alto = float(recipiente.get('alto_sobre_mm', 180.))
+    piso_caja = z_cinta + COLGANDO_MM + MARGEN_MM
+    alza = subir_a(q_previa, piso_caja + MARGEN_MM, punta_mm)
+    desde = alza[-1] if alza else [float(v) for v in q_previa]
+    if alza:
+        _comprobar(q_previa, alza, None, 'subir la caja', punta_mm)
+    sobre = brazo_a([x, y, z + alto], desde, punta_mm)
+    ida = tramos(desde, sobre)
+    z_ida = _comprobar(desde, ida, piso_caja, 'al recipiente', punta_mm)
+    baja = vertical_muneca_fija(sobre, z, punta_mm)
+    z_baja = _comprobar(sobre, baja, None, 'bajar al recipiente', punta_mm)
+    sube = vertical_muneca_fija(baja[-1], z + alto, punta_mm)
+    _comprobar(baja[-1], sube, None, 'subir del recipiente', punta_mm)
+    vuelta = tramos(sube[-1], Q_REPOSO)
+    z_vuelta = _comprobar(sube[-1], vuelta, z_cinta + MARGEN_MM, 'al reposo', punta_mm)
+    zt = lambda v: int(math.floor(v))
+    return [
+        {'id': f'{prefijo}_al_recipiente', 'z_min': zt(z_ida), 'nota': 'CICLO 5 llevar la caja ALTA hasta encima del recipiente, '
+         f'muñeca quieta (punta >= {piso_caja:.0f} mm)', 'secuencia': [{'q': q} for q in alza + ida]},
+        {'id': f'{prefijo}_bajar_recipiente', 'z_min': zt(z_baja), 'nota': f'CICLO 6 bajar en vertical hasta Z={z:.0f} (muñeca quieta)',
+         'secuencia': [{'q': q} for q in baja]},
+        {'id': f'{prefijo}_soltar', 'z_min': 0, 'nota': 'CICLO 7 abrir la pinza: soltar la caja en el recipiente', 'secuencia': [pinza_abrir]},
+        {'id': f'{prefijo}_subir_recipiente', 'z_min': zt(z_baja), 'nota': 'CICLO 8 subir en vertical vacía', 'secuencia': [{'q': q} for q in sube]},
+        {'id': f'{prefijo}_a_reposo', 'z_min': zt(z_vuelta), 'nota': 'CICLO 9 volver al reposo (todo 0)', 'secuencia': [{'q': q} for q in vuelta]},
+    ]
+
+
 def _comprobar(a, qs, piso, nombre, punta_mm):
     zmin, previo = 1e9, list(a)
     for k, q in enumerate(qs, 1):

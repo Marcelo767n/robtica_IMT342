@@ -553,3 +553,8 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   `--presentacion`/`--automatico`). Las comprobaciones de la cola siguen; cualquier fallo detiene el ciclo. Ruta al recipiente
   (`ruta_recipiente.py`): subir si hace falta → `sobre_dejar` (punta >= cinta + 75 + 20) → vertical a `dejar` → soltar → subir → reposo.
   Ensayo simulado: 2 cajas seguidas sin preguntas. Retiro del PLC: pasa por `sobre_dejar`. **PENDIENTE probar el modo automático en la mesa.**
+- **16/12 (sin robot): soltar con la MUÑECA QUIETA y 15 mm más abajo** (pedido del usuario). `celda_profinet.yaml → recipiente:
+  {punta_mm: [143.3, −494.2, 251.8], alto_sobre_mm: 180}`; `ruta_recipiente.proponer_punto` deja J4..J6 como al agarrar y calcula J1..J3
+  (Newton con la FK) para ir alto, bajar en vertical (XY ±0,3 mm) y subir. Probado con cajas a yaw −40/0/2,7/20/40: muñeca idéntica.
+  (yaw −20: la verificación desde el reposo rechaza por 2 mm de piso de traslado; ya pasaba antes.) Las posturas fijas dejar/sobre_dejar
+  quedan como respaldo de la secuencia del PLC.
