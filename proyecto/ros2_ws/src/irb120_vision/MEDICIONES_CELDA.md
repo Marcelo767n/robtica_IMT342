@@ -589,3 +589,12 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   Luego NEGRO pero el consenso se reiniciaba por «hay algo más que la caja» (primer plano 11,6 kpx / caja 9,2 kpx = 1,26 > 1,25: sus caras
   laterales) → `ConfigRobusta.primer_plano_max` 1,6. Con eso se confirma 10/10 en X 530,7 · Y 116,2 · yaw 80–83° (σ < 0,2 mm). El ciclo
   tolera parpadeos de la confirmación de hasta 1 s y 3° de giro (`ciclo_demo.HUECO_S`, `TOL_DEG`).
+- **15/12 19:30–19:33, calibración con el brazo (mesa, 27 posturas, sin fallas):** aceptada con 10 puntos de ajuste y 2 de reserva (reserva 1,03 / 1,36 mm);
+  RANSAC descartó 13 de 25: la varilla o la manguera cortan un dedo en la imagen (~27 px de error repetido). Comprobación aparte: coincide a
+  ≤ 0,6 mm con la ubicación anterior por ArUco en la zona de la caja (Z 385). ArUco 0, 3, 4 y 5 registrados de nuevo.
+- **15/12 19:38, agarre con CHOQUE (caja negra lisa, X 527,0 · Y 109,2 · yaw −68,8°, girada ~21°, junto a la pieza verde):** verificación y bajada hasta
+  Z 369,4 con todas las llegadas bien, pero el dedo de abajo empujó la caja (no se cerró la pinza). En la foto a 75° los dedos están ~5 mm
+  corridos en el eje y de la herramienta; a 35° (cal14) estaban centrados. Holgura real ~1–3 mm por lado.
+- **19:43, vuelta a cero** deshaciendo la bajada y **foto de control en cal14**: los dedos no se corrieron de lado (~0,5 mm) pero el de abajo
+  sobresale ~4–5 mm más a lo largo que a las 19:33. PENDIENTE: revisar ese dedo en su soporte, si la pinza toca la varilla al
+  bajar, y medir el desfase a 75° en alto (sin contacto) antes de repetir. **El agarre automático sigue sin lograrse.**
