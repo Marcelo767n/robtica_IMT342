@@ -86,7 +86,7 @@ class ConfigRobusta:
     saturado_max: float = 0.03
     oscuro_max: float = 0.30
     margen_imagen_px: float = 3.
-    primer_plano_max: float = 1.25 # primer plano / área de la caja
+    primer_plano_max: float = 1.6  # primer plano / área de la caja (16/12: 1,25 → 1,6; la caja de 90 mm suma sus caras laterales)
     sigma_xy_max_mm: float = 1.5   # incertidumbre formal del ajuste de aristas
     sigma_yaw_max_deg: float = 2.0
     tol_catalogo_mm: float = 3.0   # planta que coincide con el catálogo: se usa la pose ajustada al catálogo

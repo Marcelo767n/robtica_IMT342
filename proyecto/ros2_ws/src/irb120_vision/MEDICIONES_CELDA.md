@@ -585,3 +585,7 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   vacía, `_revisar_fondo` lo descartaba («el fondo ya contiene un objeto de 16700 px») y el detector seguía con el fondo viejo → «blanco»
   sin nada. Ahora el fondo confirmado por el operador (`fondo_cw.png`, botón o INICIAR) se usa siempre (`DetectorCW(..., confiado=True)`);
   la comprobación queda solo para `referencia_camara.png`. El PLC seguía en MODO CÍCLICO.
+- **16/12, caja negra LISA con la luz de la mesa (solo cámara):** salía «no_seguro/color_oscuro» (croma 26,6 > 25) → `perfil.yaml cw.croma_negro_max: 35`.
+  Luego NEGRO pero el consenso se reiniciaba por «hay algo más que la caja» (primer plano 11,6 kpx / caja 9,2 kpx = 1,26 > 1,25: sus caras
+  laterales) → `ConfigRobusta.primer_plano_max` 1,6. Con eso se confirma 10/10 en X 530,7 · Y 116,2 · yaw 80–83° (σ < 0,2 mm). El ciclo
+  tolera parpadeos de la confirmación de hasta 1 s y 3° de giro (`ciclo_demo.HUECO_S`, `TOL_DEG`).

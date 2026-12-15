@@ -56,6 +56,8 @@ agarre:
   # 12/12: con la caja girada, inclinar alrededor de la línea de los dedos (quedan horizontales y paralelos a las caras)
   inclinar_sobre_dedos: true
 cw:
+  # 16/12: con la luz de la mesa la caja negra mate mide croma ~27 (límite 25 → «color_oscuro»); un color de verdad pasa de 40
+  croma_negro_max: 35
   # 15/12: cajas de 90 mm: la tapa asoma ~60 px por encima del recuadro; con 30 salían «parcial» (ráfaga con marco 100 % parcial → 100 % negro)
   margen_px: 70
   # 12/12: el sensor blanco de CW y la guarda quedan junto al cubo dentro del recuadro (~700-1000 px blancos)

@@ -26,7 +26,8 @@ URL_VISION = 'http://127.0.0.1:8091/estado'
 PASO_AGARRE_MM = 10       # 16/12: bajada al agarre de a 10 mm (antes 5, pensada para mirar cada paso): menos paradas
 ESTABLE_S = 2.
 ESTABLE_AUTO_S = 3.      # sin operador: la caja (y la mano que la puso) debe estar quieta/fuera 3 s antes de mover
-TOL_MM, TOL_DEG = 1.5, 2.
+TOL_MM, TOL_DEG = 1.5, 3.     # 16/12: la caja lisa oscila ±1,5° de giro
+HUECO_S = 1.                  # un parpadeo de la confirmación de hasta este tiempo no reinicia la espera
 OK = ('llegada', 'leido')
 # etapas del agarre: (nombre, sufijos de id que la forman)
 ETAPAS = (('bajar', ('_aprox', '_bajar')), ('agarrar', ('_cerrar', '_subir')),
@@ -53,15 +54,21 @@ def pose_vision(url=URL_VISION, timeout=2.):
 
 def esperar_pose(leer=pose_vision, estable_s=ESTABLE_S, imprimir=print, dormir=time.sleep, parar=lambda: False):
     """Espera una pose confirmada que no cambie (TOL) durante `estable_s`."""
-    previa, desde, ultimo = None, None, ''
+    previa, desde, ultimo, t_vista = None, None, '', None
     while not parar():
         pose, texto = leer()
         if texto != ultimo:
             imprimir(f'[ciclo] {texto}')
             ultimo = texto
         if pose is None:
+            if previa is not None and t_vista is not None and time.monotonic() - t_vista <= HUECO_S:
+                dormir(0.3)              # parpadeo corto de la confirmación: se sigue contando
+                continue
             previa = None
-        elif previa is not None and abs(pose[0] - previa[0]) <= TOL_MM and abs(pose[1] - previa[1]) <= TOL_MM \
+            dormir(0.3)
+            continue
+        t_vista = time.monotonic()
+        if previa is not None and abs(pose[0] - previa[0]) <= TOL_MM and abs(pose[1] - previa[1]) <= TOL_MM \
                 and abs((pose[2] - previa[2] + 45) % 90 - 45) <= TOL_DEG:
             if time.monotonic() - desde >= estable_s:
                 return pose
