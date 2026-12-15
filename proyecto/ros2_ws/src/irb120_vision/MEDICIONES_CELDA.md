@@ -524,3 +524,6 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   uso: `aruco recalibrar --escribir` con la cámara y, si sale bien, abre la visión; si no, pide `vision-recalibrar`. **Hoy solo se lee el
   ArUco 5** (el de la izquierda lo cruza la varilla): PENDIENTE pegar 3–4 marcadores (ids 0, 2, 4; 50 mm) en partes fijas y planas,
   repartidos, y correr una vez `vision-recalibrar`.
+- **ArUco nuevos pegados (usuario, 15/12)**: sin ver todavía (cámara y robot desconectados). Nuevo `./brazo.sh vision-inicio --perfil P`:
+  red del robot, cámara, ArUco vistos (tamaño, reparto, `revision_aruco.png` anotada) y decide: registrados ≥ 3 → `vision-preparar`;
+  sin registro + cola abierta → `vision-recalibrar`; si no, dice qué falta. Solo se aceptan ids 0–5 (DICT_4X4_50).

@@ -40,6 +40,7 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh sistema --real  lo mismo en la mesa real (IRC5 con servidor v4, PLC, PS Eye); pide la contraseña RWS
     ./brazo.sh vision-transformadas --perfil P   matrices homogéneas cámara→base→caja→TCP, IK y verificación FK
     ./brazo.sh vision-evaluar-cw --perfil P --rafagas DIR   evalúa offline el detector CW + voto sobre ráfagas
+    ./brazo.sh vision-inicio --perfil P          ARRANQUE: revisa red, cámara y ArUco y hace lo que toque (preparar o recalibrar)
     ./brazo.sh vision-preparar --perfil P        CADA VEZ: ubica la cámara con los ArUco (sin robot) y abre la visión
     ./brazo.sh vision-recalibrar --perfil P      recalibra la cámara con el robot en UN comando (cola abierta, CW vacía)
     ./brazo.sh vision-guardar-postura dejar --perfil P   guarda la postura actual (leída por la cola) como dejar
@@ -577,6 +578,17 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.guardar_postura "$@" ;;
+  vision-inicio)
+    # 15/12: UN comando para arrancar la cámara: revisa red, cámara y ArUco y decide entre vision-preparar (sin robot) y
+    # vision-recalibrar (con la cola abierta). Ver irb120_vision/inicio_vision.py.
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.inicio_vision "$@"; rc=$?
+    case $rc in
+      0)  exec "$here/brazo.sh" vision-preparar "$@" ;;
+      10) exec "$here/brazo.sh" vision-recalibrar "$@" ;;
+      *)  exit $rc ;;
+    esac ;;
   vision-preparar)
     # 15/12: lo de todos los días, SIN robot: ubica la cámara con los ArUco registrados y abre la visión (con autocalibración).
     # Si no se ven >= 3 marcadores registrados o el error es grande, no abre nada: hace falta ./brazo.sh vision-recalibrar.
