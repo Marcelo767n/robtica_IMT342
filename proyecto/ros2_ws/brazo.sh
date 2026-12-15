@@ -139,6 +139,17 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
                                propone el retiro de una caja por etapas (aprox, bajar de 5 en 5 mm, cerrar, subir,
                                dejar, fuera_de_zona) como líneas JSONL para `vision-cola`; reutiliza la IK. Por defecto
                                solo imprime (ensayo); --escribir agrega al cola_movimientos.jsonl. No mueve nada
+                               --aprox-mm 60 --solo-aprox = verificación en alto; --devolver = deja la caja donde estaba;
+                               --desde-ultima = parte de la última postura medida por la cola
+    ./brazo.sh vision-verificar-cuentas posturas --perfil F.yaml [--desde J1..J6 | --desde-ultima] [--escribir RUTA]
+                               comprueba con la cámara que los cuentarrevoluciones están bien: propone 6 posturas ALTAS
+                               (copia de la calibración del 12/12, etiquetas cta*) para `vision-cola`; sin --escribir es ensayo
+    ./brazo.sh vision-verificar-cuentas capturar --perfil F.yaml [--puntos 6]
+                               fotografía cada cta* nuevo de toques_robot.csv (parar antes «Visión CW»: la cámara tiene un
+                               solo dueño) y compara la punta vista con la del controlador; informe y veredicto
+    ./brazo.sh vision-verificar-cuentas informe --perfil F.yaml [--prefijo cta] [--fotos DIR] [--toques CSV] [--camara YAML]
+                               lo mismo desde fotos guardadas, sin cámara. NO reemplaza mirar las 6 marcas ni la
+                               verificación en alto: COHERENTE no autoriza a bajar. Salida 0 solo con COHERENTE
     ./brazo.sh vision-ros launch irb120_vision captura.launch.py perfil:=F.yaml
                                inicia captura desde el paquete compilado con el Python de ROS
     ./brazo.sh ayuda           esta ayuda y los pasos del FlexPendant
@@ -524,6 +535,10 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.proponer_retiro "$@" ;;
+  vision-verificar-cuentas)
+    export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.verificar_cuentas "$@" ;;
   vision-aruco-vivo)
     export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"

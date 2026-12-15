@@ -443,3 +443,19 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - `--solo-aprox` para la verificación en alto (antes `--escribir` agregaba también las bajadas). Sin postura `dejar` ya no se
   propone `fuera_de_zona` con la caja agarrada.
 - `brazo diagnostico-irc5`: el diagnóstico de solo lectura que el 13/12 encontró el evento 20032.
+
+### 15/12 (continuación): mejoras antes de volver a la mesa (sin robot ni cámara)
+- **Salto entre verificación y agarre:** con el cubo en X 532,5 Y 93,2 yaw −15 la verificación salía a 30° y el agarre a 15°: 32,2° en
+  un eje, que la cola rechaza. Ahora las dos órdenes usan la primera inclinación que sirve para ambas (30°, la del 12/12).
+- **`vision-verificar-cuentas`:** compara la punta vista con la del controlador en 6 posturas altas. Con las fotos del 12/12:
+
+| Fotos del 12/12 (cuentas buenas) | Mediana | Máximo |
+|---|---|---|
+| `calib_robot`, con la calibración cal_f que salió de ellas (no independiente) | 0,7 mm | 1,4 mm |
+| `calib_robot_intento5`: cámara en otro sitio, calibrada solo con ArUco | 2,0 mm | 2,3 mm (5 de 6; cal22 es mala detección y se descarta) |
+
+  Restando un error al controlador en las del intento 5, la mediana da 25 / 17 / 11 mm con 3° en J1 / J2 / J3 y 7 / 4 / 3 mm con 1°. Umbral:
+  mediana ≤ 4 y máximo ≤ 8 mm. **1° en J3 pasa inadvertido.** PENDIENTE: usarlo en la mesa.
+- **PENDIENTE medir la abertura con DO7 = 0:** el 9/12 se midieron 60 mm (5 mm por lado); el 12/12 se anotó ~1 mm por lado, pero ese día la
+  pinza no respondía a las salidas. No se sabe cuál vale.
+- Cola: `partida` (±1°), llegada (0,5°), DO7 física y Ctrl-C sin reofrecer. Agarre: `--devolver`, `--desde-ultima`. Pruebas: 1019 en verde.

@@ -6,7 +6,8 @@ Quien planifica (Claude o una persona) añade líneas JSON a cola_movimientos.js
     {"id": "l1", "leer": "p1"}                                               solo leer la punta y guardarla
     {"id": "s1", "z_min": 330, "nota": "...", "secuencia": [{"q": [...], "registrar": "p1", "pausa_s": 2}, ...]}
                                                                              UN «si» para toda la secuencia
-    {"id": "g1", "pinza": {"senal": "DO0", "valor": 1}}                      escribir la DO de la pinza (con «si»)
+    {"id": "g1", "pinza": {"senal": "DO7", "valor": 1}}                      escribir la DO de la pinza (con «si»)
+    Cualquier propuesta puede llevar "partida": [J1..J6 grados]: si el brazo no está ahí (±1°) se rechaza sin preguntar.
     En una secuencia también vale un paso {"pinza": {...}, "pausa_s": 1}.
 Esta terminal muestra cada propuesta (ejes actuales y destino, salto máximo, punta prevista) y SOLO mueve si el
 operador escribe «si». Un «si» vale para una línea. Las respuestas van a cola_resultados.jsonl. La contraseña RWS se
@@ -28,6 +29,9 @@ from irb120_vision.toque_robot import CAMPOS, NOMBRE_TOQUES, guardar, punta
 COLA = 'cola_movimientos.jsonl'
 RESULTADOS = 'cola_resultados.jsonl'
 SALTO_MAX_DEG = 30.   # una propuesta con un eje que cambie más que esto se rechaza sin preguntar
+TOL_PARTIDA_DEG = 1.0   # la postura real debe coincidir con "partida" (si la propuesta la trae) por eje
+TOL_LLEGADA_DEG = 0.5   # tras mover, cada eje medido debe estar a menos de esto del destino (move_to ya corrige a 0,02°)
+PINZA_ESPERA_S = 1.5    # tiempo máximo para que la salida de la pinza se vea también en el valor físico
 LIMITES = [(-165, 165), (-110, 110), (-110, 70), (-160, 160), (-120, 120), (-400, 400)]
 
 
@@ -51,6 +55,72 @@ def validar(q, actual):
     if salto > SALTO_MAX_DEG:
         return f'salto de {salto:.1f}° > {SALTO_MAX_DEG:g}°: partir el movimiento'
     return None
+
+
+def seis_numeros(q):
+    return (isinstance(q, list) and len(q) == 6
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in q))
+
+
+def revisar_partida(d, actual):
+    """Motivo de rechazo si la propuesta trae "partida" y el brazo real no está ahí (o está mal formada); None si todo bien."""
+    if 'partida' not in d:
+        return None
+    previsto = d['partida']
+    if not seis_numeros(previsto):
+        return f'partida mal formada (deben ser 6 números finitos): {previsto!r}'
+    dif, i = max((abs(p - a), i) for i, (p, a) in enumerate(zip(previsto, actual)))
+    if dif > TOL_PARTIDA_DEG:
+        return (f'el brazo no está en la partida prevista: J{i + 1} previsto {previsto[i]:.2f}° real {actual[i]:.2f}° '
+                f'(diferencia {dif:.2f}° > {TOL_PARTIDA_DEG:g}°)')
+    return None
+
+
+def recomprobar_partida(robot, d):
+    """Justo antes de mover: alguien pudo mover el brazo mientras la pregunta esperaba. Motivo de error o None."""
+    if 'partida' not in d:
+        return None
+    try:
+        motivo = revisar_partida(d, robot.joints()[0])
+    except Exception as exc:
+        return f'no se pudo leer la postura antes de mover: {exc}'
+    return f'la postura cambió mientras se esperaba el «si»; no se movió: {motivo}' if motivo else None
+
+
+def error_llegada(robot, destino):
+    """(motivo, ejes) tras un movimiento: motivo «no llegó: …» si algún eje medido queda a más de TOL_LLEGADA_DEG del
+    destino o si no se pueden leer los ejes; ejes reales (o None). move_to ya corrige hasta 0,02°: esto es una medida aparte."""
+    try:
+        ejes = robot.joints()[0]
+    except Exception as exc:
+        return f'no llegó: no se pudieron leer los ejes tras mover ({exc})', None
+    dif, i = max((abs(a - b), i) for i, (a, b) in enumerate(zip(ejes, destino)))
+    if dif > TOL_LLEGADA_DEG:
+        return (f'no llegó: J{i + 1} medido {ejes[i]:.2f}° destino {destino[i]:.2f}° '
+                f'(diferencia {dif:.2f}° > {TOL_LLEGADA_DEG:g}°)'), ejes
+    return None, ejes
+
+
+def _vale(campo, valor):
+    try:
+        return float(campo) == float(valor)
+    except (TypeError, ValueError):
+        return False
+
+
+def estado_pinza(detalle, valor):
+    """Decide con los campos de detalle_senal (texto '0'/'1') si la salida de la pinza quedó como se pidió →
+    ('ok' | 'sin_fisico' | 'mal', texto). OJO: pvalue confirma la salida de la tarjeta d652, NO que los dedos se
+    movieron ni que la caja esté sujeta: eso lo mira el operador."""
+    campos = {k: detalle.get(k) for k in ('lvalue', 'pvalue', 'lstate', 'phstate')}
+    texto = ' '.join(f'{k}={v}' for k, v in campos.items())
+    if not _vale(campos['lvalue'], valor) or str(campos['lstate']).strip().lower() == 'simulated':
+        return 'mal', texto
+    if campos['pvalue'] is None or campos['phstate'] is None:
+        return 'sin_fisico', 'valor físico NO leído: mira la pinza (' + texto + ')'
+    if str(campos['phstate']).strip().lower() != 'valid' or not _vale(campos['pvalue'], valor):
+        return 'mal', texto
+    return 'ok', texto
 
 
 class Simulado:
@@ -94,10 +164,24 @@ class Real:
         self.io = RwsIo(sesion, base, 'DeviceNet', 'd652', 4.)
 
     def pinza(self, senal, valor):
+        """Escribe la DO y sondea hasta PINZA_ESPERA_S que lvalue y pvalue valgan `valor` (phstate valid, no simulada).
+        Si RWS no da el valor físico no es error: queda `self.aviso` para el resultado."""
+        self.aviso = None
         with self.m.lock:
             self.io.escribir(senal, valor)
-            time.sleep(0.3)
-            return self.io.leer_senal(senal)
+            fin = time.monotonic() + PINZA_ESPERA_S
+            while True:
+                detalle = self.io.detalle_senal(senal)
+                estado, texto = estado_pinza(detalle, valor)
+                if estado == 'ok':
+                    return int(float(detalle['lvalue']))
+                if estado == 'sin_fisico':
+                    self.aviso = texto
+                    print(f'  AVISO: {texto}')
+                    return int(float(detalle['lvalue']))
+                if time.monotonic() >= fin:
+                    raise RuntimeError(f'la pinza {senal} no confirmó {valor} en {PINZA_ESPERA_S:g} s: {texto}')
+                time.sleep(0.1)
 
     def joints(self):
         with self.m.lock:
@@ -203,6 +287,9 @@ def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada):
     if not isinstance(z_piso, (int, float)):
         return {'id': ident, 'resultado': 'rechazada', 'motivo': 'la secuencia necesita z_min (piso de la punta, mm)'}
     actual = robot.joints()[0]
+    motivo = revisar_partida(d, actual)
+    if motivo:
+        return {'id': ident, 'resultado': 'rechazada', 'motivo': motivo}
     previo, zmin, zmax, resumen = actual, 1e9, -1e9, []
     for i, paso in enumerate(pasos, 1):
         if 'pinza' in paso:
@@ -237,6 +324,10 @@ def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada):
     if r not in ('si', 'sí'):
         print('  No se movió.')
         return {'id': ident, 'resultado': 'no_confirmada', 'respuesta': r}
+    motivo = recomprobar_partida(robot, d)
+    if motivo:
+        print(f'  {motivo}')
+        return {'id': ident, 'resultado': 'error', 'paso': 0, 'motivo': motivo, 'hechos': []}
     hechos = []
     for i, paso in enumerate(pasos, 1):
         problemas = robot.problemas() if hasattr(robot, 'problemas') else []
@@ -251,15 +342,22 @@ def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada):
                 return {'id': ident, 'resultado': 'error', 'paso': i, 'motivo': str(exc), 'hechos': hechos}
             print(f'  paso {i}/{len(pasos)} pinza {paso["pinza"]["senal"]} = {leido}')
             hechos.append({'paso': i, 'pinza': paso['pinza'], 'leido': leido})
+            if getattr(robot, 'aviso', None):
+                hechos[-1]['aviso'] = robot.aviso
             if paso.get('pausa_s'):
                 time.sleep(min(float(paso['pausa_s']), 30.))
             continue
         try:
             robot.mover(paso['q'])
+            motivo, reales = error_llegada(robot, paso['q'])
+            if motivo:
+                print(f'  paso {i}: DETENIDO: {motivo}')
+                return {'id': ident, 'resultado': 'error', 'paso': i, 'motivo': motivo, 'ejes': reales, 'hechos': hechos}
             p, inc, brida, qq, ejes = robot.leer_punta(punta_mm)
         except Exception as exc:
             print(f'  paso {i}: DETENIDO: {exc}')
-            return {'id': ident, 'resultado': 'error', 'paso': i, 'motivo': str(exc), 'hechos': hechos}
+            return {'id': ident, 'resultado': 'error', 'paso': i, 'motivo': str(exc), 'ejes': error_llegada(robot, paso['q'])[1],
+                    'hechos': hechos}
         print(f'  paso {i}/{len(pasos)} LLEGADA: punta X={p[0]:.1f} Y={p[1]:.1f} Z={p[2]:.1f} incl {inc:.1f}°')
         hechos.append({'paso': i, 'punta': p, 'inclinacion': inc, 'ejes': ejes})
         if paso.get('registrar'):
@@ -286,16 +384,45 @@ def omitir_resto(lineas, hechos, res, motivo, procesadas=None):
             print(f'[{d.get("id")}] omitida: {motivo}')
 
 
-def bucle(robot, carpeta, punta_mm, entrada=None, periodo=0.5):
-    entrada = entrada or preguntar
-    cola, res, toques = carpeta / COLA, carpeta / RESULTADOS, carpeta / NOMBRE_TOQUES
-    hechos = set()
+def _es_json(linea):
+    try:
+        return isinstance(json.loads(linea), dict)
+    except ValueError:
+        return False
+
+
+def ids_con_resultado(res):
+    """Ids que ya tienen resultado. «interrumpida» también cuenta: pudo quedar a medias y hay que proponerla de nuevo."""
+    ids = set()
     if res.exists():
         for linea in res.read_text(encoding='utf-8').splitlines():
             try:
-                hechos.add(json.loads(linea)['id'])
-            except (ValueError, KeyError):
+                ids.add(json.loads(linea)['id'])
+            except (ValueError, KeyError, TypeError):
                 pass
+    return ids
+
+
+def bucle(robot, carpeta, punta_mm, entrada=None, periodo=0.5):
+    """Ciclo de la cola. Ctrl-C con una propuesta en curso (esperando el «si» o ejecutando) escribe «interrumpida» para
+    ella, omite el resto y relanza KeyboardInterrupt; esperando propuestas no escribe nada."""
+    marca = {}
+    try:
+        _bucle(robot, carpeta, punta_mm, entrada or preguntar, periodo, marca)
+    except KeyboardInterrupt:
+        res = carpeta / RESULTADOS
+        if marca.get('id') is not None and marca['id'] not in ids_con_resultado(res):
+            print(f'\n[{marca["id"]}] INTERRUMPIDA con Ctrl-C: no se vuelve a ofrecer; propónla otra vez con un id nuevo. '
+                  'Esto NO detiene el robot: el tramo en curso termina.')
+            responder(res, {'id': marca['id'], 'resultado': 'interrumpida'})
+            omitir_resto(marca['lineas'], marca['hechos'], res, procesadas=marca['procesadas'],
+                         motivo='Ctrl-C en la anterior')
+        raise
+
+
+def _bucle(robot, carpeta, punta_mm, entrada, periodo, marca):
+    cola, res, toques = carpeta / COLA, carpeta / RESULTADOS, carpeta / NOMBRE_TOQUES
+    hechos = ids_con_resultado(res)
     # Se avanza por número de línea: una línea NUEVA con un id ya usado se rechaza a la vista (12/12: dos «g8» se
     # saltaron en silencio). Las líneas que ya estaban al arrancar y cuyo id figura en los resultados están hechas.
     hechas0 = set()
@@ -306,10 +433,16 @@ def bucle(robot, carpeta, punta_mm, entrada=None, periodo=0.5):
         except ValueError:
             pass
     procesadas = set()
+    sin = [json.loads(l).get('id') for i, l in enumerate(cola.read_text(encoding='utf-8').splitlines() if cola.exists() else [])
+           if i not in hechas0 and l.strip() and _es_json(l)]
+    if sin:
+        print(f'AVISO: {len(sin)} propuesta(s) sin resultado en la cola (se ofrecerán, cada una con su «si»): '
+              + ', '.join(str(x) for x in sin))
     print(f'Esperando propuestas en {cola} (Ctrl-C para salir).')
     while True:
         lineas = cola.read_text(encoding='utf-8').splitlines() if cola.exists() else []
         pendiente = None
+        marca.clear()
         for i, linea in enumerate(lineas):
             if i in procesadas or not linea.strip():
                 continue
@@ -332,6 +465,7 @@ def bucle(robot, carpeta, punta_mm, entrada=None, periodo=0.5):
             continue
         ident = pendiente.get('id')
         hechos.add(ident)
+        marca.update(id=ident, lineas=lineas, hechos=hechos, procesadas=procesadas)
         if 'leer' in pendiente:
             p, inc, brida, q, ejes = robot.leer_punta(punta_mm)
             registrar_toque(toques, str(pendiente['leer']), p, inc, brida, q, ejes, punta_mm)
@@ -343,6 +477,12 @@ def bucle(robot, carpeta, punta_mm, entrada=None, periodo=0.5):
             if not (isinstance(pz, dict) and str(pz.get('senal', '')).startswith('DO') and pz.get('valor') in (0, 1)):
                 responder(res, {'id': ident, 'resultado': 'rechazada', 'motivo': f'pinza inválida {pz!r}'})
                 continue
+            motivo = revisar_partida(pendiente, robot.joints()[0]) if 'partida' in pendiente else None
+            if motivo:
+                print(f'\n[{ident}] RECHAZADA sin preguntar: {motivo}')
+                responder(res, {'id': ident, 'resultado': 'rechazada', 'motivo': motivo})
+                omitir_resto(lineas, hechos, res, procesadas=procesadas, motivo='propuesta anterior rechazada')
+                continue
             print(f'\n[{ident}] PINZA: escribir {pz["senal"]} = {pz["valor"]}. {pendiente.get("nota", "")}')
             print('  Mueve aire y dedos: manos lejos de la pinza.')
             try:
@@ -352,14 +492,22 @@ def bucle(robot, carpeta, punta_mm, entrada=None, periodo=0.5):
             if r not in ('si', 'sí'):
                 print('  No se escribió.')
                 responder(res, {'id': ident, 'resultado': 'no_confirmada', 'respuesta': r})
+                omitir_resto(lineas, hechos, res, procesadas=procesadas, motivo='el operador no confirmó la anterior')
                 continue
             try:
+                motivo = recomprobar_partida(robot, pendiente)
+                if motivo:
+                    raise RuntimeError(motivo)
                 leido = robot.pinza(pz['senal'], pz['valor'])
                 print(f'  {pz["senal"]} leído = {leido}')
-                responder(res, {'id': ident, 'resultado': 'escrita', 'leido': leido})
+                fila = {'id': ident, 'resultado': 'escrita', 'leido': leido}
+                if getattr(robot, 'aviso', None):
+                    fila['aviso'] = robot.aviso
+                responder(res, fila)
             except Exception as exc:
                 print(f'  DETENIDO: {exc}')
                 responder(res, {'id': ident, 'resultado': 'error', 'motivo': str(exc)})
+                omitir_resto(lineas, hechos, res, procesadas=procesadas, motivo='error en la anterior')
             continue
         if 'secuencia' in pendiente:
             fila = ejecutar_secuencia(robot, pendiente, toques, res, punta_mm, entrada)
@@ -377,7 +525,7 @@ def bucle(robot, carpeta, punta_mm, entrada=None, periodo=0.5):
             continue
         actual = robot.joints()[0]
         q = pendiente.get('q')
-        motivo = validar(q, actual)
+        motivo = revisar_partida(pendiente, actual) or validar(q, actual)
         if motivo:
             print(f'\n[{ident}] RECHAZADA sin preguntar: {motivo}')
             responder(res, {'id': ident, 'resultado': 'rechazada', 'motivo': motivo})
@@ -402,14 +550,19 @@ def bucle(robot, carpeta, punta_mm, entrada=None, periodo=0.5):
             responder(res, {'id': ident, 'resultado': 'no_confirmada', 'respuesta': r})
             omitir_resto(lineas, hechos, res, procesadas=procesadas, motivo='el operador no confirmó la anterior')
             continue
+        motivo, llegada = recomprobar_partida(robot, pendiente), None
         try:
+            if motivo:
+                raise RuntimeError(motivo)
             out = robot.mover(q)
+            motivo, llegada = error_llegada(robot, q)
+            if motivo:
+                raise RuntimeError(motivo)
         except Exception as exc:
             print(f'  DETENIDO: {exc}')
-            responder(res, {'id': ident, 'resultado': 'error', 'motivo': str(exc)})
+            responder(res, {'id': ident, 'resultado': 'error', 'motivo': str(exc), **({'ejes': llegada} if llegada else {})})
             omitir_resto(lineas, hechos, res, procesadas=procesadas, motivo='error en la anterior')
             continue
-        llegada = robot.joints()[0]
         fila = {'id': ident, 'resultado': 'llegada', 'ejes': llegada,
                 'error_max_deg': out.get('max_error_deg') if isinstance(out, dict) else None}
         try:

@@ -60,6 +60,9 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
   [docs/PROMPT_NUEVA_SESION_BRAZO.md](docs/PROMPT_NUEVA_SESION_BRAZO.md). El robot aún no agarró nunca el cubo.
 - **Bloqueo del robot (13/12) sin confirmar que esté resuelto:** cuentarrevoluciones mal contados. Primero
   `./brazo.sh diagnostico-irc5` (solo lectura), marcas de los 6 ejes a la vista y verificación en alto con `--solo-aprox`.
+- **Mejoras del 15/12, solo probadas en simulación:** verificación y agarre con la misma inclinación, `--devolver` (la caja vuelve a su
+  sitio; no hace falta `dejar`), `--desde-ultima`, cola que comprueba `partida`, llegada y DO7 física, y
+  `./brazo.sh vision-verificar-cuentas` (punta vista por la cámara frente al controlador). Los comandos del guion sustituyen a los del 13/12.
 - **Tablero web = centro de control** (`./brazo.sh tablero --demo --sin-ros` | `--real`, http://127.0.0.1:8095): Celda, Control
   (servicios y calibración de la cámara), Gemelo, Transformadas, Hito 2, Estudio, HMI y Diario. No mueve el robot. Probado en demo
   y con la visión simulada; falta con robot, PLC y cámara reales. Código: `ros2_ws/src/irb120_control/irb120_control/tablero/`.
