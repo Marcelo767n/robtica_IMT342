@@ -537,7 +537,8 @@ def _bucle(robot, carpeta, punta_mm, entrada, periodo, marca):
                     raise RuntimeError(motivo)
                 leido = robot.pinza(pz['senal'], pz['valor'])
                 print(f'  {pz["senal"]} leído = {leido}')
-                fila = {'id': ident, 'resultado': 'escrita', 'leido': leido}
+                fila = {'id': ident, 'resultado': 'escrita', 'leido': leido,
+                        'hechos': [{'paso': 1, 'pinza': dict(pz), 'leido': leido}]}   # 16/12: el estado de la pinza se lee de aquí
                 if getattr(robot, 'aviso', None):
                     fila['aviso'] = robot.aviso
                 responder(res, fila)

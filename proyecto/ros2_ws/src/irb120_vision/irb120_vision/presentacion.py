@@ -88,10 +88,24 @@ def arrancar_vista(perfil, base, imprimir=print):
     return proc
 
 
-def tomar_fondo(imprimir=print):
-    req = urllib.request.Request(URL + '/fondo_cw', method='POST')
-    with urllib.request.urlopen(req, timeout=5) as r:
-        imprimir('[presentación] ' + r.read().decode().strip())
+def tomar_fondo(imprimir=print, intentos=30, espera_s=0.5):
+    """Fondo de la CW vacía. 16/12: la vista contesta «Aún no hay cuadro» los primeros segundos: reintentar hasta que guarde.
+    → True si quedó guardado."""
+    texto = ''
+    for _ in range(intentos):
+        req = urllib.request.Request(URL + '/fondo_cw', method='POST')
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                texto = r.read().decode().strip()
+        except Exception as exc:
+            texto = str(exc)
+        if 'guardado' in texto.lower():
+            imprimir('[presentación] ' + texto)
+            return True
+        time.sleep(espera_s)
+    imprimir(f'[presentación] NO se pudo tomar el fondo ({texto}): se sigue con el anterior; si la caja sale «no seguro», '
+             'botón «Fondo: CW vacía» con la CW vacía.')
+    return False
 
 
 def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=False, pose_fija=None, plc=False):

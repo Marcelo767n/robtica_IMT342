@@ -526,10 +526,15 @@ def ultima_pinza(ruta, senal):
             fila = json.loads(linea)
         except ValueError:
             continue
-        for h in (fila.get('hechos') or []) if isinstance(fila, dict) else []:
+        if not isinstance(fila, dict):
+            continue
+        hechos = fila.get('hechos') or []
+        for h in hechos:
             pz = h.get('pinza') if isinstance(h, dict) else None
             if isinstance(pz, dict) and pz.get('senal') == senal:
                 valor = pz.get('valor')
+        if not hechos and fila.get('resultado') == 'escrita' and fila.get('leido') in (0, 1):
+            valor = fila['leido']        # 16/12: formato viejo de una orden de pinza suelta (sin «hechos»): vale lo leído
     return valor
 
 
