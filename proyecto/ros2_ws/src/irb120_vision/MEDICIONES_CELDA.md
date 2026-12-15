@@ -527,3 +527,10 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **ArUco nuevos pegados (usuario, 15/12)**: sin ver todavía (cámara y robot desconectados). Nuevo `./brazo.sh vision-inicio --perfil P`:
   red del robot, cámara, ArUco vistos (tamaño, reparto, `revision_aruco.png` anotada) y decide: registrados ≥ 3 → `vision-preparar`;
   sin registro + cola abierta → `vision-recalibrar`; si no, dice qué falta. Solo se aceptan ids 0–5 (DICT_4X4_50).
+- **~05:40, cámara remontada → `vision-recalibrar` en la mesa (primer uso real):** RAPID estaba en `ServeJointOrders` (otro programa):
+  Stop, cola relanzada con «Iniciar». 27 posturas, 21 detectadas (cal16–21: un dedo fuera del cuadro), RANSAC descarta cal01 y cal23.
+  **Ajuste 0,70 / 1,42 mm, reserva 1,06 / 2,11 mm**, f 710 px, cámara en (537, 224, 723) mm. Recuadro llevado por base_link:
+  [[130,183],[441,176],[457,320],[141,338]]. **ArUco registrados: 0 (Z 149), 3 (Z 179), 5 (Z 291)**, lado 50,0 mm.
+  Comprobación solo con ArUco (`vision aruco recalibrar`, sin escribir): mismo centro de cámara, rms 0,22 px, error dejando fuera cada
+  marcador 1,1 / 0,4 / 0,9 mm. La pieza verde (sensor) ya no está junto a la cinta. PENDIENTE: comprobar `vision-preparar` tras mover
+  la cámara y la verificación en alto con la caja.
