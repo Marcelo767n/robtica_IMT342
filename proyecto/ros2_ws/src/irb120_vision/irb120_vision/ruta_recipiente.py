@@ -19,6 +19,7 @@ from irb120_vision import mover_cola as M
 COLGANDO_MM = 75.      # fondo de la caja bajo las puntas (caja de 90 mm agarrada 15 mm bajo la tapa)
 MARGEN_MM = 20.
 PASO_VERTICAL_MM = 10.
+PASO_RECIPIENTE_MM = 20.   # 16/12: bajada/subida en el recipiente (vacío alrededor): la mitad de paradas; el PLC espera T_Retiro
 SALTO_TRAMO_DEG = 24.
 Q_REPOSO = [0., 0., 0., 0., 0., 0.]
 TOL_FIN_DEG = 0.5
@@ -124,9 +125,9 @@ def proponer_punto(q_previa, recipiente, *, z_cinta, pinza_abrir, prefijo, punta
     sobre = brazo_a([x, y, z + alto], desde, punta_mm)
     ida = tramos(desde, sobre)
     z_ida = _comprobar(desde, ida, piso_caja, 'al recipiente', punta_mm)
-    baja = vertical_muneca_fija(sobre, z, punta_mm)
+    baja = vertical_muneca_fija(sobre, z, punta_mm, PASO_RECIPIENTE_MM)
     z_baja = _comprobar(sobre, baja, None, 'bajar al recipiente', punta_mm)
-    sube = vertical_muneca_fija(baja[-1], z + alto, punta_mm)
+    sube = vertical_muneca_fija(baja[-1], z + alto, punta_mm, PASO_RECIPIENTE_MM)
     _comprobar(baja[-1], sube, None, 'subir del recipiente', punta_mm)
     vuelta = tramos(sube[-1], Q_REPOSO)
     z_vuelta = _comprobar(sube[-1], vuelta, z_cinta + MARGEN_MM, 'al reposo', punta_mm)

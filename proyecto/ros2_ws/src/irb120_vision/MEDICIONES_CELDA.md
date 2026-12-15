@@ -566,3 +566,7 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   la vista CW (negra solo con pose confirmada y agarre posible; sin decisión en 10 s → no segura) y retiro con `ciclo_demo.retirar`.
   Prueba por TCP con `LogicaPlc`: caja 1 negra retirada (`RB_RetiroCompleto`), caja 2 blanca sin mover, 0 fallas. `--plc` en
   `presentacion`, casilla «con PLC» en INICIAR (PLC obligatorio y puerto 2000 libre). PENDIENTE: PLC real y su T_Retiro ≥ 180 s.
+- **16/12, cuadre con `proyectoPLC`:** ninguna rama (local ni GitHub) tiene commits del PLC que no estén en `vision`. Proyecto TIA vigente:
+  `comunicacion_SIM_2026-12-08/comunicacion_SIM.ap20`. `DB_Receta`: T_Vigilancia 10 s (solo cintas), T_Robot 15 s (el puente contesta
+  < 10 s), **T_Retiro 60 s: no alcanza** → 300000 ms en Ajustes. Retiro acortado: bajada al agarre de a 10 mm y recipiente de a 20 mm
+  (37 movimientos por caja, antes ~60); el puente registra cuánto tarda cada retiro. Plan de pruebas: `docs/PRUEBAS_FINALES_2026-12-16.md`.

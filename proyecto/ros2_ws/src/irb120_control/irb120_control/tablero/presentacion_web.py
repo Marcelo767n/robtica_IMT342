@@ -113,7 +113,7 @@ def verificar(control, clave, confirmo, plc=False):
         libre = puerto_libre()
         items.append(_item('puerto', 'Puerto 2000 para el PLC', 'ok' if libre else 'error', 'libre' if libre else 'ocupado',
                            '' if libre else 'Otro programa escucha al PLC (`brazo celda`, `brazo plc` o un diagnóstico): ciérralo.'))
-        items.append(_item('plc_prog', 'Programa del PLC', 'aviso', 'comunicacion.ap20 cargado, IP del PC 192.168.125.69 en DB_ConfigCom',
+        items.append(_item('plc_prog', 'Programa del PLC', 'aviso', 'comunicacion_SIM.ap20 cargado, IpPC 192.168.125.69, HMI en AUTO, T_Retiro 300000 ms',
                            'No se puede comprobar desde aquí: el enlace se ve en «Lo que hace» al iniciar («enlace con el PLC ACTIVO»).'))
     items.append(_item('operador', 'CW vacía y nadie dentro del alcance', 'ok' if confirmo else 'error',
                        'confirmado' if confirmo else 'sin confirmar', '' if confirmo else 'Marca la casilla cuando sea cierto.'))

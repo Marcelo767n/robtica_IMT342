@@ -13,6 +13,9 @@ Ciclo por caja (docs/CELDA_PROFINET.md):
                                             blanca / no segura: el brazo no se mueve (RB_FueraDeZona sigue en 1).
 RB_Listo = 1 solo con enlace, cámara lista y sin falla. Un retiro fallido deja la celda en FALLA (RB_Listo = 0) hasta reiniciar.
 PLC_Emergencia NO detiene el robot desde la PC (lo detiene su paro): la celda pasa a emergencia y no empieza nada nuevo.
+
+Tiempos del PLC (DB_Receta, pantalla Ajustes del HMI, en ms): T_Robot 15 s (resultado: aquí < 10 s) y T_Retiro 60 s, que NO alcanza
+para un retiro a velocidad 10 (~37 movimientos): subirlo a 300000 ms. El tiempo real de cada retiro queda en el registro.
 """
 import json
 import threading
@@ -137,7 +140,8 @@ class CeldaPlc:
         if r == 'ok':
             self.rb.update(RB_RetiroCompleto=1, RB_FueraDeZona=1)
             self.contadores['retiros'] += 1
-            self._ir('espera_caja', t, 'retiro completo ✔ (RB_RetiroCompleto = 1, RB_FueraDeZona = 1)')
+            self._ir('espera_caja', t, f'retiro completo ✔ en {t - self.t_fase:.0f} s (RB_RetiroCompleto = 1, RB_FueraDeZona = 1;'
+                     f' el PLC espera T_Retiro: debe ser mayor)')
         else:
             self._fallar(t, f'retiro {r}: {detalle}')
 

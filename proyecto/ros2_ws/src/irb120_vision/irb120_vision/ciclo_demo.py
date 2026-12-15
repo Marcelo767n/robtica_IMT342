@@ -23,6 +23,7 @@ from pathlib import Path
 from irb120_vision import mover_cola as M
 
 URL_VISION = 'http://127.0.0.1:8091/estado'
+PASO_AGARRE_MM = 10       # 16/12: bajada al agarre de a 10 mm (antes 5, pensada para mirar cada paso): menos paradas
 ESTABLE_S = 2.
 ESTABLE_AUTO_S = 3.      # sin operador: la caja (y la mano que la puso) debe estar quieta/fuera 3 s antes de mover
 TOL_MM, TOL_DEG = 1.5, 2.
@@ -178,7 +179,7 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     if not ok:
         return ('parado' if parar() else 'fallo'), f'verificación sin completar ({fila and fila.get("resultado")})'
     try:
-        agarre, _ = generar(base)
+        agarre, _ = generar(base + ['--paso-mm', str(PASO_AGARRE_MM)])
     except Exception as exc:
         return 'fallo', f'el agarre no se puede proponer: {exc}'
     etapas = agrupar(agarre)
