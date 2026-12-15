@@ -23,14 +23,14 @@ class Maquina(unittest.TestCase):
         estado = {'r': None}
         it = iter(colores)
         c = PP.CeldaPlc(lambda: next(it), lambda pose: estado.update(r=(retiro, 'x')), lambda: estado['r'],
-                        imprimir=lambda *_: None)
+                        imprimir=lambda *_: None, estable_s=0.)
         return c
 
     def test_negra_se_retira_y_avisa(self):
-        c = self._celda([(None, None, 'midiendo'), ('negro', (531., 107.6, 2.7), 'negro')])
+        c = self._celda([(None, None, 'midiendo'), ('negro', (531., 107.6, 2.7), 'negro'), ('negro', (531., 107.6, 2.7), 'negro')])
         self.assertEqual(c.tick(0, {})['RB_Listo'], 1)
-        c.tick(1, {'PLC_CajaEnLectura': 1}); c.tick(2, {'PLC_CajaEnLectura': 1})
-        rb = c.tick(3, {'PLC_CajaEnLectura': 1})
+        c.tick(1, {'PLC_CajaEnLectura': 1}); c.tick(2, {'PLC_CajaEnLectura': 1}); c.tick(2.5, {'PLC_CajaEnLectura': 1})
+        rb = c.tick(3, {'PLC_CajaEnLectura': 1})                  # la segunda lectura igual confirma
         self.assertEqual(rb['RB_ResNegro'], 1)
         self.assertEqual(c.tick(4, {'PLC_ResultadoRecibido': 1})['RB_ResNegro'], 0)
         rb = c.tick(5, {})
@@ -39,23 +39,41 @@ class Maquina(unittest.TestCase):
         self.assertEqual((rb['RB_RetiroCompleto'], rb['RB_FueraDeZona'], c.fase), (1, 1, 'espera_caja'))
 
     def test_blanca_no_mueve_y_sin_decision_es_no_segura(self):
-        c = self._celda([('blanco', None, 'blanco')])
-        c.tick(0, {'PLC_CajaEnLectura': 1})
-        self.assertEqual(c.tick(1, {'PLC_CajaEnLectura': 1})['RB_ResBlanco'], 1)
+        c = self._celda([('blanco', None, 'blanco')] * 2)
+        c.tick(0, {'PLC_CajaEnLectura': 1}); c.tick(1, {'PLC_CajaEnLectura': 1})
+        self.assertEqual(c.tick(2, {'PLC_CajaEnLectura': 1})['RB_ResBlanco'], 1)
         c.tick(2, {'PLC_ResultadoRecibido': 1}); c.tick(3, {})
         self.assertEqual((c.fase, c.rb['RB_FueraDeZona']), ('espera_caja', 1))
-        c = PP.CeldaPlc(lambda: (None, None, 'nada'), lambda p: None, lambda: None, imprimir=lambda *_: None, t_lectura=5)
+        c = PP.CeldaPlc(lambda: (None, None, 'nada'), lambda p: None, lambda: None, imprimir=lambda *_: None, t_lectura=5, estable_s=0.)
         c.tick(0, {'PLC_CajaEnLectura': 1})
         self.assertEqual(c.tick(6, {'PLC_CajaEnLectura': 1})['RB_ResNoSeguro'], 1)
 
     def test_retiro_fallido_deja_falla_y_emergencia_no_empieza(self):
-        c = self._celda([('negro', (531., 107.6, 2.7), 'negro')], retiro='fallo')
-        c.tick(0, {'PLC_CajaEnLectura': 1}); c.tick(1, {'PLC_CajaEnLectura': 1})
+        c = self._celda([('negro', (531., 107.6, 2.7), 'negro')] * 2, retiro='fallo')
+        c.tick(0, {'PLC_CajaEnLectura': 1}); c.tick(1, {'PLC_CajaEnLectura': 1}); c.tick(1.5, {'PLC_CajaEnLectura': 1})
         c.tick(2, {'PLC_ResultadoRecibido': 1}); c.tick(3, {}); rb = c.tick(4, {})
         self.assertEqual((c.fase, rb['RB_Listo']), ('falla', 0))
         c = self._celda([])
         rb = c.tick(0, {'PLC_Emergencia': 1, 'PLC_CajaEnLectura': 1})
         self.assertEqual((c.fase, rb['RB_Listo']), ('emergencia', 0))
+
+
+    def test_decision_estable_robot_no_listo_y_modo_ciclico(self):
+        avisos = []
+        lecturas = iter([('blanco', None, 'b'), ('negro', (1., 2., 3.), 'n')] + [('negro', (1., 2., 3.), 'n')] * 10)
+        c = PP.CeldaPlc(lambda: next(lecturas), lambda p: None, lambda: None, imprimir=avisos.append, estable_s=1.5)
+        c.tick(0, {'PLC_CajaEnLectura': 1})
+        c.tick(0.1, {'PLC_CajaEnLectura': 1}); c.tick(0.2, {'PLC_CajaEnLectura': 1})     # blanco suelto: cambia a negro
+        self.assertEqual(c.fase, 'lectura')
+        c.tick(1.0, {'PLC_CajaEnLectura': 1})
+        self.assertEqual(c.fase, 'lectura')                       # negro aún no lleva 1,5 s
+        self.assertEqual(c.tick(1.8, {'PLC_CajaEnLectura': 1})['RB_ResNegro'], 1)
+        r = PP.CeldaPlc(lambda: (None, None, ''), lambda p: None, lambda: None, imprimir=avisos.append,
+                        robot_listo=lambda: (False, 'RAPID corre otra rutina'))
+        self.assertEqual(r.tick(0, {'PLC_CajaEnLectura': 1})['RB_Listo'], 0)
+        self.assertEqual(r.fase, 'espera_caja')                   # sin robot listo no empieza la lectura
+        r.tick(1, {'PLC_ModoCiclico': 1})
+        self.assertTrue(any('MODO CÍCLICO' in a for a in avisos))
 
 
 @unittest.skipIf(SESION is None, 'sin la sesión de la visión')

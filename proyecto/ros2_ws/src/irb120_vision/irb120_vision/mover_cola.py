@@ -277,6 +277,21 @@ class Real:
             pass
 
 
+# 16/12: estado del robot para el puente con el PLC (RB_Listo). None = sin robot real (simulado): se da por listo.
+ROBOT_ACTUAL = {'robot': None}
+
+
+def problemas_robot():
+    """[] si el robot real puede recibir órdenes (ServidorPC activo, AUTO, motores...), o la lista de lo que falta."""
+    r = ROBOT_ACTUAL['robot']
+    if r is None or not hasattr(r, 'problemas'):
+        return []
+    try:
+        return r.problemas()
+    except Exception as exc:
+        return [f'sin lectura del robot: {exc}']
+
+
 def automatica(texto):
     """15/12 (presentación): responde «si» sola y lo deja escrito. Las comprobaciones de la cola (partida, llegada, DO7 física,
     saltos y pisos) siguen todas; solo falta el operador. Se activa con --automatico / --presentacion tras escribir AUTO."""
@@ -668,6 +683,7 @@ def main(argv=None):
             s.auth = HTTPDigestAuth(args.user, clave)
             del clave
             robot = Real(s, f'http://{args.host}', args.modulo, args.velocidad)
+            ROBOT_ACTUAL['robot'] = robot
             robot.arrancar_si_hace_falta(entrada)
             for p in robot.problemas():
                 print('FALTA:', p)

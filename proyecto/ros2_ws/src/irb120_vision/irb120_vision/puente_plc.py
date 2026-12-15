@@ -29,6 +29,8 @@ URL_VISION = 'http://127.0.0.1:8091/estado'
 T_LECTURA_S = 10.      # el PLC espera el resultado T_Robot (15 s en la lógica de la mesa): contestar antes
 T_ACK_S = 10.
 PERIODO_S = 0.1
+ESTABLE_LECTURA_S = 1.5   # 16/12: la decisión cuenta recién con la caja DETENIDA y si se repite igual este tiempo seguido
+ROBOT_CADA_S = 2.         # cada cuánto se pregunta al robot si está listo (RWS)
 
 
 def color_vision(url=URL_VISION, timeout=1.):
@@ -55,8 +57,11 @@ class CeldaPlc:
     """Lado robot del contrato, por tics y sin red. `color()` → (res, pose, texto); `lanzar_retiro(pose)` arranca el retiro y
     `estado_retiro()` → None | 'corriendo' | ('ok'|'fallo'|..., detalle)."""
 
-    def __init__(self, color, lanzar_retiro, estado_retiro, imprimir=print, t_lectura=T_LECTURA_S, t_ack=T_ACK_S):
+    def __init__(self, color, lanzar_retiro, estado_retiro, imprimir=print, t_lectura=T_LECTURA_S, t_ack=T_ACK_S,
+                 robot_listo=lambda: (True, ''), estable_s=ESTABLE_LECTURA_S):
         self.color, self.lanzar_retiro, self.estado_retiro = color, lanzar_retiro, estado_retiro
+        self.robot_listo, self.estable_s = robot_listo, estable_s
+        self._cand, self._motivo_no_listo, self._avisado_ciclico = None, None, False
         self.imprimir, self.t_lectura, self.t_ack = imprimir, t_lectura, t_ack
         self.rb = vacias(RB_SENALES)
         self.rb['RB_FueraDeZona'] = 1
@@ -89,7 +94,19 @@ class CeldaPlc:
             return dict(self.rb)
         if self.fase == 'emergencia':
             self._ir('espera_caja', t, 'emergencia liberada')
-        self.rb['RB_Listo'] = int(bool(enlace and self.listo))
+        ok_robot, motivo = self.robot_listo()
+        if self.fase == 'retiro':
+            ok_robot = True                  # en pleno retiro la cola ya tiene el robot; RB_Listo no debe caer
+        if not ok_robot and motivo != self._motivo_no_listo:
+            self.imprimir(f'[plc] RB_Listo = 0: el robot no está listo ({motivo})')
+        elif ok_robot and self._motivo_no_listo:
+            self.imprimir('[plc] RB_Listo = 1: robot listo')
+        self._motivo_no_listo = None if ok_robot else motivo
+        self.rb['RB_Listo'] = int(bool(enlace and self.listo and ok_robot))
+        if plc['PLC_ModoCiclico'] and not self._avisado_ciclico:
+            self.imprimir('[plc] AVISO: el PLC está en MODO CÍCLICO: el robot NO retira (ni la negra) y CX/CW devuelven la caja. '
+                          'Para que el robot la recoja: HMI en AUTO y modo NORMAL.')
+        self._avisado_ciclico = bool(plc['PLC_ModoCiclico'])
         getattr(self, '_f_' + self.fase)(t, plc)
         return dict(self.rb)
 
@@ -97,20 +114,24 @@ class CeldaPlc:
         if plc['PLC_CajaEnLectura'] and not plc['PLC_ResultadoRecibido'] and self.rb['RB_Listo']:
             self.ciclico = bool(plc['PLC_ModoCiclico'])
             self.rb['RB_RetiroCompleto'] = 0
-            self.pose = None
-            self._ir('lectura', t, 'caja detenida en la CW: la cámara decide')
+            self.pose, self._cand = None, None
+            self._ir('lectura', t, f'caja detenida en la CW: la cámara decide (misma respuesta {self.estable_s:g} s seguidos)')
 
     def _f_lectura(self, t, plc):
         if not plc['PLC_CajaEnLectura']:
             return self._ir('espera_caja', t, 'la caja salió de la lectura antes del resultado')
         res, pose, texto = self.color()
-        if texto != self.ultimo_texto:
-            self.ultimo_texto = texto
-        if res is not None:
+        self.ultimo_texto = texto
+        # 16/12: solo cuentan las lecturas tomadas DESPUÉS del aviso del PLC y repetidas iguales estable_s seguidos
+        if res is None:
+            self._cand = None
+        elif self._cand is None or self._cand[0] != res:
+            self._cand = (res, t, pose, texto)
+        elif t - self._cand[1] >= self.estable_s:
             self.pose = pose
             return self._resultado(res, t, texto)
         if t - self.t_fase > self.t_lectura:
-            self._resultado('no_seguro', t, f'sin decisión en {self.t_lectura:g} s ({texto})')
+            self._resultado('no_seguro', t, f'sin decisión estable en {self.t_lectura:g} s ({texto})')
 
     def _f_resultado(self, t, plc):
         if plc['PLC_ResultadoRecibido']:
@@ -193,7 +214,16 @@ def correr(carpeta, perfil, *, parar=lambda: False, imprimir=print, color=color_
                     decodificar=TramaPlc.unpack).iniciar()
     imprimir(f'[plc] esperando al PLC en {host}:{tr.puerto} (el PLC es el cliente; IP de esta PC en DB_ConfigCom)')
     retiro = Retiro(carpeta, perfil, imprimir, parar)
-    celda = CeldaPlc(lambda: color(), retiro.lanzar, retiro.estado, imprimir)
+    listo = {'v': (True, '')}
+
+    def vigilar_robot():                    # RWS cada ROBOT_CADA_S, fuera del tic de 100 ms
+        from irb120_vision import mover_cola as M
+        while not parar():
+            p = M.problemas_robot()
+            listo['v'] = (not p, '; '.join(p))
+            dormir(ROBOT_CADA_S)
+    threading.Thread(target=vigilar_robot, daemon=True, name='robot-listo').start()
+    celda = CeldaPlc(lambda: color(), retiro.lanzar, retiro.estado, imprimir, robot_listo=lambda: listo['v'])
     vida, vivo_antes = False, None
     try:
         while not parar():

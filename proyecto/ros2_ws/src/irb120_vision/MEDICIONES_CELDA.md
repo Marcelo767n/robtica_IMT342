@@ -570,3 +570,8 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   `comunicacion_SIM_2026-12-08/comunicacion_SIM.ap20`. `DB_Receta`: T_Vigilancia 10 s (solo cintas), T_Robot 15 s (el puente contesta
   < 10 s), **T_Retiro 60 s: no alcanza** → 300000 ms en Ajustes. Retiro acortado: bajada al agarre de a 10 mm y recipiente de a 20 mm
   (37 movimientos por caja, antes ~60); el puente registra cuánto tarda cada retiro. Plan de pruebas: `docs/PRUEBAS_FINALES_2026-12-16.md`.
+- **16/12, primera prueba con el PLC real conectado (sin mover el robot):** enlace TCP ACTIVO al primer intento; 13 cajas leídas
+  (blancas y no seguras) con respuesta y acuse correctos. Pero el PLC estaba en **MODO CÍCLICO** (`PLC_ModoCiclico = 1`: el robot no
+  retira nunca, CX/CW devuelven la caja) y RAPID corría **otro programa** (`ServidorAutomatico`) mientras el puente daba `RB_Listo = 1`.
+  Corregido: `RB_Listo` sigue al robot real (RWS cada 2 s; durante un retiro no cae), aviso de modo cíclico, y la decisión de color
+  cuenta solo después de `PLC_CajaEnLectura` y repetida igual 1,5 s seguidos. La negra lisa sale «sin confirmar 0/10» → usar la de marco.
