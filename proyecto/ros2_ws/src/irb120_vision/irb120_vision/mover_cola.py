@@ -20,6 +20,7 @@ import argparse
 import getpass
 import json
 import math
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -234,6 +235,18 @@ class Real:
         entrada = entrada or preguntar
         with self.m.lock:
             st = self.m.status()
+            ajena = rutina_ajena(self.m.pointer()[1]) if st['execution'] == 'running' and hasattr(self.m, 'pointer') else []
+        if ajena:      # 15/12: otro programa en marcha (rbActivo pudo quedar en 1): pedir Stop y seguir como con RAPID detenido
+            print(ajena[0])
+            print('Esperando el Stop en el FlexPendant (2 min)...')
+            for _ in range(240):
+                time.sleep(0.5)
+                with self.m.lock:
+                    st = self.m.status()
+                if st['execution'] != 'running':
+                    break
+            else:
+                return
         if st['opmode'] != 'AUTO' or st['execution'] == 'running':
             return
         r = entrada('RAPID detenido. ¿Arrancar ServidorPC desde la PC (PP a LabJointRws/ServidorPC + Start)? '
@@ -262,6 +275,13 @@ class Real:
             logout(self.m)
         except Exception:
             pass
+
+
+def automatica(texto):
+    """15/12 (presentación): responde «si» sola y lo deja escrito. Las comprobaciones de la cola (partida, llegada, DO7 física,
+    saltos y pisos) siguen todas; solo falta el operador. Se activa con --automatico / --presentacion tras escribir AUTO."""
+    print(texto + 'si  [AUTOMÁTICO]', flush=True)
+    return 'si'
 
 
 def preguntar(texto):
@@ -603,8 +623,34 @@ def main(argv=None):
     ap.add_argument('--punta-mm', type=float, default=168.)
     ap.add_argument('--velocidad', type=int, default=10, choices=range(1, 31), metavar='1-30',
                     help='%% de vMax (250 mm/s) que se fija antes de cada orden; por defecto 10')
+    ap.add_argument('--ciclo', action='store_true', help='15/12: el ciclo automático (ciclo_demo) propone las etapas de cada caja')
+    ap.add_argument('--simulado', action='store_true', help='robot ficticio (ensayo sin red ni contraseña)')
+    ap.add_argument('--pose-fija', type=float, nargs=3, metavar=('X', 'Y', 'YAW'), help='con --ciclo: caja fija en vez de la vista CW (ensayo)')
+    ap.add_argument('--automatico', action='store_true', help='responde «si» sola (presentación); las comprobaciones siguen')
+    ap.add_argument('--presentacion', action='store_true', help='automático + cámara (ArUco o calibración rápida) + vista CW + ciclo')
     args = ap.parse_args(argv)
     carpeta = args.perfil.resolve().parent
+    parar = threading.Event()
+    entrada = automatica if (args.automatico or args.presentacion) else None
+    if args.presentacion:
+        from irb120_vision import presentacion
+        threading.Thread(target=presentacion.orquestar, args=(carpeta, args.perfil.resolve()),
+                         kwargs={'parar': parar.is_set, 'simulado': args.simulado, 'pose_fija': args.pose_fija},
+                         daemon=True).start()
+    elif args.ciclo:
+        from irb120_vision import ciclo_demo
+        leer = (lambda: (tuple(args.pose_fija), 'pose fija (ensayo)')) if args.pose_fija else ciclo_demo.pose_vision
+        threading.Thread(target=ciclo_demo.ciclo, args=(carpeta, args.perfil.resolve()),
+                         kwargs={'leer': leer, 'parar': parar.is_set}, daemon=True).start()
+    if args.simulado:
+        print('ROBOT SIMULADO: no se conecta a nada.')
+        try:
+            bucle(Simulado([0.] * 6), carpeta, args.punta_mm, entrada=entrada)
+        except KeyboardInterrupt:
+            print('\nSalida.')
+        finally:
+            parar.set()
+        return 0
     import requests
     from requests.auth import HTTPDigestAuth
     clave = getpass.getpass(f'Contraseña RWS de "{args.user}" (no se guarda): ')
@@ -615,13 +661,14 @@ def main(argv=None):
             s.auth = HTTPDigestAuth(args.user, clave)
             del clave
             robot = Real(s, f'http://{args.host}', args.modulo, args.velocidad)
-            robot.arrancar_si_hace_falta()
+            robot.arrancar_si_hace_falta(entrada)
             for p in robot.problemas():
                 print('FALTA:', p)
-            bucle(robot, carpeta, args.punta_mm)
+            bucle(robot, carpeta, args.punta_mm, entrada=entrada)
     except KeyboardInterrupt:
         print('\nSalida en la PC. Esto NO detiene el robot: Stop en el FlexPendant.')
     finally:
+        parar.set()
         if robot is not None:
             robot.cerrar()
     return 0

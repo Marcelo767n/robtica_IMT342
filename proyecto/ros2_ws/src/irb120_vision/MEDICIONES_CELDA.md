@@ -548,3 +548,8 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   El recipiente está MÁS BAJO que la cinta: ir directo del agarre a `dejar` interpolando ejes baja la punta a Z 292–300 (rechazado por el
   piso 305) y la caja cuelga 75 mm más abajo. PENDIENTE en el generador: subir alto → `sobre_dejar` → bajada vertical a `dejar` → soltar →
   subir → reposo, con el piso de la caja (punta − 75 mm) y no solo el de la punta.
+- **Presentación automática (decisión del usuario, 15/12):** `./brazo.sh presentacion` = una terminal, una contraseña, una confirmación
+  (AUTO) y SIN «si»: cámara (ArUco o calibración rápida de 21 posturas), vista CW, fondo y ciclo automático (`ciclo_demo` + cola
+  `--presentacion`/`--automatico`). Las comprobaciones de la cola siguen; cualquier fallo detiene el ciclo. Ruta al recipiente
+  (`ruta_recipiente.py`): subir si hace falta → `sobre_dejar` (punta >= cinta + 75 + 20) → vertical a `dejar` → soltar → subir → reposo.
+  Ensayo simulado: 2 cajas seguidas sin preguntas. Retiro del PLC: pasa por `sobre_dejar`. **PENDIENTE probar el modo automático en la mesa.**

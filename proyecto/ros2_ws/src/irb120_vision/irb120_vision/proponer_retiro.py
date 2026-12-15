@@ -310,6 +310,18 @@ class _Etapas:
     def posturas_finales(self, celda, avisos):
         """dejar / fuera_de_zona (posturas articulares fijas del YAML; se parten en tramos de ≤25°)."""
         posturas = celda.get('posturas') or {}
+        if posturas.get('sobre_dejar') is not None and posturas.get('dejar') is not None:
+            # 15/12: recipiente MÁS BAJO que la cinta: ir alto a sobre_dejar, bajar en vertical, soltar, subir y al reposo
+            from irb120_vision import ruta_recipiente as RR
+            if not (self.pinza and self.abrir is not None):
+                raise ErrorPropuesta('sin señal de pinza no se puede soltar en el recipiente')
+            try:
+                for prop in RR.proponer(self.c.q, posturas, z_cinta=self.z_cinta, pinza_abrir=self.pinza(self.abrir),
+                                        prefijo=f'{self.prefijo}_{self.sello}', punta_mm=self.c.punta_mm):
+                    self.props.append(prop)
+            except RR.ErrorRuta as exc:
+                raise ErrorPropuesta(f'ruta al recipiente: {exc}')
+            return
         for etapa, titulo in (('dejar', 'dejar la caja'), ('fuera_de_zona', 'salir de la zona')):
             q_obj = posturas.get(etapa)
             if q_obj is None:

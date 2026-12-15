@@ -57,9 +57,11 @@ celda_profinet:
     - {pinza: 1}                 # cerrar
     - {espera: 0.7}
     - {vision: subir}
-    - {posicion: dejar}
+    - {posicion: sobre_dejar}    # 15/12: el recipiente está MÁS BAJO que la cinta: llegar alto (la caja cuelga ~75 mm)
+    - {posicion: dejar}          # ojo: en articular se desvía hasta ~41 mm de la vertical; el ciclo de la cola baja en vertical
     - {pinza: 0}                 # soltar
     - {espera: 0.5}
+    - {posicion: sobre_dejar}
     - {posicion: fuera_de_zona}
   retiro_confirmar: true         # el operador debe confirmar (RViz / `brazo celda-orden confirmar_retiro` / botón de
                                  # `brazo vision cw`) antes de mover. Con robot real NO se puede desactivar.

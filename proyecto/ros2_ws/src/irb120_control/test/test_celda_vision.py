@@ -36,14 +36,16 @@ class TestConfig(unittest.TestCase):
     def test_valores_nuevos_y_yaml(self):
         cfg = config.cargar()
         self.assertTrue(cfg['retiro_confirmar'])
-        self.assertIsNone(cfg['posturas']['dejar'])
+        self.assertEqual(len(cfg['posturas']['dejar']), 6)                 # 15/12: medida en la mesa (recipiente)
+        self.assertEqual(len(cfg['posturas']['sobre_dejar']), 6)
         self.assertEqual(cfg['pinza']['valor_cerrar'], 1)
         self.assertEqual((cfg['tiempos']['t_pinza_s'], cfg['tiempos']['t_confirmar_max_s']), (2., 45))
         cam = cfg['color']['camara']
         self.assertEqual((cam['plazo_s'], cam['lecturas_minimas']), (4., 5))
         self.assertLess(cam['plazo_s'], cfg['tiempos']['t_lectura_max_s'])
         self.assertEqual([next(iter(p)) for p in cfg['retiro']],
-                         ['pinza', 'vision', 'vision', 'pinza', 'espera', 'vision', 'posicion', 'pinza', 'espera', 'posicion'])
+                         ['pinza', 'vision', 'vision', 'pinza', 'espera', 'vision', 'posicion', 'posicion', 'pinza', 'espera', 'posicion',
+                          'posicion'])
 
     def test_plazo_de_la_camara_menor_que_t_lectura(self):
         import tempfile

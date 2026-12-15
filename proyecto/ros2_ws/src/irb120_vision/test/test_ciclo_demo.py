@@ -1,0 +1,104 @@
+import json
+import shutil
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from irb120_vision import ciclo_demo as C
+from irb120_vision import mover_cola as M
+from irb120_vision import ruta_recipiente as RR
+from irb120_vision.proponer_retiro import _buscar, cargar_celda
+
+SESION = _buscar('salidas/vision/sesion_cw')
+LEVANTADA = [17.59, 3.0, 24.6, 50.72, -18.7, -45.25]      # caja levantada en la mesa (15/12)
+POSTURAS = {'dejar': [-69.93, 12.26, 41.85, 14.92, -34.46, 176.0], 'sobre_dejar': [-69.93, -3.725, 22.182, 103.996, -8.635, 84.241]}
+ABRIR = {'pinza': {'senal': 'DO7', 'valor': 0}, 'pausa_s': 1.}
+
+
+class Ruta(unittest.TestCase):
+    def test_ruta_de_la_mesa(self):
+        ps = RR.proponer(LEVANTADA, POSTURAS, z_cinta=295., pinza_abrir=ABRIR, prefijo='t')
+        self.assertEqual([p['id'] for p in ps], ['t_al_recipiente', 't_bajar_recipiente', 't_soltar', 't_subir_recipiente', 't_a_reposo'])
+        self.assertGreaterEqual(ps[0]['z_min'], 295 + RR.COLGANDO_MM + RR.MARGEN_MM)     # el fondo de la caja libra la cinta
+        self.assertEqual(ps[1]['secuencia'][-1]['q'], POSTURAS['dejar'])
+        self.assertEqual(ps[-1]['secuencia'][-1]['q'], RR.Q_REPOSO)
+
+    def test_sin_sobre_dejar_o_desalineada_rechaza(self):
+        with self.assertRaises(RR.ErrorRuta):
+            RR.proponer(LEVANTADA, {'dejar': POSTURAS['dejar']}, z_cinta=295., pinza_abrir=ABRIR, prefijo='t')
+        with self.assertRaises(RR.ErrorRuta):
+            RR.proponer(LEVANTADA, {**POSTURAS, 'sobre_dejar': [-40., 0., 20., 0., 30., 0.]}, z_cinta=295., pinza_abrir=ABRIR, prefijo='t')
+
+    def test_caja_baja_rechaza_el_traslado(self):
+        with self.assertRaises(RR.ErrorRuta):          # con la cinta 60 mm más alta el fondo de la caja no libraría
+            RR.proponer(LEVANTADA, POSTURAS, z_cinta=355., pinza_abrir=ABRIR, prefijo='t')
+
+
+class Agrupar(unittest.TestCase):
+    def test_etapas_y_pisos(self):
+        ids = ['aprox', 'bajar01', 'bajar02', 'cerrar', 'subir', 'al_recipiente', 'bajar_recipiente', 'soltar',
+               'subir_recipiente', 'a_reposo']
+        props = [{'id': f'ret_S_{i}', 'z_min': 0 if i in ('cerrar', 'soltar') else 400 - k, 'nota': i,
+                  'secuencia': [{'q': [k] * 6}]} for k, i in enumerate(ids)]
+        g = C.agrupar(props)
+        self.assertEqual([p['id'] for p in g], ['ret_S_bajar', 'ret_S_agarrar', 'ret_S_al_recipiente', 'ret_S_soltar', 'ret_S_volver'])
+        self.assertEqual([len(p['secuencia']) for p in g], [3, 2, 2, 1, 2])
+        self.assertEqual(g[1]['z_min'], 396)            # el paso de pinza (0) no baja el piso
+
+
+class Pose(unittest.TestCase):
+    def test_espera_que_se_quede_quieta(self):
+        lecturas = iter([(None, 'esperando')] + [((531., 107.6, 2.7), 'ok')] * 50)
+        import time
+        t = [0.]
+        orig = time.monotonic
+        try:
+            time.monotonic = lambda: t[0]
+            pose = C.esperar_pose(lambda: next(lecturas), estable_s=1., imprimir=lambda *_: None,
+                                  dormir=lambda s: t.__setitem__(0, t[0] + s))
+        finally:
+            time.monotonic = orig
+        self.assertEqual(pose, (531., 107.6, 2.7))
+
+
+@unittest.skipIf(SESION is None, 'sin la sesión de la visión')
+class CicloSimulado(unittest.TestCase):
+    def test_una_caja_de_punta_a_punta(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in ('perfil.yaml', 'cinta_base.yaml', 'camara_robot.yaml', 'recuadro_cw.yaml'):
+                shutil.copy(SESION / n, d)
+            carpeta = Path(d)
+            res = {}
+            hilo = threading.Thread(target=lambda: res.update(r=C.ciclo(carpeta, carpeta / 'perfil.yaml', una_vez=True,
+                                                                         leer=lambda: ((531., 107.6, 2.7), 'fija'),
+                                                                         imprimir=lambda *_: None)), daemon=True)
+            hilo.start()
+            robot = M.Simulado([0.] * 6)
+            threading.Thread(target=lambda: M.bucle(robot, carpeta, 168., entrada=lambda *_: 'si'), daemon=True).start()
+            hilo.join(400)
+            self.assertEqual(res.get('r'), 'ok')
+            filas = [json.loads(l) for l in (carpeta / M.RESULTADOS).read_text().splitlines()]
+            self.assertEqual([f['id'].rsplit('_', 1)[-1] for f in filas][-6:], ['aprox', 'bajar', 'agarrar', 'recipiente', 'soltar', 'volver'])
+            self.assertTrue(all(f['resultado'] in ('llegada', 'leido') for f in filas))
+            self.assertEqual([round(v, 3) for v in robot.q], RR.Q_REPOSO)
+
+
+    def test_automatico_se_detiene_ante_un_no(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in ('perfil.yaml', 'cinta_base.yaml', 'camara_robot.yaml', 'recuadro_cw.yaml'):
+                shutil.copy(SESION / n, d)
+            carpeta, res = Path(d), {}
+            hilo = threading.Thread(target=lambda: res.update(r=C.ciclo(carpeta, carpeta / 'perfil.yaml', automatico=True,
+                                                                         leer=lambda: ((531., 107.6, 2.7), 'fija'),
+                                                                         imprimir=lambda *_: None)), daemon=True)
+            hilo.start()
+            respuestas = iter(['si', 'no'])                 # verificación sí, «bajar» no
+            threading.Thread(target=lambda: M.bucle(M.Simulado([0.] * 6), carpeta, 168.,
+                                                    entrada=lambda *_: next(respuestas, 'no')), daemon=True).start()
+            hilo.join(300)
+            self.assertEqual(res.get('r'), 'fallo')        # no empieza otra caja sola
+
+
+if __name__ == '__main__':
+    unittest.main()

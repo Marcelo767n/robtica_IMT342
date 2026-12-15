@@ -84,12 +84,24 @@ def _tramos(qa, qb, maximo=SALTO_TRASLADO_DEG):
     return [[round(a + (b - a) * k / n, 3) for a, b in zip(qa, qb)] for k in range(1, n + 1)]
 
 
-def propuestas(q0, sello, pausa_s=2.5):
+# 15/12: en la cámara de la mesa cal16–cal21 nunca salen (un dedo fuera del cuadro): la versión rápida no las visita
+SIN_RAPIDA = ('cal16', 'cal17', 'cal18', 'cal19', 'cal20', 'cal21')
+PAUSA_RAPIDA_S = 1.2       # la captura espera 0,4 s y toma 7 cuadros (~0,25 s)
+
+
+def posturas_cal(rapida=False):
+    return [(e, q) for e, q in CAL_POSTURAS if not (rapida and e in SIN_RAPIDA)]
+
+
+def propuestas(q0, sello, pausa_s=2.5, rapida=False):
     """5 propuestas (traslado, 3 grupos de 9 posturas con «registrar», regreso) validadas con las reglas de la cola:
     límites, saltos <= M.SALTO_MAX_DEG y la punta nunca por debajo de Z_PISO_MM en todo el recorrido."""
     q0 = [float(v) for v in q0]
-    cal = dict(CAL_POSTURAS)
-    grupos = [[e for e, _ in CAL_POSTURAS[k:k + 9]] for k in (0, 9, 18)]
+    usadas = posturas_cal(rapida)
+    cal = dict(usadas)
+    nombres = [e for e, _ in usadas]
+    grupos = [g for g in (nombres[k:k + 9] for k in range(0, len(nombres), 9)) if g]
+    pausa_s = PAUSA_RAPIDA_S if rapida else pausa_s
     props = [{'id': f'{sello}_traslado', 'nota': 'recalibración: traslado a cal01 (CW VACÍA)', 'partida': q0,
               'secuencia': [{'q': q} for q in _tramos(q0, cal['cal01'])]}]
     previo = list(cal['cal01'])
@@ -335,6 +347,8 @@ def main(argv=None, entrada=input, imprimir=print):
     ap.add_argument('--sin-comprobar-vacia', action='store_true', help='no comparar la CW con el fondo anterior (p. ej. cambió la luz)')
     ap.add_argument('--solo-resolver', action='store_true', help='solo el paso 5 (con los toques y píxeles ya guardados)')
     ap.add_argument('--max-mm', type=float, default=5., help='error máximo de reserva para aceptar (5)')
+    ap.add_argument('--rapida', action='store_true', help='sin las posturas que salen del cuadro y con pausas cortas (~1,5 min)')
+    ap.add_argument('--sin-confirmar', action='store_true', help='no preguntar «vacia» (quien llama ya lo confirmó: presentación)')
     ap.add_argument('--seguir-desde', type=Path, help='SOLO lleva recuadro y fondo de la calibración dada (la de antes) a la actual')
     a = ap.parse_args(argv)
     if a.seguir_desde:
@@ -356,7 +370,8 @@ def main(argv=None, entrada=input, imprimir=print):
             disp = perfil['captura'].get('dispositivo', '/dev/video0')
             if not camara_libre(disp):
                 raise ErrorRecalibracion(f'{disp} está en uso: cierra «Visión CW» (la cámara tiene un solo dueño)')
-            if entrada('¿La CW está VACÍA, sin caja, mano ni objetos, y nadie dentro del alcance? Escribe «vacia»: ').strip().lower() != 'vacia':
+            if not a.sin_confirmar and \
+                    entrada('¿La CW está VACÍA, sin caja, mano ni objetos, y nadie dentro del alcance? Escribe «vacia»: ').strip().lower() != 'vacia':
                 imprimir('Cancelado: no se cambió nada.')
                 return 1
             esquinas_cw = recuadro_en_base(base)        # con la calibración anterior, antes de cambiar nada
@@ -366,13 +381,14 @@ def main(argv=None, entrada=input, imprimir=print):
             archivar(base, sello, imprimir)
             imprimir('3/6 Propuestas para la cola')
             q0 = leer_postura(base, sello, imprimir=imprimir)
-            props = propuestas(q0, f'rc{sello[4:]}')
+            props = propuestas(q0, f'rc{sello[4:]}', rapida=a.rapida)
+            n_cal = len(posturas_cal(a.rapida))
             escribir(base, props)
             imprimir(f'{len(props)} propuestas en la cola: en su terminal, escribe «si» en cada una (traslado, 3 grupos y regreso).')
             imprimir('4/6 Detección de las puntas (Ctrl-C si hay que cortar; el robot se para con Stop)')
-            hechas = capturar(perfil, base, color='puntas', puntos=len(CAL_POSTURAS), imprimir=imprimir)
-            if hechas < len(CAL_POSTURAS):
-                raise ErrorRecalibracion(f'solo {hechas} de {len(CAL_POSTURAS)} posturas: sin calibración nueva (la anterior sigue en uso)')
+            hechas = capturar(perfil, base, color='puntas', puntos=n_cal, imprimir=imprimir)
+            if hechas < n_cal:
+                raise ErrorRecalibracion(f'solo {hechas} de {n_cal} posturas: sin calibración nueva (la anterior sigue en uso)')
         imprimir(f'5/6 Calibración con la cinta a Z {z_cinta:g}')
         args = argparse.Namespace(perfil=a.perfil, accion='resolver', z_cinta_mm=float(z_cinta), marcador_mm=0., reserva_cada=4,
                                   max_mm=a.max_mm, salida=None)

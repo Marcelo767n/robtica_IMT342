@@ -1,0 +1,108 @@
+"""Presentación en UN comando (15/12): `./brazo.sh presentacion`. Corre como hilo dentro de la cola AUTOMÁTICA.
+
+1. Cámara: si se ven >= 3 ArUco registrados, se ubica sola (segundos) y recuadro y fondo la siguen. Si no, calibración con el
+   robot en versión RÁPIDA (21 posturas, ~1,5 min; la CW debe estar vacía: el operador lo declaró al escribir AUTO).
+2. Vista CW en segundo plano (http://127.0.0.1:8091) y fondo nuevo de la CW vacía.
+3. Ciclo automático (ciclo_demo): cada caja confirmada → verificación → bajar → agarrar → recipiente → soltar → reposo.
+   Cualquier rechazo, «no llegó», fallo de pinza o de visión DETIENE el ciclo (no reintenta solo).
+"""
+import atexit
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+from irb120_vision import ciclo_demo
+
+AQUI = Path(__file__).resolve()
+BRAZO = next((p / 'brazo.sh' for p in AQUI.parents if (p / 'brazo.sh').is_file()), None)
+URL = 'http://127.0.0.1:8091'
+
+
+def _vista_lista(espera_s=25.):
+    t0 = time.time()
+    while time.time() - t0 < espera_s:
+        try:
+            with urllib.request.urlopen(URL + '/estado', timeout=1):
+                return True
+        except Exception:
+            time.sleep(0.5)
+    return False
+
+
+def ubicar_camara(perfil, base, imprimir=print):
+    """→ 'aruco' | 'robot' | None. ArUco primero; si no, calibración rápida con el robot (necesita la cola en marcha)."""
+    from irb120_vision import aruco_cw as A
+    from irb120_vision import inicio_vision as I
+    from irb120_vision import recalibrar_camara as R
+    from irb120_vision.camara import CamaraV4L2
+    from irb120_vision.perfil import cargar
+    perfil_d, _ = cargar(perfil)
+    disp = perfil_d['captura'].get('dispositivo', '/dev/video0')
+    if not Path(disp).exists():
+        imprimir(f'[presentación] CÁMARA NO CONECTADA ({disp}): conéctala y vuelve a lanzar.')
+        return None
+    registrados = ()
+    if (base / A.NOMBRE_MARCADORES).is_file():
+        try:
+            registrados = tuple(A.cargar_marcadores(base / A.NOMBRE_MARCADORES))
+        except ValueError:
+            pass
+    cam = CamaraV4L2(perfil_d['captura'])
+    try:
+        for _ in range(5):
+            cam.siguiente()
+        cuadros = [cam.siguiente().copy() for _ in range(10)]
+    finally:
+        cam.cerrar()
+    rev = I.revisar_aruco(cuadros, registrados)
+    imprimir(f'[presentación] ArUco vistos {sorted(rev["vistos"])}, registrados a la vista {rev["registrados_vistos"]}')
+    if len(rev['registrados_vistos']) >= 3:
+        cal_antes = base / 'cinta_base.yaml'
+        copia = base / 'cinta_base_antes_presentacion.yaml'
+        copia.write_bytes(cal_antes.read_bytes())
+        r = subprocess.run([str(BRAZO), 'vision', 'aruco', 'recalibrar', '--perfil', str(perfil), '--escribir'],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            R.seguir_camara(base, copia, time.strftime('%Y%m%d_%H%M%S'), imprimir)
+            imprimir('[presentación] cámara ubicada con los ArUco ✔')
+            return 'aruco'
+        imprimir('[presentación] los ArUco no bastaron: ' + (r.stdout + r.stderr).strip().splitlines()[-1])
+    imprimir('[presentación] calibración RÁPIDA con el robot (~1,5 min; la CW tiene que estar vacía)...')
+    rc = R.main(['--perfil', str(perfil), '--rapida', '--sin-confirmar', '--sin-comprobar-vacia'], imprimir=imprimir)
+    if rc != 0:
+        imprimir('[presentación] la calibración con el robot FALLÓ: no se sigue (revisa calib_robot_resultado.png).')
+        return None
+    imprimir('[presentación] cámara calibrada con el robot ✔')
+    return 'robot'
+
+
+def arrancar_vista(perfil, base, imprimir=print):
+    log = open(base / 'presentacion_vision.log', 'w')
+    proc = subprocess.Popen([str(BRAZO), 'vision', 'cw', '--perfil', str(perfil)], stdout=log, stderr=subprocess.STDOUT)
+    atexit.register(proc.terminate)
+    if not _vista_lista():
+        imprimir('[presentación] la vista CW no arrancó (ver presentacion_vision.log).')
+        return None
+    subprocess.Popen(['xdg-open', URL], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return proc
+
+
+def tomar_fondo(imprimir=print):
+    req = urllib.request.Request(URL + '/fondo_cw', method='POST')
+    with urllib.request.urlopen(req, timeout=5) as r:
+        imprimir('[presentación] ' + r.read().decode().strip())
+
+
+def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=False, pose_fija=None):
+    perfil, base = Path(perfil), Path(carpeta)
+    if simulado:
+        imprimir('[presentación] ENSAYO: sin cámara; caja fija.')
+        leer = lambda: (tuple(pose_fija or (531., 107.6, 2.7)), 'pose fija (ensayo)')
+    else:
+        if ubicar_camara(perfil, base, imprimir) is None or arrancar_vista(perfil, base, imprimir) is None:
+            return 'sin_camara'
+        tomar_fondo(imprimir)
+        leer = ciclo_demo.pose_vision
+    imprimir('[presentación] LISTO: pon cajas en la CW. Ctrl-C para terminar (el robot se detiene con Stop).')
+    return ciclo_demo.ciclo(base, perfil, leer=leer, parar=parar, imprimir=imprimir, automatico=True)

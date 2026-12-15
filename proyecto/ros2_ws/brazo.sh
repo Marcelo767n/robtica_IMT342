@@ -40,6 +40,8 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh sistema --real  lo mismo en la mesa real (IRC5 con servidor v4, PLC, PS Eye); pide la contraseña RWS
     ./brazo.sh vision-transformadas --perfil P   matrices homogéneas cámara→base→caja→TCP, IK y verificación FK
     ./brazo.sh vision-evaluar-cw --perfil P --rafagas DIR   evalúa offline el detector CW + voto sobre ráfagas
+    ./brazo.sh presentacion [--velocidad N]      PRESENTACIÓN AUTOMÁTICA: cámara, vista CW, fondo y ciclo sin «si» (escribir AUTO)
+    ./brazo.sh presentacion --ensayo             el mismo ciclo simulado, sin robot ni cámara
     ./brazo.sh vision-inicio --perfil P          ARRANQUE: revisa red, cámara y ArUco y hace lo que toque (preparar o recalibrar)
     ./brazo.sh vision-preparar --perfil P        CADA VEZ: ubica la cámara con los ArUco (sin robot) y abre la visión
     ./brazo.sh vision-recalibrar --perfil P      recalibra la cámara con el robot en UN comando (cola abierta, CW vacía)
@@ -578,6 +580,39 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.guardar_postura "$@" ;;
+  presentacion)
+    # 15/12: PRESENTACIÓN en UN comando, UNA terminal y SIN «si»: red → cámara (ArUco en segundos o calibración rápida con el
+    # robot) → vista CW → fondo → ciclo automático caja → recipiente. Una sola confirmación al inicio (escribir AUTO).
+    #   ./brazo.sh presentacion [--velocidad N]   robot real (contraseña RWS una vez; «Iniciar» en el FlexPendant si RAPID estaba parado)
+    #   ./brazo.sh presentacion --ensayo          lo mismo simulado: sin robot ni cámara, caja fija, carpeta temporal
+    perfil_p="$here/../salidas/vision/sesion_cw/perfil.yaml"; vel=15; ensayo=0; prev=""
+    for a in "$@"; do
+      [[ "$prev" == --perfil ]] && perfil_p="$a"; [[ "$prev" == --velocidad ]] && vel="$a"
+      [[ "$a" == --ensayo ]] && ensayo=1; prev="$a"
+    done
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    py="${ROS_PY312:-$HOME/ros_py312/bin/python}"
+    if [[ $ensayo == 1 ]]; then
+      tmp="$(mktemp -d)"; d="$(dirname "$perfil_p")"
+      cp "$perfil_p" "$d/cinta_base.yaml" "$d/camara_robot.yaml" "$d/recuadro_cw.yaml" "$tmp/"
+      echo "ENSAYO automático sin robot ni cámara (carpeta $tmp). Ctrl-C para salir."
+      exec "$py" -m irb120_vision.mover_cola --perfil "$tmp/perfil.yaml" --simulado --presentacion --pose-fija 531 107.6 2.7
+    fi
+    fuser -k 8091/tcp >/dev/null 2>&1 || true            # una vista CW anterior tendría la cámara ocupada
+    if ! "$py" -c "import socket; socket.create_connection(('192.168.125.1', 80), 2)" 2>/dev/null; then
+      echo "SIN RED con el robot (192.168.125.1). Revisa el cable; si falta la IP de la PC:"
+      echo "    sudo ip addr add 192.168.125.69/24 dev enx00e04c36006d"
+      exit 1
+    fi
+    echo "=================== PRESENTACIÓN: modo AUTOMÁTICO ==================="
+    echo " El robot se moverá SOLO (sin «si»): verificación, agarre, recipiente y vuelta al reposo, caja tras caja."
+    echo " Siguen activas todas las comprobaciones; ante cualquier fallo se DETIENE. Velocidad $vel %."
+    echo " Antes de seguir: llave en AUTO, Motors ON, la CW VACÍA y NADIE dentro del alcance del brazo."
+    echo " Parar el robot: Stop o paro de emergencia (Ctrl-C en la PC NO lo detiene)."
+    read -r -p " Escribe AUTO para empezar: " r
+    [[ "$r" == AUTO ]] || { echo "Cancelado."; exit 1; }
+    exec "$py" -m irb120_vision.mover_cola --perfil "$perfil_p" --modulo v4 --velocidad "$vel" --presentacion ;;
   vision-inicio)
     # 15/12: UN comando para arrancar la cámara: revisa red, cámara y ArUco y decide entre vision-preparar (sin robot) y
     # vision-recalibrar (con la cola abierta). Ver irb120_vision/inicio_vision.py.
