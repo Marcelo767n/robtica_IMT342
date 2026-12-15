@@ -52,3 +52,21 @@ class TestCambioCalibracion(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FondoConfiado(unittest.TestCase):
+    """16/12: con luz fuerte la cinta clara pasa por «blanca» y el fondo de la CW vacía se descartaba (salía «blanco» sin caja)."""
+
+    def test_fondo_confirmado_se_usa_aunque_parezca_traer_una_caja_blanca(self):
+        import numpy as np
+        from irb120_vision.detector_cw import DetectorCW, ParametrosCW
+        pol = [[100, 100], [400, 110], [400, 230], [100, 220]]
+        fondo = np.empty((300, 500, 3), np.uint8)
+        fondo[:] = (100, 185, 215)                           # cinta amarillenta
+        fondo[120:200, 200:280] = (240, 240, 240)            # zona clara y sin color del tamaño de una caja
+        p = ParametrosCW(poligono_px=pol, area_min_px=1800, area_max_px=14000)
+        self.assertIsNotNone(DetectorCW(p, fondo).aviso_fondo)
+        d = DetectorCW(p, fondo, confiado=True)
+        self.assertIsNone(d.aviso_fondo)
+        self.assertEqual(d.modo, 'fondo')
+        self.assertEqual(d.procesar(fondo.copy()).clase, 'nada')

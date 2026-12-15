@@ -581,3 +581,7 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   usa «Resultado manual» (Blanca) y en modo cíclico la negra sale por la ruta blanca: por eso CW se activaba; no es un fallo del PLC.
 - **Incidente 16/12:** un ensayo simulado con `--plc` escuchaba en 0.0.0.0:2000 y el PLC real se conectó a él (~80 s, resultados
   simulados). Corregido: el ensayo escucha en 127.0.0.1:2001.
+- **16/12, «blanco» sin caja:** con la luz de la mesa la cinta clara (L > 60, croma < 25) pasaba por blanca; al tomar el fondo con la CW
+  vacía, `_revisar_fondo` lo descartaba («el fondo ya contiene un objeto de 16700 px») y el detector seguía con el fondo viejo → «blanco»
+  sin nada. Ahora el fondo confirmado por el operador (`fondo_cw.png`, botón o INICIAR) se usa siempre (`DetectorCW(..., confiado=True)`);
+  la comprobación queda solo para `referencia_camara.png`. El PLC seguía en MODO CÍCLICO.

@@ -264,7 +264,7 @@ def trasladar(bgr, d):
 
 class SesionCW(Sesion):
     def __init__(self, fuente, params, base, calib=None, cajas=None, cfg_agarre=None, referencia=None, simulado=False, autocalib=None, fondo_bgr=None,
-                 robusta=True):
+                 robusta=True, fondo_confiado=False):
         """`calib` (CalibracionCinta) activa la pose de la caja; `referencia` es la imagen gris de la cámara fija;
         `autocalib` (AutoCalibAruco) recalibra con los ArUco cuando la cámara se mueve. `robusta` (True, False o ConfigRobusta):
         pose refinada + planta + consenso de N medidas (pose_robusta.py); sus motivos se suman a los de `listo`."""
@@ -272,7 +272,8 @@ class SesionCW(Sesion):
         self.params, self.base = params, Path(base)
         self.grabacion = None   # ráfaga cruda en curso: {'dir', 'restantes', 'cada'} (botón «Grabar 10 s»)
         self.fondo_bgr = fondo_bgr          # foto cruda de la CW VACÍA: fondo de la sustracción de presencia del detector
-        self.detector, self.voto = DetectorCW(params, fondo_bgr), VotoCW(params)
+        self.fondo_confiado = bool(fondo_confiado and fondo_bgr is not None)   # 16/12: fondo_cw.png = confirmado por el operador
+        self.detector, self.voto = self._detector(params), VotoCW(params)
         if self.detector.aviso_fondo:
             self._msg(f'AVISO: {self.detector.aviso_fondo}')
         self.pagina = PAGINA_CW
@@ -317,7 +318,7 @@ class SesionCW(Sesion):
 
     def _aplicar(self, params):
         with self.cond:
-            self.params, self.detector, self.voto = params, DetectorCW(params, self.fondo_bgr), VotoCW(params)
+            self.params, self.detector, self.voto = params, self._detector(params), VotoCW(params)
             self.res, self.info = None, {}
             self.mov_det, self.mov = self._crear_movimiento(), None
             self._nueva_robusta()
@@ -402,11 +403,11 @@ class SesionCW(Sesion):
             if d is not None and 0.5 < float(np.hypot(*d)) <= DESPLAZAMIENTO_FONDO_MAX_PX:
                 # movimiento pequeño del soporte: se traslada el fondo de la CW vacía en vez de perderlo (13/12)
                 self.fondo_bgr = trasladar(self.fondo_bgr, d)
-                self.detector, self.voto = DetectorCW(self.params, self.fondo_bgr), VotoCW(self.params)
+                self.detector, self.voto = self._detector(self.params), VotoCW(self.params)
                 self._msg(f'Fondo de la CW trasladado ({d[0]:+.1f}, {d[1]:+.1f}) px con la cámara')
             elif d is None or float(np.hypot(*d)) > DESPLAZAMIENTO_FONDO_MAX_PX:
                 # 13/12: antes el fondo se reemplazaba por este cuadro aunque hubiera un cubo o una mano en CW
-                self.fondo_bgr, self.detector = None, DetectorCW(self.params, None)
+                self.fondo_bgr, self.fondo_confiado, self.detector = None, False, DetectorCW(self.params, None)
                 self._msg('AVISO: la cámara se movió; el fondo de la CW ya no vale (solo se detecta negro/blanco). '
                           'Deja la CW VACÍA y pulsa «Fondo: CW vacía».')
             self.pose = self.agarre = self.sello_pose = None
@@ -537,7 +538,7 @@ class SesionCW(Sesion):
                 params = self.params.con(area_min_px=round(0.6 * a), area_max_px=round(1.6 * a))
                 guardar_recuadro(self.base, {'area_referencia_px': round(a), 'area_min_px': params.area_min_px,
                                              'area_max_px': params.area_max_px})
-                self.params, self.detector, self.voto = params, DetectorCW(params, self.fondo_bgr), VotoCW(params)
+                self.params, self.detector, self.voto = params, self._detector(params), VotoCW(params)
                 self._msg(f'Área de referencia {a:.0f} px: area_min {params.area_min_px}, area_max {params.area_max_px}')
             except (ValueError, OSError) as exc:
                 self._msg(f'No se guardó el área: {exc}')
@@ -553,6 +554,9 @@ class SesionCW(Sesion):
             self.grabacion = None
             self.mensaje = f"Ráfaga guardada: {g['dir']} ({g['n']} cuadros)"
 
+    def _detector(self, params):
+        return DetectorCW(params, self.fondo_bgr, confiado=getattr(self, 'fondo_confiado', False))
+
     def capturar_fondo(self):
         """Toma el cuadro actual como fondo de la CW VACÍA (lo decide el operador) y lo guarda en fondo_cw.png (.bak)."""
         with self.cond:
@@ -563,9 +567,9 @@ class SesionCW(Sesion):
         if ruta.is_file():
             shutil.copy2(ruta, ruta.with_name(f"fondo_cw_{time.strftime('%Y%m%d_%H%M%S')}.png.bak"))
         cv2.imwrite(str(ruta), crudo)
-        det = DetectorCW(self.params, crudo)
+        det = DetectorCW(self.params, crudo, confiado=True)   # 16/12: el operador dijo que la CW está vacía
         with self.cond:
-            self.fondo_bgr, self.detector, self.voto = crudo, det, VotoCW(self.params)
+            self.fondo_bgr, self.fondo_confiado, self.detector, self.voto = crudo, True, det, VotoCW(self.params)
         return (f'AVISO: {det.aviso_fondo}' if det.aviso_fondo else f'Fondo de la CW vacía guardado en {ruta}')
 
     def pedir_grabacion(self, etiqueta, segundos=10., fps=10.):
@@ -824,7 +828,9 @@ def vista_cw(args):
     if params.poligono_px and res and any(not (0 <= x < res[0] and 0 <= y < res[1]) for x, y in params.poligono_px):
         print(f'Aviso: el polígono sale de la imagen {res[0]}x{res[1]}; vuelve a dibujar el recuadro')
     autocalib = _crear_autocalib(args, base, calib)
-    sesion = SesionCW(fuente, params, base, calib, cajas_desde_perfil(perfil), ConfigAgarre.desde_perfil(perfil), referencia, simulado, autocalib, fondo_bgr)
+    fondo_confiado = fondo_bgr is not None and (base / NOMBRE_FONDO_CW).is_file()   # 16/12: el de «Fondo: CW vacía»
+    sesion = SesionCW(fuente, params, base, calib, cajas_desde_perfil(perfil), ConfigAgarre.desde_perfil(perfil), referencia, simulado,
+                      autocalib, fondo_bgr, fondo_confiado=fondo_confiado)
     puente = None
     if rviz:
         from .puente_rviz import PuenteRviz   # rclpy solo aquí: sin --rviz no hace falta ROS

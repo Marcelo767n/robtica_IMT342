@@ -252,8 +252,10 @@ class _DetectorAntiguo:
 
 
 class DetectorCW:
-    def __init__(self, params, fondo_bgr=None):
-        """`fondo_bgr`: foto cruda de la cámara fija con la CW VACÍA (referencia_camara.png); activa la presencia por
+    def __init__(self, params, fondo_bgr=None, confiado=False):
+        """16/12: `confiado` = el operador confirmó que la foto es de la CW VACÍA («Fondo: CW vacía»): no se revisa si «ya trae una
+        caja» (con luz fuerte la cinta clara pasa por blanca y el fondo se descartaba).
+        `fondo_bgr`: foto cruda de la cámara fija con la CW VACÍA (referencia_camara.png); activa la presencia por
         sustracción de fondo (ver el bloque al inicio del módulo). Sin ella (o si no cabe el polígono) el detector queda en
         modo antiguo: solo ve lo negro y lo blanco. El fondo se copia: el detector lo va adaptando solo con la CW vacía."""
         self.p = params
@@ -272,7 +274,7 @@ class DetectorCW:
                     and fondo_bgr.shape[1] >= self.x0 + self.w and self.x0 >= 0 and self.y0 >= 0:
                 g = self._geometria(fondo_bgr.shape[1], fondo_bgr.shape[0])
                 lab = self._lab(fondo_bgr, g)
-                self.aviso_fondo = self._revisar_fondo(lab, g)
+                self.aviso_fondo = None if confiado else self._revisar_fondo(lab, g)
                 if self.aviso_fondo is None:
                     self.fondo = tuple(c.copy() for c in lab)
                     self._forma_fondo = fondo_bgr.shape[:2]
