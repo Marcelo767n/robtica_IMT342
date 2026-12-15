@@ -41,6 +41,11 @@ class Camara(unittest.TestCase):
         self.assertAlmostEqual(dx, -9.7, delta=0.5)
         self.assertAlmostEqual(dy, 16., delta=0.5)
 
+    def test_desplazamiento_fiable_solo_si_la_camara_se_movio_poco(self):
+        a = _escena()
+        self.assertIsNotNone(R.desplazamiento_fiable(a, R.mover_imagen(a, (5., -3.))))
+        self.assertIsNone(R.desplazamiento_fiable(a, _escena(seed=7)))       # otro encuadre: no se compara
+
     def test_detecta_algo_en_la_cw(self):
         a = _escena()
         pol = [[100, 100], [400, 100], [400, 300], [100, 300]]

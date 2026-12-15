@@ -5,8 +5,9 @@
 
 Requisitos: la cola abierta en otra terminal (`./brazo.sh vision-cola --perfil … --modulo v4`), la CW VACÍA (las puntas bajan a
 Z 380, por debajo de la tapa de una caja de 90 mm) y «Visión CW» cerrada (la cámara tiene un solo dueño). Pasos:
-  1. Foto nueva de la CW vacía (`fondo_cw.png`, con copia). Mide cuánto se movió la cámara respecto del fondo anterior, comprueba
-     que no haya nada en la CW y corre el recuadro (`recuadro_cw.yaml`, con copia) lo mismo.
+  1. Foto nueva de la CW vacía (`fondo_cw.png`, con copia). Si la cámara se movió poco, comprueba contra el fondo anterior que no
+     haya nada en la CW. Tras el paso 5, el recuadro de la CW se vuelve a dibujar solo: sus esquinas pasan por base_link
+     (calibración vieja → cinta → calibración nueva), así sirve aunque la cámara se haya vuelto a montar.
   2. Guarda aparte los datos de la calibración anterior (`calib_robot_archivo_<fecha>/`) para no mezclarlos.
   3. Pide a la cola que lea la postura y escribe 5 propuestas: traslado a cal01, cal01–09 (Z 380), cal10–18 (Z 430),
      cal19–27 (Z 480) y vuelta al reposo. Cada una con su «si» en la terminal de la cola.
@@ -38,6 +39,7 @@ Q_REPOSO = (0., 0., 0., 0., 0., 0.)
 DE_OBJETO = 20.         # ΔE (Lab) de un objeto frente a la CW vacía
 FRAC_OBJETO_MAX = 0.01  # fracción del recuadro con ΔE alto que se tolera (ruido, sombra)
 ESPERA_LECTURA_S = 90.
+DESPLAZ_FIABLE_PX = 20.  # más que esto (o franjas que no concuerdan): cámara remontada, el fondo anterior no sirve de comparación
 
 # Las 27 posturas de la calibración del 12/12 (puntas a Z 380 / 430 / 480, X 470–540, Y 50–150, pinza a 35°)
 CAL_POSTURAS = (
@@ -139,6 +141,15 @@ def desplazamiento(viejo, nuevo, franja=(0.75, 0.98)):
     return float(dx), float(dy)
 
 
+def desplazamiento_fiable(viejo, nuevo, max_px=DESPLAZ_FIABLE_PX):
+    """(dx, dy) o None si la cámara cambió demasiado (otro montaje) para comparar con el fondo anterior: se mide en dos franjas
+    y deben concordar."""
+    a, b = desplazamiento(viejo, nuevo, (0.75, 0.98)), desplazamiento(viejo, nuevo, (0.02, 0.25))
+    if max(map(abs, a)) > max_px or np.hypot(a[0] - b[0], a[1] - b[1]) > 3.:
+        return None
+    return a
+
+
 def mover_imagen(img, d):
     return cv2.warpAffine(img, np.float32([[1, 0, d[0]], [0, 1, d[1]]]), img.shape[1::-1], borderMode=cv2.BORDER_REPLICATE)
 
@@ -163,11 +174,12 @@ def renovar_fondo(base, perfil, sello, imprimir=print, comprobar=True):
     r_fondo, r_rec = base / 'fondo_cw.png', base / 'recuadro_cw.yaml'
     viejo = cv2.imread(str(r_fondo)) if r_fondo.is_file() else None
     rec = yaml.safe_load(r_rec.read_text(encoding='utf-8')) if r_rec.is_file() else None
-    d = (0., 0.)
+    d = None
     if viejo is not None and viejo.shape == nuevo.shape:
-        d = desplazamiento(viejo, nuevo)
-        imprimir(f'La cámara se movió ({d[0]:+.1f}, {d[1]:+.1f}) px desde el fondo anterior.')
-        if rec and comprobar:
+        d = desplazamiento_fiable(viejo, nuevo)
+        imprimir('La cámara cambió mucho (otro montaje): no se compara con el fondo anterior; vale tu «vacia».' if d is None
+                 else f'La cámara se movió ({d[0]:+.1f}, {d[1]:+.1f}) px desde el fondo anterior.')
+        if d is not None and rec and comprobar:
             pol = [[x + d[0], y + d[1]] for x, y in rec['poligono_px']]
             f = fraccion_objeto(mover_imagen(viejo, d), nuevo, pol)
             if f > FRAC_OBJETO_MAX:
@@ -176,13 +188,39 @@ def renovar_fondo(base, perfil, sello, imprimir=print, comprobar=True):
     _copia(r_fondo, sello)
     cv2.imwrite(str(r_fondo), nuevo)
     imprimir(f'Fondo nuevo de la CW vacía: {r_fondo}')
-    if rec and max(abs(d[0]), abs(d[1])) >= 1.:
-        _copia(r_rec, sello)
-        rec['poligono_px'] = [[int(round(x + d[0])), int(round(y + d[1]))] for x, y in rec['poligono_px']]
-        rec['fecha'] = datetime.now().isoformat(timespec='seconds')
-        r_rec.write_text(yaml.safe_dump(rec, sort_keys=False), encoding='utf-8')
-        imprimir(f'Recuadro de la CW corrido lo mismo: {rec["poligono_px"]}')
     return d
+
+
+def recuadro_en_base(base):
+    """Esquinas del recuadro de la CW en base_link (sobre la cinta) con la calibración ACTUAL, o None. La zona de la CW no se mueve
+    con la cámara: con esto el recuadro se vuelve a dibujar solo tras recalibrar (`recuadro_a_pixeles`)."""
+    from irb120_vision.cinta_base import CalibracionCinta
+    r_rec, r_cal = base / 'recuadro_cw.yaml', base / 'cinta_base.yaml'
+    if not (r_rec.is_file() and r_cal.is_file()):
+        return None
+    rec = yaml.safe_load(r_rec.read_text(encoding='utf-8'))
+    cal = CalibracionCinta.cargar(r_cal)
+    return [[*(float(v) for v in cal.pixel_a_base(np.array(uv, float), cal.z_cinta_mm)[:2]), float(cal.z_cinta_mm)]
+            for uv in rec['poligono_px']]
+
+
+def recuadro_a_pixeles(base, esquinas_base, sello, imprimir=print):
+    """Reescribe el polígono del recuadro con la calibración NUEVA (copia .bak). Avisa si queda fuera de la imagen."""
+    from irb120_vision.cinta_base import CalibracionCinta
+    r_rec = base / 'recuadro_cw.yaml'
+    cal = CalibracionCinta.cargar(base / 'cinta_base.yaml')
+    rec = yaml.safe_load(r_rec.read_text(encoding='utf-8'))
+    pol = [[int(round(v)) for v in cal.base_a_pixel(np.array(p, float))[:2]] for p in esquinas_base]
+    w, h = cal.resolucion_px
+    if any(not (0 <= x < w and 0 <= y < h) for x, y in pol):
+        imprimir(f'AVISO: el recuadro de la CW queda fuera de la imagen {pol}: dibújalo a mano en la vista CW («Dibujar recuadro»).')
+        return None
+    _copia(r_rec, sello)
+    rec['poligono_px'] = pol
+    rec['fecha'] = datetime.now().isoformat(timespec='seconds')
+    r_rec.write_text(yaml.safe_dump(rec, sort_keys=False), encoding='utf-8')
+    imprimir(f'Recuadro de la CW pasado a la cámara nueva (misma zona de la cinta): {pol}')
+    return pol
 
 
 def archivar(base, sello, imprimir=print):
@@ -291,6 +329,7 @@ def main(argv=None, entrada=input, imprimir=print):
             if entrada('¿La CW está VACÍA, sin caja, mano ni objetos, y nadie dentro del alcance? Escribe «vacia»: ').strip().lower() != 'vacia':
                 imprimir('Cancelado: no se cambió nada.')
                 return 1
+            esquinas_cw = recuadro_en_base(base)        # con la calibración anterior, antes de cambiar nada
             imprimir('1/6 Fondo de la CW vacía')
             renovar_fondo(base, perfil, sello, imprimir, comprobar=not a.sin_comprobar_vacia)
             imprimir('2/6 Datos de la calibración anterior')
@@ -312,6 +351,8 @@ def main(argv=None, entrada=input, imprimir=print):
         except CalibracionRechazada as exc:
             raise ErrorRecalibracion(f'calibración RECHAZADA ({exc}): la anterior sigue en uso; revisa calib_robot_resultado.png')
         if not a.solo_resolver:
+            if esquinas_cw:
+                recuadro_a_pixeles(base, esquinas_cw, sello, imprimir)
             imprimir('6/6 Marcadores ArUco para la autocalibración')
             registrar_aruco(base, perfil, sello, imprimir)
     except ErrorRecalibracion as exc:
