@@ -507,3 +507,11 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   **Primer agarre real guiado por la cámara: la caja se levantó y volvió a su sitio.** El usuario dice que podría haber bajado un poco más.
 - **Pendiente:** el traslado gira la muñeca casi 180° (J4 0 → −104°, J6 0 → −70° y en el agarre J4 −135°): funciona pero no es lo óptimo
   (`objetivo_agarre` no elige el giro equivalente que menos mueve). `dejar` en el recipiente sin definir.
+- **Giro de muñeca corregido (sin robot):** `proponer_retiro._comun` prueba todos los giros equivalentes válidos y, entre los que entran por
+  la misma dirección (±5°), elige el de menor recorrido desde el reposo. Caja de la mesa: yaw TCP −1,2° → **178,8°**, verificación
+  J4 −104 / J6 −70 (muñeca ~174°) → **J4 +76 / J6 −70 (~6°)**, recorrido 233° → 204°, 4 tramos en vez de 5; agarre completo igual
+  (16 propuestas, mismas alturas). PENDIENTE probarlo en la mesa.
+- **`./brazo.sh vision-recalibrar --perfil P`**: la recalibración en un comando (fondo nuevo + desplazamiento de la cámara + recuadro,
+  archivo de la anterior, lectura de la postura y 5 propuestas a la cola, detección de puntas, resolver con `cinta_z_mm`). Con
+  `--solo-resolver` sobre los datos de hoy reproduce 0,96 / 1,19 mm. PENDIENTE usarlo en la mesa.
+- **`./brazo.sh vision-guardar-postura dejar --perfil P`**: lee los ejes con la cola y los escribe en `celda_profinet.yaml`.

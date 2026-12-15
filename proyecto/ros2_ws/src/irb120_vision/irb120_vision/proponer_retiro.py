@@ -21,8 +21,10 @@ Por defecto imprime el JSONL en stdout («ensayo»); con --escribir RUTA lo AGRE
 
 Inclinación y giro: pose_caja.objetivo_agarre prueba los giros equivalentes de la caja (módulo 90°, primero el más
 cercano al de referencia) y, para cada uno, las inclinaciones de agarre.inclinaciones_deg en orden; se queda con el
-primer par cuya aproximación y agarre tienen IK (y, con postura previa, no saltan más de M.SALTO_MAX_DEG). NO elige el
-giro que menos mueve. Sin --inclinacion, `inclinacion_comun` escoge la PRIMERA inclinación con la que existen la
+primer par cuya aproximación y agarre tienen IK (y, con postura previa, no saltan más de M.SALTO_MAX_DEG). En la orden
+completa (main), entre los giros válidos que entran por la misma dirección se elige el de MENOR RECORRIDO articular desde
+el reposo (Q_REPOSO, todo 0): 15/12 en la mesa, el primero giraba la muñeca ~174° y el de 180° solo ~6° (_menor_recorrido).
+Sin --inclinacion, `inclinacion_comun` escoge la PRIMERA inclinación con la que existen la
 verificación en alto (VERIF_MM = 60 mm) y, encadenado desde ella, el agarre completo (a 25 mm): así la orden de
 verificación (--aprox-mm 60 --solo-aprox) y la del agarre dan la misma inclinación y el mismo giro (si no, la cola
 rechaza el salto entre ambas). No depende de --q-previa.
@@ -399,13 +401,41 @@ def _aprox_verificacion(x, y, yaw, cfg, verif_mm, resto, excluir=()):
     return _redondear(_ik(objetivo['aprox'], Q_REFERENCIA, 'verificación')), ag.yaw_tcp_deg
 
 
+Q_REPOSO = [0., 0., 0., 0., 0., 0.]   # donde espera el brazo entre cajas: el recorrido del giro se mide desde aquí
+TOL_ENTRADA_DEG = 5.                  # giros cuya entrada difiere menos que esto de la mejor cuentan como «misma entrada»
+
+
+def _entrada_deg(q, x, y):
+    """Ángulo (°) entre la dirección horizontal por la que entra la pinza (eje z de la herramienta, FK) y la radial base→caja."""
+    from irb120_control.panel.verificacion import fk_matriz
+    z = fk_matriz(list(q), 'brida')[:3, 2]
+    if math.hypot(z[0], z[1]) < 1e-9:
+        return 0.
+    return abs(_dif360(math.degrees(math.atan2(z[1], z[0])), math.degrees(math.atan2(y, x))))
+
+
+def _recorrido(q, ref=Q_REPOSO):
+    return sum(abs(a - b) for a, b in zip(q, ref))
+
+
+def _menor_recorrido(validos, x, y):
+    """15/12: entre los giros equivalentes con IK y bajada válidas, los que entran por la mejor dirección (± TOL_ENTRADA_DEG) y,
+    de ellos, el de menor recorrido articular desde Q_REPOSO hasta la verificación. Con el cubo en X 552 Y 101,5 el primero
+    (yaw TCP −1,2°) giraba la muñeca ~174° (J4 −104°, J6 −70°) y el de 180° solo ~6° (J4 +76°, J6 −70°): misma entrada y
+    misma pinza (simétrica). No depende de la postura actual: verificación (B) y agarre (C) eligen el mismo."""
+    ent = [_entrada_deg(v[1], x, y) for v in validos]
+    mejor = min(ent)
+    cand = [v for v, e in zip(validos, ent) if e <= mejor + TOL_ENTRADA_DEG]
+    return min(cand, key=lambda v: _recorrido(v[1]))
+
+
 def _comun(x, y, yaw, *, cfg, celda, aprox_mm, verif_mm=VERIF_MM, **resto):
     """→ (inclinación, q_verif, q_aprox, yaw TCP). Ver `inclinacion_comun`."""
     resto = {k: v for k, v in resto.items() if k not in CLAVES_PROPIAS}
     motivos = []
     for inc in cfg.inclinaciones_deg:
         cfg_i = _con(cfg, inclinaciones_deg=(inc,))
-        excluir = []                       # giros equivalentes cuya bajada no sirve: se prueba el siguiente
+        excluir, validos = [], []          # giros equivalentes cuya bajada no sirve: se prueba el siguiente
         while len(excluir) < 4:
             giro = None
             try:
@@ -419,7 +449,10 @@ def _comun(x, y, yaw, *, cfg, celda, aprox_mm, verif_mm=VERIF_MM, **resto):
                 excluir.append(giro)
                 continue
             q_aprox = [s['q'] for s in props[0]['secuencia'] if 'q' in s][-1]
-            return inc, q_verif, q_aprox, giro
+            validos.append((inc, q_verif, q_aprox, giro))
+            excluir.append(giro)            # 15/12: se siguen probando los demás giros para elegir el que menos mueve
+        if validos:
+            return _menor_recorrido(validos, x, y)
     raise ErrorPropuesta(f'ninguna inclinación sirve a la vez para la verificación a {verif_mm:g} mm y el agarre a '
                          f'{aprox_mm:g} mm (con saltos ≤ {M.SALTO_MAX_DEG:g}°): ' + '; '.join(motivos))
 

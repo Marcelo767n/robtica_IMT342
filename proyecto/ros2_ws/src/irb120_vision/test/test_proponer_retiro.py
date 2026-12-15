@@ -2,6 +2,7 @@
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from irb120_vision import mover_cola as M
@@ -219,10 +220,12 @@ class InclinacionComun(unittest.TestCase):
     """15/12: verificación (60 mm) y agarre (25 mm) elegían inclinaciones distintas (30° y 15°): salto de 32° rechazado."""
 
     def test_caja_del_15_12_misma_inclinacion_y_salto_valido(self):
-        inc, q_verif, q_aprox = P.inclinacion_comun(*CAJA, cfg=CFG_PERFIL, celda=CELDA_PINZA, aprox_mm=25.)
+        inc, q_verif, q_aprox, giro = P._comun(*CAJA, cfg=CFG_PERFIL, celda=CELDA_PINZA, aprox_mm=25.)
+        self.assertEqual(P.inclinacion_comun(*CAJA, cfg=CFG_PERFIL, celda=CELDA_PINZA, aprox_mm=25.), (inc, q_verif, q_aprox))
         cfg = PC.ConfigAgarre(**{**CFG_PERFIL.__dict__, 'inclinaciones_deg': (inc,)})
-        verif = P.proponer(*CAJA, cfg=cfg, celda=CELDA_PINZA, aprox_mm=60., sello='V', avisos=[])[0]
-        agarre = P.proponer(*CAJA, cfg=cfg, celda=CELDA_PINZA, aprox_mm=25., sello='V', avisos=[])
+        # como main: verificación y agarre con el giro que eligió _comun (el de menor recorrido)
+        verif = P.proponer(*CAJA, cfg=cfg, celda=CELDA_PINZA, aprox_mm=60., sello='V', avisos=[], giro_tcp=giro)[0]
+        agarre = P.proponer(*CAJA, cfg=cfg, celda=CELDA_PINZA, aprox_mm=25., sello='V', avisos=[], giro_tcp=giro)
         self.assertEqual(_ultima_q(verif), q_verif)
         self.assertIsNone(M.validar(_ultima_q(agarre[0]), _ultima_q(verif)))   # con q_previa = q_verif (lo que valida inclinacion_comun)
         self.assertIsNone(M.validar(q_aprox, q_verif))
@@ -370,7 +373,7 @@ class DesdeUltima(unittest.TestCase):
                                      '--desde-ultima', '--resultados', str(ruta)]), 0)
         p = json.loads(out.getvalue().splitlines()[0])
         self.assertEqual(p['partida'], q0)
-        self.assertGreater(len([s for s in p['secuencia'] if 'q' in s]), 3)
+        self.assertGreater(len([s for s in p['secuencia'] if 'q' in s]), 1)   # partido en tramos (15/12: menos, la muñeca gira menos)
 
     def test_no_abre_la_pinza_si_la_cola_la_dejo_cerrada(self):
         import contextlib
@@ -482,3 +485,23 @@ def _cfg_traslado():
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MenorRecorrido(unittest.TestCase):
+    """15/12 (mesa): con la caja en X 552 Y 101,5 yaw −1,2 el primer giro equivalente giraba la muñeca ~174° (J4 −104°, J6 −70°);
+    el de 180° entra igual y la gira ~6°. Se elige el de menor recorrido desde el reposo entre los de la misma entrada."""
+
+    def test_caja_de_la_mesa_elige_el_giro_que_menos_mueve(self):
+        cfg = PC.ConfigAgarre(**{**CFG_PERFIL.__dict__, 'inclinaciones_deg': (75.,)})
+        inc, q_verif, _, giro = P._comun(552., 101.5, -1.2, cfg=cfg, celda=CELDA_PINZA, aprox_mm=25., z_cinta=295., z_tapa=385.)
+        self.assertAlmostEqual(abs(P._dif360(giro, 178.8)), 0., delta=0.5)
+        self.assertLess(abs(q_verif[3] + q_verif[5]), 20.)                    # giro visible de la muñeca (J4 + J6) pequeño
+        self.assertLess(P._recorrido(q_verif), 215.)
+
+    def test_elige_entre_la_misma_entrada(self):
+        a = (75., [0, 0, 0, 100., 20., -70.], None, 0.)
+        b = (75., [0, 0, 0, 70., -20., -70.], None, 180.)
+        with mock.patch.object(P, '_entrada_deg', side_effect=[3., 4.]):
+            self.assertIs(P._menor_recorrido([a, b], 500., 100.), b)
+        with mock.patch.object(P, '_entrada_deg', side_effect=[3., 60.]):   # b entraría de costado: no se elige aunque mueva menos
+            self.assertIs(P._menor_recorrido([a, b], 500., 100.), a)
