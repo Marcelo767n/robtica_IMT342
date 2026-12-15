@@ -265,6 +265,30 @@ def registrar_aruco(base, perfil, sello, imprimir=print):
     return True
 
 
+def seguir_camara(base, ruta_cal_vieja, sello, imprimir=print):
+    """Tras ubicar la cámara de nuevo (ArUco), lleva a la cámara nueva lo que está en píxeles: el recuadro de la CW (sus esquinas pasan
+    por base_link) y el fondo de la CW vacía (homografía de la cinta: píxel viejo → cinta → píxel nuevo; exacta en el plano de la
+    cinta, aproximada en lo que está a otra altura). Con copias .bak. → (polígono nuevo o None, True si se movió el fondo)."""
+    from irb120_vision.cinta_base import CalibracionCinta
+    vieja, nueva = CalibracionCinta.cargar(ruta_cal_vieja), CalibracionCinta.cargar(base / 'cinta_base.yaml')
+    r_rec, r_fondo = base / 'recuadro_cw.yaml', base / 'fondo_cw.png'
+    pol = None
+    if r_rec.is_file():
+        rec = yaml.safe_load(r_rec.read_text(encoding='utf-8'))
+        esquinas = [[*(float(v) for v in vieja.pixel_a_base(np.array(uv, float), vieja.z_cinta_mm)[:2]), float(vieja.z_cinta_mm)]
+                    for uv in rec['poligono_px']]
+        pol = recuadro_a_pixeles(base, esquinas, sello, imprimir)
+    movido = False
+    if r_fondo.is_file():
+        G = np.linalg.inv(np.asarray(nueva.H, float)) @ np.asarray(vieja.H, float)
+        f = cv2.imread(str(r_fondo))
+        _copia(r_fondo, sello)
+        cv2.imwrite(str(r_fondo), cv2.warpPerspective(f, G / G[2, 2], f.shape[1::-1], borderMode=cv2.BORDER_REPLICATE))
+        imprimir('Fondo de la CW llevado a la cámara nueva (si la detección falla, toma «Fondo: CW vacía» con la CW vacía).')
+        movido = True
+    return pol, movido
+
+
 # --- Cola -----------------------------------------------------------------------------
 
 def _resultado(ruta, ident):
@@ -311,7 +335,13 @@ def main(argv=None, entrada=input, imprimir=print):
     ap.add_argument('--sin-comprobar-vacia', action='store_true', help='no comparar la CW con el fondo anterior (p. ej. cambió la luz)')
     ap.add_argument('--solo-resolver', action='store_true', help='solo el paso 5 (con los toques y píxeles ya guardados)')
     ap.add_argument('--max-mm', type=float, default=5., help='error máximo de reserva para aceptar (5)')
+    ap.add_argument('--seguir-desde', type=Path, help='SOLO lleva recuadro y fondo de la calibración dada (la de antes) a la actual')
     a = ap.parse_args(argv)
+    if a.seguir_desde:
+        from irb120_vision.perfil import cargar as _cargar
+        _, base_ = _cargar(a.perfil)
+        seguir_camara(base_, a.seguir_desde, datetime.now().strftime('%Y%m%d_%H%M%S'), imprimir)
+        return 0
     from irb120_vision.calib_robot import calibrar_robot, capturar
     from irb120_vision.cinta_base import CalibracionRechazada
     from irb120_vision.perfil import cargar

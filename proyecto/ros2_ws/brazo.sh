@@ -596,7 +596,14 @@ case "$cmd" in
     for a in "$@"; do [[ "$prev" == --perfil ]] && perfil_p="$a"; prev="$a"; done
     [[ -n "$perfil_p" ]] || { echo 'Uso: ./brazo.sh vision-preparar --perfil ../salidas/vision/sesion_cw/perfil.yaml'; exit 2; }
     echo "== Ubicando la cámara con los ArUco (sin robot)"
-    if ! "$here/brazo.sh" vision aruco recalibrar --perfil "$perfil_p" --escribir; then
+    sesion_d="$(cd "$(dirname "$perfil_p")" && pwd)"; cal_antes="$(mktemp --suffix=.yaml)"
+    cp "$sesion_d/cinta_base.yaml" "$cal_antes" 2>/dev/null || cal_antes=""
+    if "$here/brazo.sh" vision aruco recalibrar --perfil "$perfil_p" --escribir; then
+      if [[ -n "$cal_antes" ]]; then        # recuadro y fondo de la CW siguen a la cámara (por base_link y por la cinta)
+        PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion" \
+          "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.recalibrar_camara --perfil "$perfil_p" --seguir-desde "$cal_antes"
+      fi
+    else
       echo
       echo "NO se pudo ubicar la cámara con los ArUco. Con la cola abierta y la CW vacía:"
       echo "    ./brazo.sh vision-recalibrar --perfil $perfil_p"

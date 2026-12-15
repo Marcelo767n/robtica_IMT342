@@ -534,3 +534,7 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   Comprobación solo con ArUco (`vision aruco recalibrar`, sin escribir): mismo centro de cámara, rms 0,22 px, error dejando fuera cada
   marcador 1,1 / 0,4 / 0,9 mm. La pieza verde (sensor) ya no está junto a la cinta. PENDIENTE: comprobar `vision-preparar` tras mover
   la cámara y la verificación en alto con la caja.
+- **`vision-inicio` con la cámara movida otra vez (~05:50):** los 3 ArUco ubicaron la cámara sola (centro 537,224 → 526,213 mm, rms 0,34 px,
+  dejando fuera cada marcador 2,7 / 0,6 / 1,3 mm). Faltaba llevar recuadro y fondo: `vision-preparar` ahora los arrastra
+  (`recalibrar_camara.seguir_camara`: recuadro por base_link, fondo por la homografía de la cinta). Volvieron a poner la pieza verde del
+  sensor: el fondo (sin ella) da «no_seguro» → hay que tomar «Fondo: CW vacía» de nuevo cada vez que cambie algo fijo en la CW.
