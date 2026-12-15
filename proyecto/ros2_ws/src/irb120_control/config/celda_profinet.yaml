@@ -41,7 +41,8 @@ celda_profinet:
 
   posturas:                      # J1…J6 [°]; null = PENDIENTE (bloquea el paso que la use)
     fuera_de_zona: [0, 0, 0, 0, 30, 0]      # PENDIENTE medir: postura de reposo fuera de CW y cinta 2
-    dejar: null                  # PENDIENTE: dónde dejar la caja negra retirada (fuera de la mesa)
+    dejar: [-69.930, 12.260, 41.850, 14.920, -34.460, 176.000]   # medida 20261215 con la cola (brazo llevado a mano)
+    sobre_dejar: [-69.930, -3.725, 22.182, 103.996, -8.635, 84.241]   # calculada: dejar +180 mm en Z (misma orientación), punta Z 447
 
   lectura: []                    # pasos antes de pedir el color (p. ej. ir a la cámara); vacío = sin movimiento
 

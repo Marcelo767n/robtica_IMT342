@@ -16,7 +16,7 @@ from pathlib import Path
 from irb120_vision.proponer_retiro import _buscar
 from irb120_vision.recalibrar_camara import ErrorRecalibracion, leer_postura
 
-NOMBRES = ('dejar', 'fuera_de_zona')
+NOMBRES = ('dejar', 'sobre_dejar', 'fuera_de_zona')
 
 
 def escribir_postura(ruta, nombre, q, nota):
@@ -48,7 +48,9 @@ def main(argv=None, imprimir=print):
     except ErrorRecalibracion as exc:
         imprimir(f'ERROR: {exc}')
         return 1
-    shutil.copy2(ruta, Path(ruta).with_name(f'{Path(ruta).stem}_{sello}.yaml.bak'))
+    respaldo = a.perfil.resolve().parent / 'respaldo_celda'     # fuera del paquete de código
+    respaldo.mkdir(exist_ok=True)
+    shutil.copy2(ruta, respaldo / f'{Path(ruta).stem}_{sello}.yaml.bak')
     imprimir('Guardado: ' + escribir_postura(ruta, a.nombre, q, f'medida {sello[:8]} con la cola (brazo llevado a mano)'))
     return 0
 

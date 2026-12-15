@@ -538,3 +538,13 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   dejando fuera cada marcador 2,7 / 0,6 / 1,3 mm). Faltaba llevar recuadro y fondo: `vision-preparar` ahora los arrastra
   (`recalibrar_camara.seguir_camara`: recuadro por base_link, fondo por la homografía de la cinta). Volvieron a poner la pieza verde del
   sensor: el fondo (sin ella) da «no_seguro» → hay que tomar «Fondo: CW vacía» de nuevo cada vez que cambie algo fijo en la CW.
+- **~05:50–06:00, PRIMER CICLO REAL COMPLETO (mesa):** caja con marco en X 531,0 · Y 107,6 · yaw 2,7° (51,0 × 49,9 mm, σ 0,01 mm, fondo nuevo
+  con la pieza verde). Verificación en alto con la muñeca corregida (yaw TCP −177,3°, 3 tramos, J4 + J6 ≈ 6°): «casi centrada». Agarre C
+  sin devolver (13 propuestas): 10 bajadas hasta Z 369,6, cerrar (DO7 = 1 leída), subir a Z 419,6. RViz con `brazo sesion --v4` (sin
+  `--v4` pediría instalar la v5) llevó la caja al recipiente; **`dejar` = [−69,93, 12,26, 41,85, 14,92, −34,46, 176,00]** (puntas en
+  X 143 · Y −494 · Z 267, leída con la cola) y abrir (DO7 = 0): **la caja cayó dentro del recipiente.**
+- **`sobre_dejar` calculada** (no llevada a mano): dejar + 180 mm en Z con la misma orientación, subiendo de a 10 mm con la IK (peor salto
+  12,8°/paso, J5 pasa cerca de 0 y J4/J6 se reparten, J4 + J6 ≈ 188° constante): [−69,93, −3,725, 22,182, 103,996, −8,635, 84,241], punta Z 447.
+  El recipiente está MÁS BAJO que la cinta: ir directo del agarre a `dejar` interpolando ejes baja la punta a Z 292–300 (rechazado por el
+  piso 305) y la caja cuelga 75 mm más abajo. PENDIENTE en el generador: subir alto → `sobre_dejar` → bajada vertical a `dejar` → soltar →
+  subir → reposo, con el piso de la caja (punta − 75 mm) y no solo el de la punta.
