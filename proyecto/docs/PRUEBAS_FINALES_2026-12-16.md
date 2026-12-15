@@ -15,7 +15,7 @@ final (o pegármelo y lo paso a `MEDICIONES_CELDA.md`).
 
 Preparar: cable de red; en la laptop `sudo ip addr add 192.168.125.69/24 dev enx00e04c36006d`. En la otra PC (TIA Portal): cargar
 `comunicacion_SIM_2026-12-08/comunicacion_SIM.ap20`, `DB_ConfigCom.IpPC = 192.168.125.69`, puerto 2000. HMI: **AUTO** (no FORZADO),
-Ajustes (Supervisor): **`T_Retiro` = 300000**, «Falla: sin caja» (`T_Vigilancia`) = 25000.
+Ajustes (Supervisor): **«Falla: sin retiro» = 99999** (es `T_Retiro`; el HMI no admite más), «Falla: sin caja» (`T_Vigilancia`) = 25000.
 
 | # | Prueba | Cómo | Pasa si |
 |---|---|---|---|

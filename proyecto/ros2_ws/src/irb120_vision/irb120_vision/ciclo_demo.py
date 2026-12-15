@@ -31,7 +31,7 @@ OK = ('llegada', 'leido')
 # etapas del agarre: (nombre, sufijos de id que la forman)
 ETAPAS = (('bajar', ('_aprox', '_bajar')), ('agarrar', ('_cerrar', '_subir')),
           ('al_recipiente', ('_al_recipiente', '_bajar_recipiente')), ('soltar', ('_soltar',)),
-          ('volver', ('_subir_recipiente', '_a_reposo')))
+          ('salir', ('_subir_recipiente',)), ('volver', ('_a_reposo',)))   # 16/12: «salir» = fuera de la zona (aviso al PLC)
 
 
 def pose_vision(url=URL_VISION, timeout=2.):
@@ -156,7 +156,7 @@ def leer_brazo(carpeta, *, dormir=time.sleep, parar=lambda: False):
     return esperar(Path(carpeta), [ident], dormir, parar)
 
 
-def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True):
+def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True, al_salir=None):
     """Una caja: lee la postura, verificación en alto, agarre y recipiente (etapas agrupadas). Lo usan el ciclo con cámara y el
     puente con el PLC. → ('ok' | 'fallo' | 'pinza_cerrada' | 'parado', detalle)."""
     carpeta = Path(carpeta)
@@ -187,7 +187,13 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     imprimir('[ciclo] agarre y recipiente en ' + str(len(etapas)) + ' etapas: '
              + ' → '.join(p['id'].rsplit('_', 1)[-1] for p in etapas)
              + ('' if automatico else '. Si no quedó centrada, «no» a «bajar».'))
-    ok, fila = esperar(carpeta, [p['id'] for p in etapas], dormir, parar)
+    ids = [p['id'] for p in etapas]
+    corte = next((k + 1 for k, i in enumerate(ids) if i.endswith('_salir')), len(ids))
+    ok, fila = esperar(carpeta, ids[:corte], dormir, parar)
+    if ok and al_salir is not None and corte < len(ids):
+        al_salir()                       # 16/12: caja soltada y brazo fuera de la zona: el PLC puede seguir
+    if ok:
+        ok, fila = esperar(carpeta, ids[corte:], dormir, parar)
     if ok:
         return 'ok', 'en el recipiente'
     return ('parado' if parar() else 'fallo'), f'interrumpida en {fila and fila.get("id")} ({fila and fila.get("resultado")})'

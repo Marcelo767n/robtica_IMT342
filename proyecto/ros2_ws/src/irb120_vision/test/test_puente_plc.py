@@ -58,6 +58,24 @@ class Maquina(unittest.TestCase):
         self.assertEqual((c.fase, rb['RB_Listo']), ('emergencia', 0))
 
 
+    def test_retiro_completo_al_soltar_y_la_siguiente_espera_la_vuelta(self):
+        estado = {'r': None}
+        c = PP.CeldaPlc(lambda: ('negro', (531., 107.6, 2.7), 'negro'), lambda p: estado.update(r='corriendo'), lambda: estado['r'],
+                        imprimir=lambda *_: None, estable_s=0.)
+        c.tick(0, {'PLC_CajaEnLectura': 1}); c.tick(1, {'PLC_CajaEnLectura': 1}); c.tick(2, {'PLC_CajaEnLectura': 1})
+        c.tick(3, {'PLC_ResultadoRecibido': 1}); c.tick(4, {})
+        self.assertEqual(c.fase, 'retiro')
+        estado['r'] = 'soltada'
+        rb = c.tick(30, {})
+        self.assertEqual((c.fase, rb['RB_RetiroCompleto'], rb['RB_FueraDeZona']), ('volviendo', 1, 1))
+        c.tick(31, {'PLC_CajaEnLectura': 1})
+        self.assertEqual(c.fase, 'volviendo')                     # la siguiente caja espera a que el brazo llegue al reposo
+        estado['r'] = ('ok', 'x')
+        c.tick(50, {'PLC_CajaEnLectura': 1})
+        self.assertEqual(c.fase, 'espera_caja')
+        c.tick(51, {'PLC_CajaEnLectura': 1})
+        self.assertEqual(c.fase, 'lectura')
+
     def test_decision_estable_robot_no_listo_y_modo_ciclico(self):
         avisos = []
         lecturas = iter([('blanco', None, 'b'), ('negro', (1., 2., 3.), 'n')] + [('negro', (1., 2., 3.), 'n')] * 10)

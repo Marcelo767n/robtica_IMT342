@@ -28,7 +28,7 @@ esta laptop es servidor en **192.168.125.69:2000**, 4 bytes por sentido.
    Blanca / no segura: el brazo no se mueve.
 
 Antes, en el PLC (TIA Portal): cargar el proyecto vigente `comunicacion_SIM_2026-12-08/comunicacion_SIM.ap20` (el cargado el 8/12), `DB_ConfigCom.IpPC = 192.168.125.69`, puerto 2000. En la laptop, la IP .69
-(`sudo ip addr add 192.168.125.69/24 dev enx00e04c36006d`). **En el HMI → Ajustes (Supervisor), `T_Retiro` = 300000 ms**: viene en 60 s y un retiro a
+(`sudo ip addr add 192.168.125.69/24 dev enx00e04c36006d`). **En el HMI → Ajustes (Supervisor), «Falla: sin retiro» (`T_Retiro`) = 99999 ms (el máximo del HMI)**: viene en 60 s y un retiro a
 velocidad 10 tarda más (el registro dice cuánto). `T_Robot` (15 s) alcanza. Panel en **AUTO**, no FORZADO. En «Lo que hace» debe salir «enlace con el PLC ACTIVO».
 Ensayo sin nada: `./brazo.sh presentacion --ensayo --plc` (PLC simulado, cajas negra/blanca alternadas).
 

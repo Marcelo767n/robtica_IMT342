@@ -15,7 +15,7 @@ RB_Listo = 1 solo con enlace, cámara lista y sin falla. Un retiro fallido deja 
 PLC_Emergencia NO detiene el robot desde la PC (lo detiene su paro): la celda pasa a emergencia y no empieza nada nuevo.
 
 Tiempos del PLC (DB_Receta, pantalla Ajustes del HMI, en ms): T_Robot 15 s (resultado: aquí < 10 s) y T_Retiro 60 s, que NO alcanza
-para un retiro a velocidad 10 (~37 movimientos): subirlo a 300000 ms. El tiempo real de cada retiro queda en el registro.
+para un retiro a velocidad 10 (~37 movimientos): subirlo a 99999 ms (máximo del HMI); RB_RetiroCompleto se envía al soltar la caja, antes de volver al reposo. El tiempo real de cada retiro queda en el registro.
 """
 import json
 import threading
@@ -87,7 +87,7 @@ class CeldaPlc:
         if self.fase == 'falla':
             self.rb['RB_Listo'] = 0
             return dict(self.rb)
-        if plc['PLC_Emergencia'] and self.fase != 'retiro':
+        if plc['PLC_Emergencia'] and self.fase not in ('retiro', 'volviendo'):
             if self.fase != 'emergencia':
                 self._ir('emergencia', t, 'PLC_Emergencia = 1: no se empieza nada (el robot se detiene con SU paro)')
             self.rb['RB_Listo'] = 0
@@ -95,7 +95,7 @@ class CeldaPlc:
         if self.fase == 'emergencia':
             self._ir('espera_caja', t, 'emergencia liberada')
         ok_robot, motivo = self.robot_listo()
-        if self.fase == 'retiro':
+        if self.fase in ('retiro', 'volviendo'):
             ok_robot = True                  # en pleno retiro la cola ya tiene el robot; RB_Listo no debe caer
         if not ok_robot and motivo != self._motivo_no_listo:
             self.imprimir(f'[plc] RB_Listo = 0: el robot no está listo ({motivo})')
@@ -157,6 +157,12 @@ class CeldaPlc:
         e = self.estado_retiro()
         if e is None or e == 'corriendo':
             return
+        if e == 'soltada':                   # 16/12: la caja quedó en el recipiente y el brazo salió de la zona
+            self.rb.update(RB_RetiroCompleto=1, RB_FueraDeZona=1)
+            self.contadores['retiros'] += 1
+            self.t_soltada = t
+            return self._ir('volviendo', t, f'caja soltada en {t - self.t_fase:.0f} s: RB_RetiroCompleto = 1 (el PLC espera '
+                            '«Falla: sin retiro», máx. 99999 ms); el brazo vuelve al reposo')
         r, detalle = e
         if r == 'ok':
             self.rb.update(RB_RetiroCompleto=1, RB_FueraDeZona=1)
@@ -165,6 +171,17 @@ class CeldaPlc:
                      f' el PLC espera T_Retiro: debe ser mayor)')
         else:
             self._fallar(t, f'retiro {r}: {detalle}')
+
+    def _f_volviendo(self, t, plc):
+        """Brazo volviendo al reposo: RB_RetiroCompleto y RB_FueraDeZona ya en 1; la caja siguiente espera a que llegue."""
+        e = self.estado_retiro()
+        if e in (None, 'corriendo', 'soltada'):
+            return
+        r, detalle = e
+        if r == 'ok':
+            self._ir('espera_caja', t, f'brazo en el reposo ({t - self.t_soltada:.0f} s de vuelta): listo para la siguiente')
+        else:
+            self._fallar(t, f'vuelta al reposo {r}: {detalle}')
 
     def _f_emergencia(self, t, plc):
         pass
@@ -187,9 +204,13 @@ class Retiro:
         from irb120_vision import ciclo_demo
         self._estado = 'corriendo'
 
+        def soltada():
+            self._estado = 'soltada'
+
         def correr():
             try:
-                self._estado = ciclo_demo.retirar(self.carpeta, self.perfil, pose, imprimir=self.imprimir, parar=self.parar)
+                self._estado = ciclo_demo.retirar(self.carpeta, self.perfil, pose, imprimir=self.imprimir, parar=self.parar,
+                                                  al_salir=soltada)
             except Exception as exc:          # nunca dejar la celda colgada en «retiro»
                 self._estado = ('fallo', f'{type(exc).__name__}: {exc}')
         self._hilo = threading.Thread(target=correr, daemon=True, name='retiro')
@@ -233,7 +254,7 @@ def correr(carpeta, perfil, *, parar=lambda: False, imprimir=print, color=color_
                 vivo_antes = vivo
             rb = celda.tick(reloj(), ultima['plc'] if vivo else vacias(PLC_SENALES), vivo)
             vida = not vida
-            tr.enviar(TramaRobot(rb, vida, codigo_fase(celda.fase)).pack())
+            tr.enviar(TramaRobot(rb, vida, codigo_fase('retiro' if celda.fase == 'volviendo' else celda.fase)).pack())
             dormir(PERIODO_S)
     finally:
         tr.cerrar()

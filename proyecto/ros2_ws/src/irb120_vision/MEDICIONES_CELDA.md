@@ -575,3 +575,9 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   retira nunca, CX/CW devuelven la caja) y RAPID corría **otro programa** (`ServidorAutomatico`) mientras el puente daba `RB_Listo = 1`.
   Corregido: `RB_Listo` sigue al robot real (RWS cada 2 s; durante un retiro no cae), aviso de modo cíclico, y la decisión de color
   cuenta solo después de `PLC_CajaEnLectura` y repetida igual 1,5 s seguidos. La negra lisa sale «sin confirmar 0/10» → usar la de marco.
+- **16/12:** el HMI llama «Falla: sin retiro» a `T_Retiro` y solo admite hasta **99999 ms**. El puente ahora envía `RB_RetiroCompleto` y
+  `RB_FueraDeZona` apenas la caja queda en el recipiente y el brazo sube (etapa «salir», fuera de la zona de la CW); la vuelta al reposo
+  sigue después y la caja siguiente espera a que termine. El tiempo hasta «soltada» queda en el registro. Con el HMI en FORZADO el PLC
+  usa «Resultado manual» (Blanca) y en modo cíclico la negra sale por la ruta blanca: por eso CW se activaba; no es un fallo del PLC.
+- **Incidente 16/12:** un ensayo simulado con `--plc` escuchaba en 0.0.0.0:2000 y el PLC real se conectó a él (~80 s, resultados
+  simulados). Corregido: el ensayo escucha en 127.0.0.1:2001.

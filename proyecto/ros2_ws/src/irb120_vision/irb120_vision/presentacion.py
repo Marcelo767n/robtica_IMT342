@@ -124,14 +124,16 @@ def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=
         color = puente_plc.color_vision
         if simulado:
             import threading
-            n = {'i': 0}
-            def color():                                   # ensayo: cajas alternadas negra / blanca
-                n['i'] += 1
-                return ('negro', tuple(pose_fija or (531., 107.6, 2.7)), 'negro (ensayo)') if n['i'] % 2 == 1 \
+            t0 = time.monotonic()
+            def color():                                   # ensayo: negra / blanca alternadas cada 30 s (estable dentro de una caja)
+                return ('negro', tuple(pose_fija or (531., 107.6, 2.7)), 'negro (ensayo)') if int((time.monotonic() - t0) // 30) % 2 == 0 \
                     else ('blanco', None, 'blanco (ensayo)')
-            threading.Thread(target=puente_plc.plc_simulado, kwargs={'parar': parar, 'imprimir': imprimir}, daemon=True).start()
+            threading.Thread(target=puente_plc.plc_simulado, kwargs={'parar': parar, 'imprimir': imprimir, 'puerto': 2001},
+                             daemon=True).start()
         imprimir('[presentación] LISTO con PLC: el PLC detiene la caja y el robot actúa. Ctrl-C para terminar (robot: Stop).')
-        puente_plc.correr(base, perfil, parar=parar, imprimir=imprimir, color=color)
+        # 16/12: el ENSAYO escucha solo dentro de la laptop: el PLC real (192.168.125.30) no debe conectarse a un ensayo
+        puente_plc.correr(base, perfil, parar=parar, imprimir=imprimir, color=color, host='127.0.0.1' if simulado else '0.0.0.0',
+                          puerto=2001 if simulado else 2000)
         return 'parado'
     imprimir('[presentación] LISTO: pon cajas en la CW. Ctrl-C para terminar (el robot se detiene con Stop).')
     return ciclo_demo.ciclo(base, perfil, leer=leer, parar=parar, imprimir=imprimir, automatico=True)

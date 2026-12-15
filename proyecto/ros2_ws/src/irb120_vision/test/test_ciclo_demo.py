@@ -58,8 +58,9 @@ class Agrupar(unittest.TestCase):
         props = [{'id': f'ret_S_{i}', 'z_min': 0 if i in ('cerrar', 'soltar') else 400 - k, 'nota': i,
                   'secuencia': [{'q': [k] * 6}]} for k, i in enumerate(ids)]
         g = C.agrupar(props)
-        self.assertEqual([p['id'] for p in g], ['ret_S_bajar', 'ret_S_agarrar', 'ret_S_al_recipiente', 'ret_S_soltar', 'ret_S_volver'])
-        self.assertEqual([len(p['secuencia']) for p in g], [3, 2, 2, 1, 2])
+        self.assertEqual([p['id'] for p in g], ['ret_S_bajar', 'ret_S_agarrar', 'ret_S_al_recipiente', 'ret_S_soltar', 'ret_S_salir',
+                                                'ret_S_volver'])
+        self.assertEqual([len(p['secuencia']) for p in g], [3, 2, 2, 1, 1, 1])
         self.assertEqual(g[1]['z_min'], 396)            # el paso de pinza (0) no baja el piso
 
 
@@ -95,7 +96,7 @@ class CicloSimulado(unittest.TestCase):
             hilo.join(400)
             self.assertEqual(res.get('r'), 'ok')
             filas = [json.loads(l) for l in (carpeta / M.RESULTADOS).read_text().splitlines()]
-            self.assertEqual([f['id'].rsplit('_', 1)[-1] for f in filas][-6:], ['aprox', 'bajar', 'agarrar', 'recipiente', 'soltar', 'volver'])
+            self.assertEqual([f['id'].rsplit('_', 1)[-1] for f in filas][-7:], ['aprox', 'bajar', 'agarrar', 'recipiente', 'soltar', 'salir', 'volver'])
             self.assertTrue(all(f['resultado'] in ('llegada', 'leido') for f in filas))
             self.assertEqual([round(v, 3) for v in robot.q], RR.Q_REPOSO)
 
