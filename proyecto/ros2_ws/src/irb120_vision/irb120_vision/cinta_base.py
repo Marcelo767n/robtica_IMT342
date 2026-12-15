@@ -100,6 +100,15 @@ class CalibracionCinta:
         c = self.camara_mm[:2]
         return c + (p0 - c) * k
 
+    def en_plano(self, z_mm, nota=''):
+        """La MISMA cámara con la homografía referida a otra altura de cinta (corrige z_cinta sin recalibrar)."""
+        w, h = self.resolucion_px
+        uv = np.array([[0., 0.], [w, 0.], [w, h], [0., h]])
+        H = cv2.getPerspectiveTransform(uv.astype(np.float32), self.pixel_a_base(uv, z_mm).astype(np.float32))
+        d = self.a_dict()
+        d.update(H=H.tolist(), z_cinta_mm=float(z_mm), notas=(str(d.get('notas') or '') + (' ' + nota if nota else '')).strip())
+        return type(self).desde_dict(d)
+
     def base_a_pixel(self, xyz):
         """(X, Y, Z) mm de base → (u, v) píxeles; inversa exacta de pixel_a_base. Vectorizada."""
         xyz = np.asarray(xyz, float)

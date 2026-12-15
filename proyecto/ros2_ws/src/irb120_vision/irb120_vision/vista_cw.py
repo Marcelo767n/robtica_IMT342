@@ -18,6 +18,7 @@ from .detector_cw import DetectorCW, ParametrosCW, VotoCW
 from .encuadre import Sesion, servir
 from .pose_caja import (Caja, ConfigAgarre, cajas_desde_perfil, crear_resolver_ik, esquinas_caja, estimar_pose, motivos_bloqueo,
                         objetivo_agarre, SuavizadorPose)
+from .pose_robusta import ConfigRobusta, PoseRobusta, cabe_en_pinza
 
 NOMBRE_RECUADRO = 'recuadro_cw.yaml'
 MUESTRAS_AREA = 25
@@ -111,28 +112,109 @@ class FuenteArchivo:
 
 # --- Anotación y sesión -------------------------------------------------------
 
-def dibujar_cuboide(v, calib, pose):
-    """Aristas de la caja estimada proyectadas: base amarilla, tapa cian (roja si el tamaño es estimado)."""
-    p = np.rint(esquinas_caja(calib, pose.centro_base_mm[:2], pose.yaw_deg, pose.dims_mm)).astype(np.int32)
-    tapa, base = ((0, 0, 255) if pose.tamano_estimado else (255, 255, 0)), (0, 200, 255)
-    for a, b in ((0, 1), (1, 3), (3, 2), (2, 0)):
-        cv2.line(v, tuple(p[a]), tuple(p[b]), base, 1, cv2.LINE_AA)
-        cv2.line(v, tuple(p[a + 4]), tuple(p[b + 4]), tapa, 2, cv2.LINE_AA)
-        cv2.line(v, tuple(p[a]), tuple(p[a + 4]), (0, 255, 0), 1, cv2.LINE_AA)
+def _anillo_planta(pose, poligono_mm=None):
+    """Planta (N,2) mm en base_link: el polígono medido o, si no, el rectángulo largo×ancho de la pose."""
+    if poligono_mm is not None and len(poligono_mm) >= 3:
+        return np.asarray(poligono_mm, float)
+    l, a, _ = pose.dims_mm
+    t = np.radians(pose.yaw_deg)
+    R = np.array([[np.cos(t), np.sin(t)], [-np.sin(t), np.cos(t)]])
+    off = np.array([[-l / 2, -a / 2], [l / 2, -a / 2], [l / 2, a / 2], [-l / 2, a / 2]])
+    return np.asarray(pose.centro_base_mm[:2]) + off @ R
 
 
-def anotar(bgr, pol, res, estado, calib=None, pose=None, lut=None):
+def cara_frontal(calib, pose, poligono_mm=None):
+    """Cara de la caja que mira a la cámara: (nombre, esquinas 3D en base (N, 3), píxeles (N, 2)).
+
+    Candidatas: la tapa y las caras laterales (las 4 de un prisma rectangular; una por arista si `poligono_mm` trae otra
+    planta). Gana la de mayor coseno entre su normal exterior y la dirección a la cámara (calib.camara_mm). Pura."""
+    anillo = _anillo_planta(pose, poligono_mm)
+    n = len(anillo)
+    z1 = float(pose.z_tapa_mm)
+    z0 = z1 - float(pose.dims_mm[2])
+    cam = np.asarray(calib.camara_mm, float)
+    cen = anillo.mean(0)
+    cand = [('tapa', np.c_[anillo, np.full(n, z1)], np.array([0., 0., 1.]))]
+    for i in range(n):
+        p0, p1 = anillo[i], anillo[(i + 1) % n]
+        e = p1 - p0
+        nor = np.array([e[1], -e[0]])
+        if np.hypot(*nor) < 1e-9:
+            continue
+        nor = nor / np.hypot(*nor)
+        if nor @ ((p0 + p1) / 2 - cen) < 0:
+            nor = -nor
+        cand.append((f'lateral {i + 1}', np.array([[*p0, z0], [*p1, z0], [*p1, z1], [*p0, z1]]), np.array([*nor, 0.])))
+    mejor = max(cand, key=lambda c: float(c[2] @ (cam - c[1].mean(0))) / max(np.linalg.norm(cam - c[1].mean(0)), 1e-9))
+    return mejor[0], mejor[1], np.asarray(calib.base_a_pixel(mejor[1]), float)
+
+
+COLOR_CONFIRMADA, COLOR_PENDIENTE = (80, 220, 80), (0, 190, 255)
+
+
+def _texto(v, lineas, cuadro, esc=0.5):
+    """Bloque de texto legible en la esquina libre más alejada de la caja (cuadro = x0, y0, x1, y1) y dentro de la imagen."""
+    H, W = v.shape[:2]
+    alto_l = int(22 * esc / 0.5)
+    ancho_max = W - 12
+    filas = []
+    for t, col in lineas:
+        while t:                                   # parte los textos largos para que no se salgan de la imagen
+            n = len(t)
+            while n > 1 and cv2.getTextSize(t[:n], cv2.FONT_HERSHEY_SIMPLEX, esc, 1)[0][0] > ancho_max * 0.55:
+                n -= 1
+            filas.append((t[:n].rstrip(), col))
+            t = t[n:].lstrip()
+    bw = max(cv2.getTextSize(t, cv2.FONT_HERSHEY_SIMPLEX, esc, 1)[0][0] for t, _ in filas) + 12
+    bh = alto_l * len(filas) + 8
+    esquinas = [(6, H - bh - 6), (W - bw - 6, H - bh - 6), (6, 56), (W - bw - 6, 56)]
+    x0, y0, x1, y1 = cuadro
+
+    def solape(e):
+        ex, ey = e
+        return max(0, min(ex + bw, x1) - max(ex, x0)) * max(0, min(ey + bh, y1) - max(ey, y0))
+    ex, ey = min(esquinas, key=solape)
+    ex, ey = int(max(0, min(ex, W - bw))), int(max(0, min(ey, H - bh)))
+    zona = v[ey:ey + bh, ex:ex + bw]
+    zona[:] = (zona * 0.35).astype(np.uint8)
+    for k, (t, col) in enumerate(filas):
+        cv2.putText(v, t, (ex + 6, ey + alto_l * (k + 1)), cv2.FONT_HERSHEY_SIMPLEX, esc, col, 1, cv2.LINE_AA)
+
+
+def dibujar_cara(v, calib, pose, confirmada, poligono_mm=None, entra=None, motivo='', progreso=''):
+    """Dibuja SOLO el recuadro de la cara frontal (fino, antialias; verde si la pose está CONFIRMADA, ámbar si no), una marca
+    en su centro y, en un bloque de texto que no tapa la caja, X, Y, Z del centro de la cara, el yaw, las medidas y si
+    la caja ENTRA en la pinza. Devuelve (nombre, centro3d, esquinas3d)."""
+    nombre, c3, px = cara_frontal(calib, pose, poligono_mm)
+    col = COLOR_CONFIRMADA if confirmada else COLOR_PENDIENTE
+    q = np.rint(px * 16).astype(np.int32)
+    cv2.polylines(v, [q], True, col, 1, cv2.LINE_AA, 4)
+    cen3 = c3.mean(0)
+    cen = np.asarray(calib.base_a_pixel(cen3), float)
+    cv2.drawMarker(v, (int(round(cen[0])), int(round(cen[1]))), col, cv2.MARKER_CROSS, 9, 1, cv2.LINE_AA)
+    l, a, h = pose.dims_mm
+    lineas = [(f'{nombre}: X {cen3[0]:.1f}  Y {cen3[1]:.1f}  Z {cen3[2]:.1f} mm', (255, 255, 255)),
+              (f'yaw {pose.yaw_deg:.1f} deg   {l:.0f} x {a:.0f} x {h:.0f} mm', (255, 255, 255))]
+    if progreso:
+        lineas.append((progreso, col))
+    if entra is not None:
+        lineas.append(('ENTRA' if entra else 'NO ENTRA' + (f': {motivo}' if motivo else ''), (80, 220, 80) if entra else (60, 60, 255)))
+    x0, y0 = np.floor(px.min(0)).astype(int) - 6
+    x1, y1 = np.ceil(px.max(0)).astype(int) + 6
+    _texto(v, lineas, (x0, y0, x1, y1))
+    return nombre, cen3, c3
+
+
+def anotar(bgr, pol, res, estado, calib=None, pose=None, lut=None, robusto=None):
+    """Video anotado: recuadro discreto de la zona CW, rótulo de la clase y, solo si hay pose, el recuadro de la cara
+    frontal con sus coordenadas. `robusto` = dict(confirmada, poligono_mm, entra, motivo, progreso) o None."""
     v = bgr.copy() if lut is None else cv2.LUT(bgr, lut)
-    if calib is not None and pose is not None:
-        dibujar_cuboide(v, calib, pose)
     if pol is not None:
-        cv2.polylines(v, [np.rint(np.array(pol)).astype(np.int32)], True, (200, 120, 0), 2)
-    if res is not None:
-        if res.contorno is not None:
-            cv2.drawContours(v, [res.contorno], -1, (0, 255, 0), 1)
-            cv2.drawContours(v, [np.rint(cv2.boxPoints(res.rect)).astype(np.int32)], -1, (255, 0, 255), 1)
-        if res.centro is not None:
-            cv2.drawMarker(v, tuple(int(round(c)) for c in res.centro), (0, 0, 255), cv2.MARKER_CROSS, 14, 2)
+        cv2.polylines(v, [np.rint(np.array(pol)).astype(np.int32)], True, (150, 100, 40), 1, cv2.LINE_AA)
+    if calib is not None and pose is not None:
+        r = robusto or {}
+        dibujar_cara(v, calib, pose, bool(r.get('confirmada')), r.get('poligono_mm'), r.get('entra'), r.get('motivo', ''),
+                     r.get('progreso', ''))
     clase = estado.get('decision') or (res.clase if res else 'nada')
     texto = clase.upper() if pol is not None else 'DIBUJA EL RECUADRO'
     fg, bg = COLORES.get(clase, COLORES['nada'])
@@ -181,9 +263,11 @@ def trasladar(bgr, d):
 
 
 class SesionCW(Sesion):
-    def __init__(self, fuente, params, base, calib=None, cajas=None, cfg_agarre=None, referencia=None, simulado=False, autocalib=None, fondo_bgr=None):
+    def __init__(self, fuente, params, base, calib=None, cajas=None, cfg_agarre=None, referencia=None, simulado=False, autocalib=None, fondo_bgr=None,
+                 robusta=True):
         """`calib` (CalibracionCinta) activa la pose de la caja; `referencia` es la imagen gris de la cámara fija;
-        `autocalib` (AutoCalibAruco) recalibra con los ArUco cuando la cámara se mueve."""
+        `autocalib` (AutoCalibAruco) recalibra con los ArUco cuando la cámara se mueve. `robusta` (True, False o ConfigRobusta):
+        pose refinada + planta + consenso de N medidas (pose_robusta.py); sus motivos se suman a los de `listo`."""
         super().__init__(fuente, {}, base)
         self.params, self.base = params, Path(base)
         self.grabacion = None   # ráfaga cruda en curso: {'dir', 'restantes', 'cada'} (botón «Grabar 10 s»)
@@ -210,7 +294,17 @@ class SesionCW(Sesion):
                 self.ik = crear_resolver_ik(self.cfg_agarre.referencia_grados)
             except Exception as exc:  # el IK es opcional: sin él se muestra y se bloquea
                 self.error_ik = f'IK no disponible: {exc}'
+        self.cfg_robusta = None if robusta is False else (robusta if isinstance(robusta, ConfigRobusta) else ConfigRobusta())
+        self._robusto = None        # (MedidaRobusta, EstadoConsenso) del último cuadro con pose
+        self.robusta = None
+        self._nueva_robusta()
         self.mov_det = self._crear_movimiento()
+
+    def _nueva_robusta(self):
+        """Medidor + consenso nuevos (cambia la calibración, los parámetros o el fondo; o se reinicia la fuente)."""
+        self._robusto = None
+        self.robusta = None if self.calib is None or self.cfg_robusta is None else PoseRobusta(
+            self.calib, self.cajas, self.params, self.fondo_bgr, self.cfg_robusta)
 
     def _crear_movimiento(self):
         if self.calib is None or self.referencia is None or self.params.poligono_px is None:
@@ -226,6 +320,7 @@ class SesionCW(Sesion):
             self.params, self.detector, self.voto = params, DetectorCW(params, self.fondo_bgr), VotoCW(params)
             self.res, self.info = None, {}
             self.mov_det, self.mov = self._crear_movimiento(), None
+            self._nueva_robusta()
 
     def bucle(self):
         tiempos = deque(maxlen=30)
@@ -251,7 +346,8 @@ class SesionCW(Sesion):
                 pose, agarre, mov, err_pose = self._paso_pose(crudo, res, info, sello) if det is self.detector else (None,) * 4
                 if self._paso_autocalib(crudo, mov):          # calibración nueva: lo calculado con la anterior ya no vale
                     pose, agarre, mov, err_pose = None, None, self.mov, self.error_pose
-                ok, jpg = cv2.imencode('.jpg', anotar(crudo, self.params.poligono_px, res, info, self.calib, pose, det.lut),
+                ok, jpg = cv2.imencode('.jpg', anotar(crudo, self.params.poligono_px, res, info, self.calib, pose, det.lut,
+                                                      self._datos_dibujo(pose)),
                                        [cv2.IMWRITE_JPEG_QUALITY, 80])
                 with self.cond:
                     if det is self.detector:
@@ -314,6 +410,7 @@ class SesionCW(Sesion):
                 self._msg('AVISO: la cámara se movió; el fondo de la CW ya no vale (solo se detecta negro/blanco). '
                           'Deja la CW VACÍA y pulsa «Fondo: CW vacía».')
             self.pose = self.agarre = self.sello_pose = None
+            self._nueva_robusta()
             self.mov_det = self._crear_movimiento()
             self.mov = self.mov_det.medir(ref) if self.mov_det is not None else None
             self.t_mov = time.monotonic()
@@ -338,6 +435,9 @@ class SesionCW(Sesion):
                 self.voto = VotoCW(self.params)
                 self.res, self.info, self.pose, self.agarre, self.sello_pose = None, {}, None, None, None
             self.suavizador.reiniciar()
+            if getattr(self, 'robusta', None) is not None:
+                self.robusta.reiniciar()
+            self._robusto = None
 
     def _paso_pose(self, crudo, res, info, ahora):
         """Pose y agarre (<= 5 Hz, solo con negro/blanco) y verificación de cámara (1 Hz). Devuelve (pose, agarre, mov, error)."""
@@ -353,6 +453,9 @@ class SesionCW(Sesion):
                 mov, err = None, f'verificación de cámara: {exc}'
         if res is None or res.clase not in ('negro', 'blanco'):
             self.suavizador.reiniciar()
+            if self.robusta is not None:
+                self.robusta.paso(crudo, res)          # reinicia el consenso (otra clase, parcial o nada)
+                self._robusto = None
             return None, None, mov, err
         if ahora - self.t_pose < PERIODO_POSE_S and pose is not None:
             return pose, agarre, mov, err
@@ -360,7 +463,14 @@ class SesionCW(Sesion):
         try:
             if list(crudo.shape[1::-1]) != self.calib.resolucion_px:
                 raise ValueError(f'la imagen {crudo.shape[1]}x{crudo.shape[0]} no coincide con la calibración {self.calib.resolucion_px}')
-            pose = self.suavizador.actualizar(estimar_pose(res, self.calib, self.cajas), info.get('id'))
+            if self.robusta is not None:
+                medida, est = self.robusta.paso(crudo, res, info.get('id'), bool(mov is not None and mov.movida))
+                self._robusto = (medida, est)
+                pose = est.pose if est.confirmada else medida.pose
+                if pose is None:
+                    raise ValueError('; '.join(medida.motivos) or 'sin pose')
+            else:
+                pose = self.suavizador.actualizar(estimar_pose(res, self.calib, self.cajas), info.get('id'))
             agarre = None if self.ik is None else objetivo_agarre(pose, self.cfg_agarre, self.ik)
             err = self.error_ik
         except (ImportError, OSError) as exc:
@@ -369,6 +479,23 @@ class SesionCW(Sesion):
         except ValueError as exc:
             pose, agarre, err = None, None, f'pose: {exc}'
         return pose, agarre, mov, err
+
+    def _datos_dibujo(self, pose):
+        """Lo que el dibujo necesita de la medida robusta: confirmada, planta medida, ENTRA/NO ENTRA y progreso."""
+        rb = self._robusto
+        if pose is None or self.calib is None:
+            return None
+        if rb is None:
+            return dict(confirmada=False, entra=cabe_en_pinza(float(pose.dims_mm[1]))[0] if pose.dims_mm else None)
+        medida, est = rb
+        pl = medida.planta
+        if medida.origen == 'propia' and pl is not None:
+            entra, motivo, poligono = pl.entra, pl.motivo, pl.poligono_mm
+        else:
+            entra, motivo = cabe_en_pinza(float(pose.dims_mm[1]))
+            poligono = None
+        return dict(confirmada=est.confirmada, poligono_mm=poligono, entra=entra, motivo=motivo,
+                    progreso='CONFIRMADA' if est.confirmada else f'sin confirmar {est.n}/{est.n_necesarias}')
 
     def instantanea(self):
         """Estado completo e inmutable para otro hilo: cuadro BGR (vista de solo lectura), resultado, decisión, pose,
@@ -389,9 +516,15 @@ class SesionCW(Sesion):
                                             ik_disponible=self.ik is not None))
             if err:
                 motivos += (err,)
+            rb = self._robusto
+            if self.robusta is not None and pose is not None:
+                extra = tuple(m for m in (rb[1].motivos if rb is not None and not rb[1].confirmada else
+                                          () if rb is not None else ('consenso: sin medida robusta',)) if m not in motivos)
+                motivos += extra
         return MappingProxyType({'cuadro': cuadro, 'resultado': res, 'decision': MappingProxyType(info), 'pose': pose, 'agarre': agarre,
                                  'movimiento': mov, 'calibracion': None if calib is None else calib.estado, 'motivos': motivos,
-                                 'listo': not motivos, 'sello': sello, 'sello_pose': sello_pose, 'simulado': self.simulado})
+                                 'listo': not motivos, 'sello': sello, 'sello_pose': sello_pose, 'simulado': self.simulado,
+                                 'robusta': self._robusto})
 
     def _muestrear(self, res):
         if self.areas is None or res is None or res.clase not in ('negro', 'blanco'):
@@ -496,6 +629,29 @@ class SesionCW(Sesion):
                 return self._msg('Midiendo el área de referencia...' if self.areas is not None else 'Medición cancelada')
         return None
 
+    def _estado_robusto(self, pose):
+        """Claves nuevas de /estado: `cara` (cara frontal: nombre, centro, esquinas en base) y `robusta` (consenso, planta)."""
+        rb, out = self._robusto, {'cara': None, 'robusta': None}
+        if pose is None or self.calib is None:
+            return out
+        d = self._datos_dibujo(pose) or {}
+        try:
+            nombre, c3, _ = cara_frontal(self.calib, pose, d.get('poligono_mm'))
+            out['cara'] = {'nombre': nombre, 'centro': [round(float(v), 1) for v in c3.mean(0)],
+                           'esquinas': [[round(float(v), 1) for v in q] for q in c3]}
+        except ValueError:
+            pass
+        if rb is not None:
+            medida, est = rb
+            pl = medida.planta
+            out['robusta'] = {'confirmada': est.confirmada, 'n': est.n, 'necesarias': est.n_necesarias, 'motivos': list(medida.motivos),
+                              'dispersion': est.disp, 'ms': round(medida.ms, 1), 'origen': medida.origen, 'datos': medida.datos,
+                              'entra': d.get('entra'), 'motivo_entra': d.get('motivo', ''),
+                              'planta': None if pl is None else {'forma': pl.forma, 'largo': round(pl.largo_mm, 1), 'ancho': round(pl.ancho_mm, 1),
+                                                                 'alto': round(pl.alto_mm, 1), 'incert': round(pl.incert_mm, 1),
+                                                                 'iou': round(pl.iou, 3)}}
+        return out
+
     def estado(self):
         snap = self.instantanea()
         pose, ag, calib = snap['pose'], snap['agarre'], self.calib
@@ -519,6 +675,7 @@ class SesionCW(Sesion):
                      'inclinacion': ag.inclinacion_deg, 'yaw_tcp': round(ag.yaw_tcp_deg, 1), 'z_limitada': ag.z_limitada,
                      'aprox': [round(v, 1) for v in ag.pose_aproximacion], 'agarre': [round(v, 1) for v in ag.pose_agarre],
                      'veredicto': ag.veredicto_aprox if not ag.alcanzable_aprox else ag.veredicto_agarre}}
+        extra.update(self._estado_robusto(pose))
         with self.cond:
             r, i = self.res, self.info
             return {**extra, **{'clase': r.clase if r else None, 'motivo': r.motivo if r else None,

@@ -27,6 +27,15 @@ verificación en alto (VERIF_MM = 60 mm) y, encadenado desde ella, el agarre com
 verificación (--aprox-mm 60 --solo-aprox) y la del agarre dan la misma inclinación y el mismo giro (si no, la cola
 rechaza el salto entre ambas). No depende de --q-previa.
 
+Pinza «en C» (15/12): con agarre.inclinaciones_deg [75] la pinza va casi horizontal, dedos a los lados y paralelos a dos
+caras. De los 4 giros equivalentes se prefiere el que hace entrar la pinza más cerca de la radial base→caja (si el primero no
+tiene IK o salta, se prueba el de 180°: misma entrada, otro J6); entrar de costado es el último recurso y se avisa. Si 75°
+no alcanza se RECHAZA: nunca se cae a otra inclinación. Se usa el ajuste lateral guardado (ajuste_lateral.py).
+
+Varilla de la guarda (altura Z solo ESTIMADA por foto): con inclinación >= 45° hay que dar --varilla-z H (medida) o
+--sin-varilla; sin ninguna, si la holgura contra la altura ESTIMADA es >= 20 mm se escribe con aviso; si es menor solo se
+puede escribir la verificación en alto (--solo-aprox) y --escribir de las bajadas se rechaza. Con la altura medida, una holgura < 5 mm entre la pinza y la varilla en todo el recorrido rechaza la propuesta.
+
 Cada propuesta lleva «partida»: los 6 ángulos de la postura desde la que debe salir (la primera, --q-previa,
 --desde o --desde-ultima; las siguientes, la última q de la anterior). La cola la rechaza si el robot no está ahí."""
 
@@ -143,12 +152,21 @@ def _dif360(a, b):
 
 # --- Objetivo de agarre ------------------------------------------------------------
 
-def _objetivo(x, y, yaw, cfg, aprox_mm, *, z_cinta, z_tapa, lado, q_ref, q_previa=None, giro_tcp=None):
+def _planta(lado, largo, ancho):
+    """(largo, ancho) de la base: --largo/--ancho mandan; --lado vale para cuadradas; por defecto el cubo de 50 mm."""
+    lado = 50. if lado is None and largo is None and ancho is None else lado
+    return float(largo if largo is not None else lado if lado is not None else ancho), \
+        float(ancho if ancho is not None else lado if lado is not None else largo)
+
+
+def _objetivo(x, y, yaw, cfg, aprox_mm, *, z_cinta, z_tapa, lado=None, largo=None, ancho=None, q_ref, q_previa=None, giro_tcp=None, excluir=()):
     """→ (pose, ag, objetivo). Usa la IK de producción como resolvedor de pose_caja.objetivo_agarre."""
     from irb120_control.celda_profinet.retiro_vision import ik_panel
     cfg = _con(cfg, aproximacion_mm=float(aprox_mm))
     alto = z_tapa - z_cinta
-    pose = PC.PoseCaja('caja', (lado, lado, alto), (x, y, z_cinta + alto / 2), z_tapa, yaw, 90, 1., False)
+    largo, ancho = _planta(lado, largo, ancho)
+    modulo = 90 if abs(largo - ancho) <= PC.TOL_CUADRADA * max(largo, ancho) else 180
+    pose = PC.PoseCaja('caja', (largo, ancho, alto), (x, y, z_cinta + alto / 2), z_tapa, yaw, modulo, 1., False)
     estado = {'espera_agarre': False}
 
     def resolver(p):      # objetivo_agarre llama con la aproximación y, si es alcanzable, enseguida con el agarre
@@ -156,6 +174,8 @@ def _objetivo(x, y, yaw, cfg, aprox_mm, *, z_cinta, z_tapa, lado, q_ref, q_previ
         es_aprox, estado['espera_agarre'] = not estado['espera_agarre'], False
         if q is None:
             return False, motivo
+        if any(abs(_dif360(p[5], g)) < 1e-3 for g in excluir):
+            return False, 'giro descartado: la bajada no es continua con él'
         if giro_tcp is not None and abs(_dif360(p[5], giro_tcp)) > 1e-3:
             return False, 'otro giro equivalente de la caja (±90° mueve J6 más que el salto máximo)'
         if es_aprox:
@@ -167,8 +187,28 @@ def _objetivo(x, y, yaw, cfg, aprox_mm, *, z_cinta, z_tapa, lado, q_ref, q_previ
     if not ag.alcanzable:
         raise ErrorPropuesta(f'el agarre no es alcanzable (aprox: {ag.veredicto_aprox}; agarre: {ag.veredicto_agarre})')
     if not ag.cabe_en_pinza:
-        raise ErrorPropuesta('la caja no cabe en la pinza')
+        raise ErrorPropuesta(f'la caja no cabe en la pinza ({ag.motivo_cabe})')
     return pose, ag, {'aprox': list(ag.pose_aproximacion), 'agarre': list(ag.pose_agarre)}
+
+
+def _objetivo_y_plan(x, y, yaw, cfg, aprox_mm, *, giro_tcp, paso_mm, **kw):
+    """→ (pose, ag, objetivo, plan). Si la bajada de un giro no es continua (p. ej. el IK salta de rama porque J4 llega a su
+    límite), y el giro no viene fijado, prueba el siguiente giro equivalente (el de 180°, luego los de costado)."""
+    from irb120_control.celda_profinet.retiro_vision import planificar
+    excluir, ultimo = [], None
+    while len(excluir) < 4:
+        try:
+            pose, ag, objetivo = _objetivo(x, y, yaw, cfg, aprox_mm, giro_tcp=giro_tcp, excluir=excluir, **kw)
+        except ErrorPropuesta as exc:
+            raise ErrorPropuesta(f'{ultimo}' if ultimo else str(exc))
+        try:
+            return pose, ag, objetivo, planificar(objetivo, kw['q_ref'], paso_z_mm=paso_mm, salto_max_deg=M.SALTO_MAX_DEG)
+        except Exception as exc:                                 # ErrorRetiro
+            ultimo = str(exc)
+            if giro_tcp is not None:
+                break
+            excluir.append(ag.yaw_tcp_deg)
+    raise ErrorPropuesta(ultimo)
 
 
 def _pinza_de(celda, senal, cerrar_con, pausa_s, avisos):
@@ -300,7 +340,7 @@ def _poner_partidas(props, q0):
             ultima = _redondear(qs[-1])
 
 
-def _generar(x, y, yaw, *, z_cinta=295., z_tapa=345., lado=50., aprox_mm=25., paso_mm=5., z_seguridad=None,
+def _generar(x, y, yaw, *, z_cinta=295., z_tapa=345., lado=None, largo=None, ancho=None, aprox_mm=25., paso_mm=5., z_seguridad=None,
              margen_cinta=10., q_previa=None, cfg=None, celda=None, senal=None, cerrar_con=None, pausa_s=1.,
              prefijo='ret', sello=None, paso_subir_mm=20., punta_mm=168., avisos=None, devolver=False,
              soltar_mm=SOLTAR_MM, giro_tcp=None, q_ref=None):
@@ -315,18 +355,16 @@ def _generar(x, y, yaw, *, z_cinta=295., z_tapa=345., lado=50., aprox_mm=25., pa
     if q_previa is None:
         avisos.append('sin --q-previa: el salto desde la postura actual NO se verifica aquí (mover_cola lo vuelve a validar)')
     q_ref = list(q_previa) if q_previa is not None else list(q_ref) if q_ref is not None else Q_REFERENCIA
-    pose, ag, objetivo = _objetivo(x, y, yaw, cfg, aprox_mm, z_cinta=z_cinta, z_tapa=z_tapa, lado=lado, q_ref=q_ref,
-                                   q_previa=q_previa, giro_tcp=giro_tcp)
-    try:
-        plan = planificar(objetivo, q_ref, paso_z_mm=paso_mm, salto_max_deg=M.SALTO_MAX_DEG)
-    except Exception as exc:                                     # ErrorRetiro
-        raise ErrorPropuesta(str(exc))
+    pose, ag, objetivo, plan = _objetivo_y_plan(x, y, yaw, cfg, aprox_mm, z_cinta=z_cinta, z_tapa=z_tapa, lado=lado, largo=largo,
+                                                ancho=ancho, q_ref=q_ref, q_previa=q_previa, giro_tcp=giro_tcp, paso_mm=paso_mm)
     z_seg = float(z_seguridad) if z_seguridad is not None else z_tapa + aprox_mm
     e = _Etapas(pose=pose, ag=ag, objetivo=objetivo, cfg=cfg, plan=plan, prefijo=prefijo,
                 sello=sello or datetime.now().strftime('%d%H%M%S'), z_cinta=z_cinta, z_seg=z_seg, aprox_mm=aprox_mm,
                 paso_mm=paso_mm, paso_subir_mm=paso_subir_mm, punta_mm=punta_mm, pinza=pinza, abrir=abrir,
                 cerrar=cerrar, senal=senal,
                 c=Constructor(list(q_previa) if q_previa is not None else None, z_cinta + margen_cinta, punta_mm))
+    if ag.aviso:
+        avisos.append(ag.aviso)
     e.aprox(x, y, yaw)
     e.bajar()
     e.cerrar_pinza()
@@ -344,7 +382,7 @@ def _generar(x, y, yaw, *, z_cinta=295., z_tapa=345., lado=50., aprox_mm=25., pa
 
 def proponer(x, y, yaw, **kw):
     """→ lista de propuestas (dict listos para JSON). ErrorPropuesta si algo falla. `avisos` recibe mensajes.
-    Parámetros: z_cinta, z_tapa, lado, aprox_mm, paso_mm, z_seguridad, margen_cinta, q_previa, cfg, celda, senal,
+    Parámetros: z_cinta, z_tapa, lado (o largo y ancho: ancho = la dimensión que cierran los dedos), aprox_mm, paso_mm, z_seguridad, margen_cinta, q_previa, cfg, celda, senal,
     cerrar_con, pausa_s, prefijo, sello, paso_subir_mm, punta_mm, avisos, devolver, soltar_mm, giro_tcp (si se da, solo
     el giro equivalente cuyo yaw TCP es ese: el de la verificación), q_ref (referencia de la IK cuando no hay q_previa:
     la agarre se calcula desde la postura de la verificación, que es donde estará el brazo; no se valida ni se anota)."""
@@ -353,10 +391,11 @@ def proponer(x, y, yaw, **kw):
 
 # --- Inclinación común a verificación y agarre --------------------------------------
 
-def _aprox_verificacion(x, y, yaw, cfg, verif_mm, resto):
+def _aprox_verificacion(x, y, yaw, cfg, verif_mm, resto, excluir=()):
     """→ (q_verif, yaw TCP) de la aproximación en alto con esa inclinación (referencia del IK: Q_REFERENCIA)."""
     _, ag, objetivo = _objetivo(x, y, yaw, cfg, verif_mm, z_cinta=resto.get('z_cinta', 295.),
-                                z_tapa=resto.get('z_tapa', 345.), lado=resto.get('lado', 50.), q_ref=Q_REFERENCIA)
+                                z_tapa=resto.get('z_tapa', 345.), lado=resto.get('lado'), largo=resto.get('largo'),
+                                ancho=resto.get('ancho'), q_ref=Q_REFERENCIA, excluir=excluir)
     return _redondear(_ik(objetivo['aprox'], Q_REFERENCIA, 'verificación')), ag.yaw_tcp_deg
 
 
@@ -366,15 +405,21 @@ def _comun(x, y, yaw, *, cfg, celda, aprox_mm, verif_mm=VERIF_MM, **resto):
     motivos = []
     for inc in cfg.inclinaciones_deg:
         cfg_i = _con(cfg, inclinaciones_deg=(inc,))
-        try:
-            q_verif, giro = _aprox_verificacion(x, y, yaw, cfg_i, verif_mm, resto)
-            props, ag = _generar(x, y, yaw, cfg=cfg_i, celda=celda, aprox_mm=aprox_mm, q_previa=q_verif,
-                                 giro_tcp=giro, avisos=[], **resto)
-        except ErrorPropuesta as exc:
-            motivos.append(f'{inc:g}°: {exc}')
-            continue
-        q_aprox = [s['q'] for s in props[0]['secuencia'] if 'q' in s][-1]
-        return inc, q_verif, q_aprox, giro
+        excluir = []                       # giros equivalentes cuya bajada no sirve: se prueba el siguiente
+        while len(excluir) < 4:
+            giro = None
+            try:
+                q_verif, giro = _aprox_verificacion(x, y, yaw, cfg_i, verif_mm, resto, excluir)
+                props, ag = _generar(x, y, yaw, cfg=cfg_i, celda=celda, aprox_mm=aprox_mm, q_previa=q_verif,
+                                     giro_tcp=giro, avisos=[], **resto)
+            except ErrorPropuesta as exc:
+                motivos.append(f'{inc:g}°: {exc}')
+                if giro is None:           # ni la verificación tiene giro posible: no hay más que probar
+                    break
+                excluir.append(giro)
+                continue
+            q_aprox = [s['q'] for s in props[0]['secuencia'] if 'q' in s][-1]
+            return inc, q_verif, q_aprox, giro
     raise ErrorPropuesta(f'ninguna inclinación sirve a la vez para la verificación a {verif_mm:g} mm y el agarre a '
                          f'{aprox_mm:g} mm (con saltos ≤ {M.SALTO_MAX_DEG:g}°): ' + '; '.join(motivos))
 
@@ -509,9 +554,11 @@ def _argumentos(argv):
     ap.add_argument('--cerrar-con', type=int, choices=(0, 1), help='valor que cierra (por defecto pinza.valor_cerrar)')
     ap.add_argument('--inclinar-sobre-dedos', choices=('si', 'no'), help='sustituye agarre.inclinar_sobre_dedos del perfil')
     ap.add_argument('--inclinacion', type=float, help='una sola inclinación (°) en vez de la común a verificación y agarre')
-    ap.add_argument('--z-cinta', type=float, default=295.)
-    ap.add_argument('--z-tapa', type=float, default=345.)
-    ap.add_argument('--lado', type=float, default=50., help='lado del cubo (mm)')
+    ap.add_argument('--z-cinta', type=float, help='Z de la cinta (mm); por defecto cinta_z_mm del perfil')
+    ap.add_argument('--z-tapa', type=float, help='Z de la tapa (mm); por defecto z-cinta + alto de la caja del perfil (cajas:)')
+    ap.add_argument('--lado', type=float, help='lado de una caja cuadrada (mm); por defecto la del perfil')
+    ap.add_argument('--largo', type=float, help='largo de la caja (mm, a lo largo del yaw)')
+    ap.add_argument('--ancho', type=float, help='ancho (mm) en la dirección de cierre de los dedos; si no cabe y el largo sí, se cierra sobre el largo')
     ap.add_argument('--aprox-mm', type=float, default=25., help='dedos sobre la tapa en la aproximación')
     ap.add_argument('--paso-mm', type=float, default=5., help='avance en Z de cada propuesta de bajada')
     ap.add_argument('--z-seguridad', type=float, help='Z de la esquina de los dedos al subir (por defecto la de la aproximación: tapa + aprox-mm; más alto puede salir del alcance)')
@@ -527,6 +574,9 @@ def _argumentos(argv):
                     help='tras subir: devolver la caja a su sitio (devolver, soltar, subir_vacia) en vez de dejar/fuera_de_zona')
     ap.add_argument('--pinza-vacia', action='store_true',
                     help='con --desde-ultima: el operador VIO la pinza vacía aunque la cola la dejó cerrada')
+    ap.add_argument('--varilla-z', type=float, metavar='H',
+                    help='altura Z (base_link, mm, MEDIDA) de la varilla de la guarda: holgura < 5 mm con la pinza rechaza')
+    ap.add_argument('--sin-varilla', action='store_true', help='la varilla ya no está: no se comprueba')
     ap.add_argument('--soltar-mm', type=float, default=SOLTAR_MM,
                     help='--devolver baja hasta la altura de agarre + esto (mm; la caja pudo resbalar)')
     return ap.parse_args(argv)
@@ -539,6 +589,8 @@ def _revisar_combinaciones(a):
         raise ErrorPropuesta('--desde-ultima es incompatible con --desde y --q-previa')
     if a.devolver and a.solo_aprox:
         raise ErrorPropuesta('--devolver es incompatible con --solo-aprox (la devolución viene después de agarrar)')
+    if a.varilla_z is not None and a.sin_varilla:
+        raise ErrorPropuesta('--varilla-z y --sin-varilla son incompatibles')
     if a.soltar_mm < 0:
         raise ErrorPropuesta('--soltar-mm no puede ser negativo')
 
@@ -561,6 +613,26 @@ def _postura_previa(a):
     return q
 
 
+def z_cinta_de(perfil):
+    """Z de la cinta (mm) según cinta_z_mm del perfil; sin la clave, 295 (perfiles anteriores al 15/12)."""
+    datos = yaml.safe_load(Path(perfil).read_text(encoding='utf-8')) or {} if perfil is not None else {}
+    return float(datos.get('cinta_z_mm', 295.))
+
+
+def medidas_caja(perfil, z_cinta, z_tapa=None, lado=None, largo=None, ancho=None):
+    """→ (z_tapa, largo, ancho, texto): la caja del perfil (cajas:, la primera; sin sección, el cubo de 50) con --lado,
+    --largo y --ancho encima; z_tapa = z_cinta + alto salvo que se dé."""
+    datos = yaml.safe_load(Path(perfil).read_text(encoding='utf-8')) or {} if perfil is not None else {}
+    caja = PC.cajas_desde_perfil(datos)[0]
+    L, A, alto = caja.dims
+    if lado is not None:
+        L = A = float(lado)
+    L, A = (float(largo) if largo is not None else L), (float(ancho) if ancho is not None else A)
+    tapa = float(z_tapa) if z_tapa is not None else z_cinta + alto
+    origen = '--z-tapa' if z_tapa is not None else f'cinta {z_cinta:g} + alto {alto:g} de «{caja.nombre}»'
+    return tapa, L, A, f'tapa a Z={tapa:g} mm ({origen}); base {L:g} × {A:g} mm (ancho = cierre de los dedos)'
+
+
 def _configurar_agarre(a, avisos):
     cfg = cargar_agarre(a.perfil, avisos)
     if a.inclinar_sobre_dedos:
@@ -568,6 +640,48 @@ def _configurar_agarre(a, avisos):
     if a.inclinacion is not None:
         cfg = _con(cfg, inclinaciones_deg=(a.inclinacion,))
     return cfg
+
+
+def _aplicar_ajuste(a, cfg, avisos):
+    """Suma el ajuste lateral guardado para la inclinación (si hay) a desfase_dedos_mm[1] e imprime cuál usa."""
+    from irb120_vision import ajuste_lateral as A
+    if len(cfg.inclinaciones_deg) != 1:
+        return cfg
+    inc, perfil = cfg.inclinaciones_deg[0], _ruta_perfil(a.perfil)
+    valor = A.desfase_definitivo(A.ruta_ajuste(perfil), inc) if perfil is not None else None
+    if valor is None:
+        if round(inc) == 75:
+            avisos.append('sin ajuste lateral guardado para 75°: el desfase 1,71 mm se midió a 30° y no se ha comprobado a 75° '
+                          '(centra con vision-ajuste-lateral tras la verificación en alto)')
+        return cfg
+    dx, dy = cfg.desfase_dedos_mm
+    print(f'ajuste lateral guardado para {inc:g}°: {valor:+.3f} mm en y de la herramienta '
+          f'(desfase_dedos_mm[1] {dy:g} → {dy + valor:g})', file=sys.stderr)
+    return _con(cfg, desfase_dedos_mm=(dx, dy + valor))
+
+
+def _revisar_varilla(a, props, inclinacion, avisos):
+    """Holgura pinza–varilla en todo el recorrido. Con altura medida < 5 mm rechaza; sin medir y con inclinación >= 45°
+    solo deja escribir la verificación en alto."""
+    from irb120_vision import varilla as V
+    if a.sin_varilla:
+        return
+    qs = V.qs_de_propuestas(props)
+    if a.varilla_z is not None:
+        h, _ = V.holgura_recorrido(qs, a.varilla_z)
+        print(f'holgura pinza–varilla (Z={a.varilla_z:g} medida): {h:.1f} mm (mínimo {V.HOLGURA_MIN_MM:g})', file=sys.stderr)
+        if h < V.HOLGURA_MIN_MM:
+            raise ErrorPropuesta(f'la pinza pasa a {h:.1f} mm de la varilla (< {V.HOLGURA_MIN_MM:g} mm)')
+        return
+    if abs(inclinacion) < PC.INCLINACION_C_DEG:
+        return
+    h, _ = V.holgura_recorrido(qs, V.VARILLA_Z_ESTIMADA_MM)
+    avisos.append(f'varilla a Z={V.VARILLA_Z_ESTIMADA_MM:g} ESTIMADA por foto, NO medida: holgura de ensayo {h:.1f} mm; mide su altura '
+                  'y usa --varilla-z H (o --sin-varilla si la quitaron)')
+    if a.escribir and not a.solo_aprox and h < V.HOLGURA_ESTIMADA_MM:
+        raise ErrorPropuesta(f'con la pinza inclinada >= 45° y la varilla solo ESTIMADA la holgura es {h:.1f} mm (< {V.HOLGURA_ESTIMADA_MM:g}): '
+                             'no se escriben las bajadas sin la altura MEDIDA; mídela y usa --varilla-z H (o --sin-varilla). '
+                             'Solo se puede escribir la verificación (--solo-aprox)')
 
 
 def _elegir_inclinacion(a, cfg, celda, resto):
@@ -591,18 +705,23 @@ def main(argv=None):
         if a.desde_ultima and a.aprox_mm >= VERIF_MM:      # en alto: traslado por tramos; el agarre exige venir de la verificación
             a.desde, q_previa = q_previa, None
         celda = cargar_celda(a.celda)
+        a.z_cinta = a.z_cinta if a.z_cinta is not None else z_cinta_de(_ruta_perfil(a.perfil))
+        a.z_tapa, a.largo, a.ancho, texto = medidas_caja(_ruta_perfil(a.perfil), a.z_cinta, a.z_tapa, a.lado, a.largo, a.ancho)
+        print(texto, file=sys.stderr)
         _revisar_caja_agarrada(a, celda)
         cfg = _configurar_agarre(a, avisos)
-        resto = dict(z_cinta=a.z_cinta, z_tapa=a.z_tapa, lado=a.lado, paso_mm=a.paso_mm, z_seguridad=a.z_seguridad,
+        resto = dict(z_cinta=a.z_cinta, z_tapa=a.z_tapa, largo=a.largo, ancho=a.ancho, paso_mm=a.paso_mm, z_seguridad=a.z_seguridad,
                      margen_cinta=a.margen_cinta, senal=a.senal, cerrar_con=a.cerrar_con, pausa_s=a.pausa_s,
                      devolver=a.devolver, soltar_mm=a.soltar_mm)
         cfg, giro, q_ref = _elegir_inclinacion(a, cfg, celda, resto)
+        cfg = _aplicar_ajuste(a, cfg, avisos)
         props = proponer(a.x, a.y, a.yaw, aprox_mm=a.aprox_mm, q_previa=q_previa, cfg=cfg, celda=celda,
                          prefijo=a.prefijo, avisos=avisos, giro_tcp=giro, q_ref=q_ref, **resto)
         if a.desde is not None:
             anteponer_traslado(props, a.desde, piso=a.z_tapa + 40.)
         if a.solo_aprox:
             props = props[:1]
+        _revisar_varilla(a, props, cfg.inclinaciones_deg[0], avisos)
         if a.escribir:
             escribir(a.escribir, props)
     except (ErrorPropuesta, ValueError) as exc:

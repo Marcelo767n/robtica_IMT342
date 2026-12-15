@@ -141,6 +141,17 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
                                solo imprime (ensayo); --escribir agrega al cola_movimientos.jsonl. No mueve nada
                                --aprox-mm 60 --solo-aprox = verificación en alto; --devolver = deja la caja donde estaba;
                                --desde-ultima = parte de la última postura medida por la cola
+                               15/12 pinza «en C»: inclinación 75° (casi horizontal, dedos a los lados, entra desde el robot);
+                               si 75° no alcanza se RECHAZA. Con >= 45° exige --varilla-z H (Z MEDIDA de la varilla de la guarda;
+                               holgura < 5 mm rechaza) o --sin-varilla (la quitaron); sin ninguna solo se escribe --solo-aprox
+    ./brazo.sh vision-ajuste-lateral mover --izquierda MM | --derecha MM [--perfil P] [--escribir COLA]
+                               tras la verificación en alto, corre la pinza ≤ 2 mm (acumulado ≤ 8) a lo largo de los dedos,
+                               misma orientación y altura. IZQUIERDA/DERECHA = mirando DESDE EL ROBOT HACIA LA CAJA, en la dirección
+                               de entrada de la pinza (izquierda = esa dirección girada +90° sobre Z). Parte de la última postura
+                               medida; sin --escribir es ensayo; solo en alto (> 40 mm sobre la tapa)
+    ./brazo.sh vision-ajuste-lateral guardar | ver | borrar [--inclinacion G]
+                               guardar: pasa el pendiente a definitivo (comprueba «llegada» en la cola) en sesion_cw/ajuste_agarre.yaml
+                               (desfase y de la herramienta, lo suma vision-proponer-retiro); ver; borrar (pendiente o definitivo)
     ./brazo.sh vision-verificar-cuentas posturas --perfil F.yaml [--desde J1..J6 | --desde-ultima] [--escribir RUTA]
                                comprueba con la cámara que los cuentarrevoluciones están bien: propone 6 posturas ALTAS
                                (copia de la calibración del 12/12, etiquetas cta*) para `vision-cola`; sin --escribir es ensayo
@@ -535,6 +546,10 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.proponer_retiro "$@" ;;
+  vision-ajuste-lateral)
+    export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.ajuste_lateral "$@" ;;
   vision-verificar-cuentas)
     export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"

@@ -10,7 +10,7 @@ captura:
     exposicion_auto: 1
     ganancia_auto: 0
     balance_auto: 0
-    exposicion: 70  # 13/12: con 130 el 47 % de los píxeles saturaba el rojo (imagen amarilla); antes 130
+    exposicion: 20  # 15/12: luz nueva; con 70 el 66 % de la imagen salía quemada, con 20 el 4 %
     ganancia: 20
 segmentacion:
   metodo: clasico
@@ -34,10 +34,20 @@ lectura:
   iou_estabilidad_min: 0.85
   edad_cuadro_max_ms: 300
   plazo_local_s: 3.0
+# 15/12, por el usuario: las cajas de trabajo miden 50 × 50 × 90 mm (alto SIEMPRE 90 → tapa a Z 345 con la cinta a 255);
+# la forma de la tapa y las medidas en planta pueden variar (proponer_retiro: --largo, --ancho).
+# 15/12: la cinta está a Z 255 en base_link. El 295 anterior era «tapa 345 menos 50 mm» suponiendo un cubo; las fotos del 13/12 dan cajas de
+# ~90 mm, y el ArUco pegado en el cartón de la CW medía 260. La TAPA (345) sí la tocó el robot el 12/12.
+cinta_z_mm: 255
+cajas:
+  - nombre: caja_50x50x90
+    dimensiones_mm: [50, 50, 90]
 # 12/12: con la cámara y la cinta de hoy (Z=295) el cubo de CW queda en X≈516: la pinza vertical no llega;
 # se prueba vertical y, si no, inclinada hacia afuera (como la calibración, que usó 35°).
 agarre:
-  inclinaciones_deg: [0, 15, 30, 35, 45]
+  # 15/12, decidido por el usuario: la pinza SIEMPRE casi horizontal (75° desde la vertical, «forma C»), dedos a los lados y
+  # paralelos a dos caras; si 75° no alcanza se rechaza. Antes: [0, 15, 30, 35, 45]. Comprobado por IK: 120/120 en X 490-550, Y 70-130.
+  inclinaciones_deg: [75]
   # 12/12 robot real: medio de los dedos respecto del TCP (x, y de la herramienta, mm); ver MEDICIONES_CELDA.md
   desfase_dedos_mm: [-0.03, 1.71]
   # 12/12: con la caja girada, inclinar alrededor de la línea de los dedos (quedan horizontales y paralelos a las caras)

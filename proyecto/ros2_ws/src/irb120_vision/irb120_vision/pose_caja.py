@@ -252,6 +252,8 @@ class ConfigAgarre:
     pinza_cerrada_mm: float = 49.
     pinza_abierta_mm: float = 60.
     margen_cierre_mm: float = 2.
+    # 15/12: la pinza cerrada mide 49 y el cubo real de 50 mm debe caber: ancho >= cerrada + este margen (1 mm).
+    margen_cerrada_mm: float = 1.
     # Puntas de los dedos según el CAD de la pinza (Gripper.rar), desde la brida; PENDIENTE medirlo en el robot.
     # El TCP del proyecto está a 150 mm: las puntas bajan más que el TCP y hay que descontarlo.
     punta_desde_brida_mm: float = 168.
@@ -265,7 +267,7 @@ class ConfigAgarre:
     referencia_grados: tuple = (0., 0., 0., 0., 0., 0.)   # solo ordena ramas del IK; no cambia la alcanzabilidad
 
     def __post_init__(self):
-        for n in ('aproximacion_mm', 'profundidad_mm', 'holgura_cinta_mm', 'pinza_cerrada_mm', 'pinza_abierta_mm', 'margen_cierre_mm',
+        for n in ('aproximacion_mm', 'profundidad_mm', 'holgura_cinta_mm', 'pinza_cerrada_mm', 'pinza_abierta_mm', 'margen_cierre_mm', 'margen_cerrada_mm',
                   'punta_desde_brida_mm', 'desfase_yaw_deg'):
             if not _num(getattr(self, n)) or (n != 'desfase_yaw_deg' and getattr(self, n) < 0):
                 raise ValueError(f'agarre.{n} debe ser un número finito' + ('' if n == 'desfase_yaw_deg' else ' >= 0'))
@@ -277,8 +279,8 @@ class ConfigAgarre:
         if not isinstance(self.inclinar_sobre_dedos, bool):
             raise ValueError('agarre.inclinar_sobre_dedos debe ser true o false')
         inc = self.inclinaciones_deg
-        if not isinstance(inc, (list, tuple)) or not inc or not all(_num(x) and abs(x) <= 60 for x in inc):
-            raise ValueError('agarre.inclinaciones_deg debe ser una lista no vacía de ángulos (|a| <= 60)')
+        if not isinstance(inc, (list, tuple)) or not inc or not all(_num(x) and abs(x) <= 80 for x in inc):
+            raise ValueError('agarre.inclinaciones_deg debe ser una lista no vacía de ángulos (|a| <= 80)')
         self.inclinaciones_deg = tuple(float(x) for x in inc)
         if self.pinza_cerrada_mm >= self.pinza_abierta_mm - self.margen_cierre_mm:
             raise ValueError('agarre: la pinza abierta menos el margen debe superar la cerrada')
@@ -308,6 +310,8 @@ class Agarre:
     inclinacion_deg: float
     yaw_tcp_deg: float
     z_limitada: bool = False
+    aviso: str = ''
+    motivo_cabe: str = ''
 
     @property
     def alcanzable(self):
@@ -372,6 +376,29 @@ def tcp_para_puntas(cfg, x, y, z_punta, rpy):
     return float(x - centro[0]), float(y - centro[1]), float(z_punta - min(e[2] for e in esquinas))
 
 
+def cabe_en_pinza(cfg, ancho_mm):
+    """→ (cabe, motivo): pinza_cerrada + margen_cerrada <= ancho <= pinza_abierta − margen_cierre. Antes (49 < lado) era
+    estricto y dejaba pasar 49,01 mm, que la pinza cerrada (49) no agarra; con 1 mm de margen el cubo de 50 sigue cabiendo."""
+    minimo, maximo = cfg.pinza_cerrada_mm + cfg.margen_cerrada_mm, cfg.pinza_abierta_mm - cfg.margen_cierre_mm
+    if ancho_mm < minimo - 1e-9:
+        return False, f'{ancho_mm:g} mm es menos que el mínimo {minimo:g} mm (pinza cerrada {cfg.pinza_cerrada_mm:g} + margen {cfg.margen_cerrada_mm:g})'
+    if ancho_mm > maximo + 1e-9:
+        return False, f'{ancho_mm:g} mm es más que el máximo {maximo:g} mm (pinza abierta {cfg.pinza_abierta_mm:g} − margen {cfg.margen_cierre_mm:g})'
+    return True, ''
+
+
+def _lado_de_cierre(cfg, largo, ancho):
+    """→ (ancho que cierran los dedos, giro extra de yaw, cabe, motivo): primero `ancho` (perpendicular al eje largo); si no
+    cabe pero `largo` sí, se cierra sobre `largo` (+90°)."""
+    ok, motivo = cabe_en_pinza(cfg, ancho)
+    if ok:
+        return ancho, 0., True, ''
+    ok_l, motivo_l = cabe_en_pinza(cfg, largo)
+    if ok_l:
+        return largo, 90., True, ''
+    return ancho, 0., False, f'ancho: {motivo}; largo: {motivo_l}'
+
+
 def objetivo_agarre(pose, cfg, resolver_ik):
     """Poses TCP de aproximación y agarre; resolver_ik(pose6) → (alcanzable: bool, veredicto: str).
 
@@ -382,27 +409,68 @@ def objetivo_agarre(pose, cfg, resolver_ik):
     x, y, zc = pose.centro_base_mm
     largo, ancho, alto = pose.dims_mm
     z_cinta = zc - alto / 2
-    lado_menor = min(largo, ancho)
-    cabe = cfg.pinza_cerrada_mm < lado_menor <= cfg.pinza_abierta_mm - cfg.margen_cierre_mm
+    lado_cierre, giro_lado, cabe, motivo_cabe = _lado_de_cierre(cfg, largo, ancho)
     z_ap = pose.z_tapa_mm + cfg.aproximacion_mm      # alturas de las PUNTAS de los dedos, no del TCP
     z_ag_ideal = pose.z_tapa_mm - cfg.profundidad_mm
     z_ag = max(z_ag_ideal, z_cinta + cfg.holgura_cinta_mm)
-    base = pose.yaw_deg + (90. if ancho > largo + 1e-9 else 0.) + cfg.desfase_yaw_deg
+    base = pose.yaw_deg + giro_lado + cfg.desfase_yaw_deg
     m = pose.modulo_yaw
     cands = sorted({round((base + k * m + 180) % 360 - 180, 6) for k in range(-4, 5)}, key=abs)[:360 // m]
     primero = None
-    for yaw in cands:
-        for inc in cfg.inclinaciones_deg:
-            rpy = orientacion_tcp(cfg, yaw, x, y, inc)
-            p_ap, p_ag = ((*tcp_para_puntas(cfg, x, y, z, rpy), *rpy) for z in (z_ap, z_ag))
-            ok_ap, v_ap = resolver_ik(list(p_ap))
-            ok_ag, v_ag = resolver_ik(list(p_ag)) if ok_ap else (False, 'no evaluada: la aproximación no es alcanzable')
-            ag = Agarre(p_ap, p_ag, bool(ok_ap), bool(ok_ag), str(v_ap), str(v_ag), cabe, float(lado_menor), inc,
-                        float(rpy[2]), z_ag > z_ag_ideal)
-            if ag.alcanzable:
-                return ag
-            primero = primero or ag
+    for yaw, inc in _pares_yaw_inc(cfg, cands, x, y):
+        rpy = orientacion_tcp(cfg, yaw, x, y, inc)
+        p_ap, p_ag = ((*tcp_para_puntas(cfg, x, y, z, rpy), *rpy) for z in (z_ap, z_ag))
+        ok_ap, v_ap = resolver_ik(list(p_ap))
+        ok_ag, v_ag = resolver_ik(list(p_ag)) if ok_ap else (False, 'no evaluada: la aproximación no es alcanzable')
+        aviso = _aviso_entrada(cfg, cands, yaw, inc, x, y)
+        ag = Agarre(p_ap, p_ag, bool(ok_ap), bool(ok_ag), str(v_ap), str(v_ag), cabe, float(lado_cierre), inc,
+                    float(rpy[2]), z_ag > z_ag_ideal, aviso, motivo_cabe)
+        if ag.alcanzable:
+            return ag
+        primero = primero or ag
     return primero
+
+
+INCLINACION_C_DEG = 45.   # desde aquí (con inclinar_sobre_dedos) la pinza va «en C» y importa por dónde entra
+
+
+def _ang_entrada(cfg, yaw, x, y, inc):
+    """Ángulo (°) entre la dirección horizontal de entrada de la pinza (proyección del eje z de la herramienta) y la
+    radial base→caja."""
+    z = _rpy_a_R(*orientacion_tcp(cfg, yaw, x, y, inc))[:, 2]
+    if math.hypot(z[0], z[1]) < 1e-9:
+        return 0.
+    return abs(_dist_ang(math.degrees(math.atan2(z[1], z[0])), math.degrees(math.atan2(y, x))))
+
+
+def _orden_entrada(cfg, cands, x, y, inc):
+    """cands reordenados por cercanía de la entrada a la radial; a igualdad (180°: misma entrada) el de antes."""
+    return sorted(cands, key=lambda yw: round(_ang_entrada(cfg, yw, x, y, inc), 3))
+
+
+def _pares_yaw_inc(cfg, cands, x, y):
+    """(yaw, inclinación) en orden de prueba: yaw por fuera, inclinación por dentro. Con inclinar_sobre_dedos, las
+    inclinaciones >= 45° ocupan los mismos lugares pero con los yaw ordenados por la entrada más radial."""
+    pares = [(yw, inc) for yw in cands for inc in cfg.inclinaciones_deg]
+    if not cfg.inclinar_sobre_dedos:
+        return pares
+    for inc in {i for i in cfg.inclinaciones_deg if abs(i) >= INCLINACION_C_DEG}:
+        lugares = [k for k, (_, i) in enumerate(pares) if i == inc]
+        for k, yw in zip(lugares, _orden_entrada(cfg, cands, x, y, inc)):
+            pares[k] = (yw, inc)
+    return pares
+
+
+def _aviso_entrada(cfg, cands, yaw, inc, x, y):
+    """Texto de aviso si el giro elegido hace entrar la pinza de costado (último recurso), '' si no."""
+    if not cfg.inclinar_sobre_dedos or abs(inc) < INCLINACION_C_DEG:
+        return ''
+    mejor = min(_ang_entrada(cfg, yw, x, y, inc) for yw in cands)
+    ang = _ang_entrada(cfg, yaw, x, y, inc)
+    if ang <= mejor + 1.:
+        return f'la pinza entra a {ang:.0f}° de la radial: esta forma no permite otro giro' if ang > INCLINACION_C_DEG + 1. else ''
+    return (f'la pinza entra de COSTADO ({ang:.0f}° respecto de la radial desde el robot; lo normal es {mejor:.0f}°): '
+            'los giros que entran desde el robot no tienen IK o saltan demasiado')
 
 
 def crear_resolver_ik(referencia_grados, tool='tcp'):

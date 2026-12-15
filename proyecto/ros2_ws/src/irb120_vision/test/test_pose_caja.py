@@ -241,7 +241,7 @@ class AgarreTest(unittest.TestCase):
                 np.testing.assert_allclose(np.mean(puntas, 0)[:2], (300., 100.), atol=1e-3)   # centradas en la caja
 
     def test_cabe_en_la_pinza(self):
-        for lado, esperado in ((49., False), (49.5, True), (50., True), (58., True), (58.5, False), (60., False)):
+        for lado, esperado in ((49., False), (49.5, False), (49.99, False), (50., True), (58., True), (58.5, False), (60., False)):
             ag = objetivo_agarre(pose_de(dims=(70., lado, 50.), mod=180), ConfigAgarre(), IKFalso())
             self.assertEqual(ag.cabe_en_pinza, esperado, lado)
             self.assertEqual(ag.ancho_cierre_mm, lado)
@@ -295,7 +295,7 @@ class BloqueoTest(unittest.TestCase):
         for clave, kw in casos.items():
             self.assertTrue(any(clave in m for m in self.motivos(**kw)), clave)
         self.assertTrue(any('no cabe' in m for m in self.motivos(
-            agarre=objetivo_agarre(pose_de(dims=(50., 40., 50.), mod=180), ConfigAgarre(), IKFalso()))))
+            agarre=objetivo_agarre(pose_de(dims=(45., 40., 50.), mod=180), ConfigAgarre(), IKFalso()))))  # ni el ancho ni el largo caben
         self.assertTrue(any('alcanzable' in m for m in self.motivos(agarre=objetivo_agarre(self.pose, ConfigAgarre(), IKFalso(nunca=True)))))
 
 
@@ -358,7 +358,9 @@ class SesionTest(unittest.TestCase):
     def test_sin_bloqueos_con_calibracion_medida_y_referencia(self):
         with TemporaryDirectory() as d:
             ref = cv2.cvtColor(FuenteFalsa().img, cv2.COLOR_BGR2GRAY)
-            s = self.sesion(d, calibrar(puntos_ruidosos(), Z_CINTA, Z_CAM, camara_xy_mm=ANCLA), ref)
+            # robusta=False: esta prueba es del camino de pose clásico; la pose robusta (consenso de 10 medidas, fondo) se prueba
+            # en test_pose_robusta.py
+            s = self.sesion(d, calibrar(puntos_ruidosos(), Z_CINTA, Z_CAM, camara_xy_mm=ANCLA), ref, robusta=False)
             snap = self.correr(s, lambda n: n['pose'] is not None and n['decision'].get('detenido') and n['movimiento'] is not None)
             self.assertEqual(snap['motivos'], (), snap['motivos'])
             self.assertTrue(snap['listo'])

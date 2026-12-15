@@ -13,6 +13,17 @@ CFG = PC.ConfigAgarre(inclinaciones_deg=(30,), desfase_dedos_mm=(-0.03, 1.71), i
 CFG_PERFIL = PC.ConfigAgarre(inclinaciones_deg=(0, 15, 30, 35, 45), desfase_dedos_mm=(-0.03, 1.71),
                              inclinar_sobre_dedos=True)
 Q_PREVIA = [11.022, 27.026, -39.677, 0.076, 72.612, 55.053]     # un paso de p3_aprox
+# 15/12: el perfil real pasó a 75° y a la caja de 90 mm de alto; estas pruebas fijan la configuración vieja (cubo de 50 mm,
+# inclinaciones 0-45°) con un perfil de prueba explícito.
+_PERFIL_VIEJO = Path(tempfile.mkdtemp()) / 'perfil.yaml'
+_PERFIL_VIEJO.write_text('agarre:\n  inclinaciones_deg: [0, 15, 30, 35, 45]\n  desfase_dedos_mm: [-0.03, 1.71]\n  inclinar_sobre_dedos: true\n',
+                         encoding='utf-8')
+
+
+def _main(argv):
+    return P.main(list(argv) if '--perfil' in argv else [*argv, '--perfil', str(_PERFIL_VIEJO)])
+
+
 CELDA = {'pinza': {'senal': None, 'valor_cerrar': 1}, 'posturas': {'dejar': None, 'fuera_de_zona': None}}
 
 
@@ -183,7 +194,7 @@ class TestSoloAprox(unittest.TestCase):
         import json
         import tempfile
         from pathlib import Path
-        from irb120_vision.proponer_retiro import main
+        main = _main
         base = ['--x', '532.9', '--y', '93.3', '--yaw', '-15', '--aprox-mm', '60', '--inclinacion', '30',
                 '--desde', '0', '0', '0', '0', '0', '0']
         with tempfile.TemporaryDirectory() as d:
@@ -261,7 +272,7 @@ class InclinacionComun(unittest.TestCase):
         for extra in (['--aprox-mm', '60', '--solo-aprox'], ['--aprox-mm', '25']):
             err = io.StringIO()
             with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(P.main(['--x', '532.5', '--y', '93.2', '--yaw', '-15', *extra]), 0)
+                self.assertEqual(_main(['--x', '532.5', '--y', '93.2', '--yaw', '-15', *extra]), 0)
             salida.append(next(l for l in err.getvalue().splitlines() if l.startswith('inclinación común')))
         self.assertEqual(salida[0], salida[1])
 
@@ -293,7 +304,7 @@ class Partida(unittest.TestCase):
         import io
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            r = P.main(['--x', '532.9', '--y', '93.3', '--yaw', '-15', '--desde', *['0'] * 6, '--q-previa', *['0'] * 6])
+            r = _main(['--x', '532.9', '--y', '93.3', '--yaw', '-15', '--desde', *['0'] * 6, '--q-previa', *['0'] * 6])
         self.assertEqual(r, 1)
         self.assertIn('incompatibles', err.getvalue())
 
@@ -343,7 +354,7 @@ class DesdeUltima(unittest.TestCase):
         ruta = self._archivo([{'fecha': 'f', 'id': 'a', 'resultado': 'llegada', 'ejes': Q_PREVIA}])
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            r = P.main(['--x', '513.5', '--y', '101.3', '--yaw', '-44', '--desde-ultima', '--resultados', str(ruta),
+            r = _main(['--x', '513.5', '--y', '101.3', '--yaw', '-44', '--desde-ultima', '--resultados', str(ruta),
                         '--inclinacion', '30', '--solo-aprox'])
         self.assertEqual(r, 0, err.getvalue())
         self.assertIn('--desde-ultima', err.getvalue())
@@ -355,7 +366,7 @@ class DesdeUltima(unittest.TestCase):
         q0 = [-0.789, 0.151, -1.289, 3.086, -0.2, -1.11]           # leído el 13/12 «en cero»
         out, ruta = io.StringIO(), self._archivo([{'fecha': 'f', 'id': 'l', 'resultado': 'leido', 'ejes': q0}])
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(P.main(['--x', '532.5', '--y', '93.2', '--yaw', '-15', '--aprox-mm', '60', '--solo-aprox',
+            self.assertEqual(_main(['--x', '532.5', '--y', '93.2', '--yaw', '-15', '--aprox-mm', '60', '--solo-aprox',
                                      '--desde-ultima', '--resultados', str(ruta)]), 0)
         p = json.loads(out.getvalue().splitlines()[0])
         self.assertEqual(p['partida'], q0)
@@ -369,8 +380,8 @@ class DesdeUltima(unittest.TestCase):
         ruta, err = self._archivo(cerrada), io.StringIO()
         orden = ['--x', '513.5', '--y', '101.3', '--yaw', '-44', '--inclinacion', '30', '--desde-ultima', '--resultados', str(ruta)]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-            self.assertEqual(P.main(orden), 1)
-            self.assertEqual(P.main(orden + ['--pinza-vacia']), 0)
+            self.assertEqual(_main(orden), 1)
+            self.assertEqual(_main(orden + ['--pinza-vacia']), 0)
         self.assertIn('CERRADA', err.getvalue())
 
     def test_incompatible_con_desde_y_q_previa(self):
@@ -379,7 +390,7 @@ class DesdeUltima(unittest.TestCase):
         for otro in (['--desde', *['0'] * 6], ['--q-previa', *['0'] * 6]):
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
-                r = P.main(['--x', '513.5', '--y', '101.3', '--yaw', '-44', '--desde-ultima', *otro])
+                r = _main(['--x', '513.5', '--y', '101.3', '--yaw', '-44', '--desde-ultima', *otro])
             self.assertEqual(r, 1)
             self.assertIn('incompatible', err.getvalue())
 
@@ -444,7 +455,7 @@ class Devolver(unittest.TestCase):
         import io
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            r = P.main(['--x', '513.5', '--y', '101.3', '--yaw', '-44', '--devolver', '--solo-aprox'])
+            r = _main(['--x', '513.5', '--y', '101.3', '--yaw', '-44', '--devolver', '--solo-aprox'])
         self.assertEqual(r, 1)
         self.assertIn('--solo-aprox', err.getvalue())
 

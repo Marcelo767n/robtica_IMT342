@@ -10,6 +10,6 @@ centro_mm: [532.0771275687478, 349.63385653429464, 850.32134422237]
 rms_px: 0.8592035802299358
 n_puntos: 12
 k1_libre: false
-z_cinta_mm: 295.0
+z_cinta_mm: 255.0
 fecha: '2026-12-13T14:33:26'
 origen: aruco_auto

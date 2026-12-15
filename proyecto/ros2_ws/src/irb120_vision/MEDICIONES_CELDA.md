@@ -459,3 +459,17 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **PENDIENTE medir la abertura con DO7 = 0:** el 9/12 se midieron 60 mm (5 mm por lado); el 12/12 se anotó ~1 mm por lado, pero ese día la
   pinza no respondía a las salidas. No se sabe cuál vale.
 - Cola: `partida` (±1°), llegada (0,5°), DO7 física y Ctrl-C sin reofrecer. Agarre: `--devolver`, `--desde-ultima`. Pruebas: 1019 en verde.
+
+### 15/12 (mesa, sin mover el robot): altura de la cinta corregida, cajas de 90 mm y luz nueva
+- **La cinta está a Z ≈ 255, no 295.** El 295 salió de «tapa 345 − 50 mm» suponiendo un cubo. Las fotos del 13/12, con la cinta a 255, dan
+  cajas de 88–90 mm de alto y 50–51 mm de lado; con 295 dan lados de 47. El ArUco 3, pegado en el cartón de la CW, medía 260. La **tapa a 345** la
+  tocó el robot el 12/12. PENDIENTE confirmar la cinta con la pinza. `perfil.yaml: cinta_z_mm: 255`.
+- **Cajas de trabajo:** 50 × 50 × 90 mm (usuario). La negra nueva con marco blanco midió 51 × 52 mm (escala del ArUco 5).
+- **Luz nueva:** con exposición 70 se quemaba el 66 % de la imagen; con exposición 20 y ganancia 20, el 4 %.
+- **`tapa_marco.py`:** mide los bordes interior y exterior del marco de la tapa. Ráfaga real `nueva_negra_borde_blanco`: 100 de 100 cuadros
+  válidos, rango 0,06 mm y 0,1° con la caja quieta (repetibilidad, no exactitud). Con la calibración vieja la rechaza: las esquinas no dan 90°.
+- **Color con el fondo nuevo:** negro 100/100 y vacía 100/100. Falta probar blanca y no segura con esta luz. Caja negra **sin marco**: la posición
+  todavía no se confirma (PENDIENTE).
+- **La calibración cámara–base no vale:** cámara y ArUco cambiaron de sitio. Solo se lee el ID 5; el de la izquierda lo cruza una varilla y el de
+  abajo está arrugado.
+- **Agarre C:** 75° siempre, dedos paralelos a dos caras. Solo simulación. La altura de la varilla (288) es estimada: medirla antes de bajar.
