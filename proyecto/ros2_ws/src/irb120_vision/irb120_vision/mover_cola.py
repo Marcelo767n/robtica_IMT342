@@ -254,6 +254,18 @@ class Real:
         if r not in ('si', 'sí'):
             print('No se arrancó. Sin servidor no se puede mover.')
             return
+        if st.get('ctrlstate') != 'motoron':      # 15/12: antes la cola se cerraba con un error si faltaba Motors On
+            print('MOTORES APAGADOS: pulsa el botón Motors On del controlador (espero 2 min)...')
+            for _ in range(240):
+                time.sleep(0.5)
+                with self.m.lock:
+                    st = self.m.status()
+                if st.get('ctrlstate') == 'motoron':
+                    print('Motores encendidos ✔')
+                    break
+            else:
+                print('Los motores siguen apagados: no se arrancó RAPID. Pulsa Motors On y vuelve a abrir la cola.')
+                return
         with self.m.lock:
             self.m.start_server(echo=print)
         print('RAPID arrancado: pulsa «Iniciar» en el FlexPendant (tienes 120 s).')
