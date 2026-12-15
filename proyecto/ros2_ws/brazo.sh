@@ -25,6 +25,7 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
 
   PREPARAR
     ./brazo.sh enlace          cable, IP de la PC, ping y puerto RWS (no pide contraseña)
+    ./brazo.sh diagnostico-irc5  SOLO LECTURA: motores, modo, RAPID y eventos del IRC5 (cuentarrevoluciones, batería SMB)
     ./brazo.sh estado          modo, motores, RAPID, módulo y ángulos; dice qué FALTA
     ./brazo.sh eventos         estado + puntero de programa + últimos mensajes del FlexPendant (solo lectura)
     ./brazo.sh respaldar       copia los módulos RAPID del robot a rapid/respaldo_controlador/ (solo lectura)
@@ -486,6 +487,9 @@ case "$cmd" in
   terminal) run rws_mover interactivo --host "$host" "$@" ;;
   arrancar) run rws_mover arrancar --host "$host" "$@" ;;
   eventos)  run rws_mover eventos --host "$host" "$@" ;;
+  diagnostico-irc5)
+    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_control.diagnostico_irc5 --host "$host" "$@" ;;
   mover)
     [[ $# -gt 0 ]] || { echo 'Uso: ./brazo.sh mover j6 +5   |   mover j3= 20   |   mover abs J1 J2 J3 J4 J5 J6'; exit 2; }
     run rws_mover mover "$@" --host "$host" ;;
@@ -564,6 +568,7 @@ case "$cmd" in
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero_api.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero_hito2.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_tablero_control.py' \
+      && "$py" -m unittest discover -s src/irb120_control/test -p 'test_diagnostico_irc5.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_egm*.py' \
       && "$py" -m unittest discover -s src/irb120_control/test -p 'test_vision_seguimiento.py' \
       && (source /opt/ros/jazzy/setup.bash && "$py" -m unittest discover -s src/irb120_vision/test -p 'test_*.py') ;;

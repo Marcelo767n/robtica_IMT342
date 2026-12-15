@@ -54,7 +54,17 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
 - Arrancar la mesa: panel en AUTO (no FORZADO), «Falla: sin caja» ≥ 20000 ms, soltar la emergencia, **después**
   RESET y luego marcha. Sin probar: negra, no segura, cíclico (CX), `brazo celda` con ROS y el robot. La tabla de
   E/S exportada en `plc_s7_1200/bloques_tia_2026-12-08` tiene direcciones viejas: no cargarla al PLC.
-## Estado al 13 de diciembre de 2026 (lo último; el 12/12 sigue abajo)
+## Estado al 15 de diciembre de 2026 (empezar por aquí)
+
+- **Próxima sesión: probar el brazo con la cámara.** Guion, qué está probado y dónde está cada cosa:
+  [docs/PROMPT_NUEVA_SESION_BRAZO.md](docs/PROMPT_NUEVA_SESION_BRAZO.md). El robot aún no agarró nunca el cubo.
+- **Bloqueo del robot (13/12) sin confirmar que esté resuelto:** cuentarrevoluciones mal contados. Primero
+  `./brazo.sh diagnostico-irc5` (solo lectura), marcas de los 6 ejes a la vista y verificación en alto con `--solo-aprox`.
+- **Tablero web = centro de control** (`./brazo.sh tablero --demo --sin-ros` | `--real`, http://127.0.0.1:8095): Celda, Control
+  (servicios y calibración de la cámara), Gemelo, Transformadas, Hito 2, Estudio, HMI y Diario. No mueve el robot. Probado en demo
+  y con la visión simulada; falta con robot, PLC y cámara reales. Código: `ros2_ws/src/irb120_control/irb120_control/tablero/`.
+
+## Estado al 13 de diciembre de 2026 (el 12/12 sigue abajo)
 
 - **Visión CW industrial (en vivo, mesa real):** presencia contra la CW vacía (`fondo_cw.png`, botón «Fondo: CW vacía»),
   lo que no es negro ni blanco = `no_seguro`, decisión enganchada hasta que se vacía, geometría solo con el color de la
@@ -63,9 +73,9 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
 - **Pinza = DO7** (DeviceNet/d652): 1 cierra, 0 abre; ya en `celda_profinet.yaml`.
 - **Robot: BLOQUEADO por cuentarrevoluciones mal contados** (batería del SMB con fallo 38215; no apagar el controlador).
   Mañana: alinear las marcas de los 6 ejes con precisión, actualizar, y verificar con la cámara:
-  `./brazo.sh vision-proponer-retiro --x X --y Y --yaw G --aprox-mm 60 --desde 0 0 0 0 0 0 --escribir
-  ../salidas/vision/sesion_cw/cola_movimientos.jsonl` (solo la primera propuesta, «aprox»): la pinza debe verse en la
-  cámara 60 mm sobre el cubo. Recién entonces las bajadas de 5 mm, DO7 = 1 y subir. Faltan también `dejar` y
+  `./brazo.sh vision-proponer-retiro --x X --y Y --yaw G --aprox-mm 60 --solo-aprox --desde 0 0 0 0 0 0 --escribir
+  ../salidas/vision/sesion_cw/cola_movimientos.jsonl` (sin `--solo-aprox` escribe también todas las bajadas): la pinza debe
+  quedar 60 mm sobre el cubo, a la vista. Recién entonces las bajadas de 5 mm, DO7 = 1 y subir. Faltan también `dejar` y
   `fuera_de_zona`/espera visible en la cámara.
 
 ## Estado al 12 de diciembre de 2026: visión + robot probados en la mesa; sistema final listo en simulación
@@ -105,7 +115,7 @@ TCP → IK, con números) y la bitácora con cifras
 - **Visión:** OpenCV clásico (sin YOLO, decidido por el usuario), PS Eye 640×480 a 50 fps, `balance_bgr
   [1.603, 1, 1.136]`. El detector ignora lo blanco pequeño y fijo de la foto de referencia (sensor de CW). El soporte de la
   cámara se movió 4 veces el 12/12: los ArUco lo resuelven, pero hay que fijarlo.
-- **PENDIENTE (mesa real):** la pinza no abre ni cierra desde el robot (DO0–DO15 de la d652 escritas sin efecto en el
+- **PENDIENTE (mesa real; la pinza quedó RESUELTA el 13/12: es DO7):** la pinza no abre ni cierra desde el robot (DO0–DO15 de la d652 escritas sin efecto en el
   aire, pero solo se leyó el valor LÓGICO). Un documento compartido dice que es **DO7**: primero
   `brazo pinza diagnostico --senal DO7 --red DeviceNet --dispositivo d652` (valor físico y estado de la unidad); ver
   [compartidos/REVISION_Integracion_ABB_TIA_Vision.md](compartidos/REVISION_Integracion_ABB_TIA_Vision.md); postura `dejar` y zona prohibida; 4.º ArUco donde el

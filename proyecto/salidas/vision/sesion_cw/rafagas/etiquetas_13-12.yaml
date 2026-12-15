@@ -1,0 +1,22 @@
+# Etiquetas por rangos de cuadros (inclusive) de las ráfagas crudas del 13/12 (10 cuadros/s, 100 por ráfaga),
+# guardadas en <checkout principal>/proyecto/salidas/vision/sesion_cw/rafagas/<nombre>/cuadro_*.png.
+# Etiquetadas por Claude mirando un cuadro de cada 10; los bordes de cada rango se recortaron ~3 cuadros.
+# Verdad esperada: vacia → nada; negro → negro; blanco → blanco; color/objeto → no_seguro;
+# mano → cualquier cosa MENOS negro/blanco (la mano se mueve; no debe decidir un color).
+# Cuadros no listados: transición, no se evalúan.
+20261213_133408_mesa_01: [[0, 65, blanco], [70, 77, mano], [82, 99, blanco]]
+20261213_133418_mesa_02: [[0, 74, blanco], [80, 87, mano], [92, 99, vacia]]
+20261213_133429_mesa_03: [[0, 99, vacia]]
+20261213_133439_mesa_04: [[0, 44, vacia], [58, 75, mano], [82, 99, negro]]
+20261213_133450_mesa_05: [[0, 7, negro], [13, 52, mano], [60, 77, negro], [83, 99, mano]]
+20261213_133501_mesa_06: [[0, 65, negro], [70, 77, mano], [82, 99, negro]]
+20261213_133522_mesa_08: [[0, 74, negro], [80, 87, mano], [92, 99, negro]]
+20261213_133543_mesa_10: [[0, 27, mano], [33, 99, blanco]]
+20261213_133553_mesa_11: [[0, 37, blanco], [42, 66, mano], [72, 99, blanco]]
+20261213_133614_mesa_13: [[0, 99, mano]]
+20261213_133625_mesa_14: [[0, 45, mano], [52, 64, color], [68, 74, mano], [82, 99, color]]
+20261213_133635_mesa_15: [[0, 5, mano], [12, 44, color], [52, 77, mano], [82, 88, color], [93, 99, mano]]
+20261213_133646_mesa_16: [[0, 7, vacia], [20, 28, objeto], [40, 47, objeto], [52, 86, mano], [92, 99, objeto]]
+20261213_133656_mesa_17: [[0, 7, mano], [13, 99, vacia]]
+20261213_133707_mesa_18: [[0, 99, vacia]]
+20261213_140756_negro_girado_vivo: [[0, 99, negro]]   # cubo negro girado ~35°, caras laterales iluminadas (L 25–40)

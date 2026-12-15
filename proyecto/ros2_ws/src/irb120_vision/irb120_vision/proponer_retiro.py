@@ -47,10 +47,15 @@ def _buscar(relativa, base=None):
 
 
 def cargar_celda(ruta=None):
-    ruta = Path(ruta) if ruta else _buscar('irb120_control/config/celda_profinet.yaml', Path(__file__).resolve().parents[2])
+    # 15/12: antes la búsqueda se saltaba src/, no encontraba el YAML y devolvía {} en silencio: el agarre salía SIN abrir ni
+    # cerrar la pinza. Sin configuración no se propone nada.
+    ruta = Path(ruta) if ruta else _buscar('irb120_control/config/celda_profinet.yaml')
     if ruta is None or not Path(ruta).exists():
-        return {}
-    return (yaml.safe_load(Path(ruta).read_text(encoding='utf-8')) or {}).get('celda_profinet') or {}
+        raise ErrorPropuesta('no se encuentra celda_profinet.yaml (pinza y posturas): indícalo con --celda')
+    celda = (yaml.safe_load(Path(ruta).read_text(encoding='utf-8')) or {}).get('celda_profinet')
+    if not isinstance(celda, dict):
+        raise ErrorPropuesta(f'{ruta} no tiene la sección celda_profinet')
+    return celda
 
 
 def cargar_agarre(ruta=None, avisos=None):
@@ -207,6 +212,9 @@ def proponer(x, y, yaw, *, z_cinta=295., z_tapa=345., lado=50., aprox_mm=25., pa
         q_obj = posturas.get(etapa)
         if q_obj is None:
             avisos.append(f'PENDIENTE: postura {etapa} (celda_profinet.yaml → posturas.{etapa} es null): sin etapa «{etapa}»')
+            if etapa == 'dejar':       # con la caja todavía agarrada no se propone ir a otra postura
+                avisos.append('sin «dejar» tampoco se propone «fuera_de_zona»: el brazo termina arriba, con la caja agarrada')
+                break
             continue
         if not (isinstance(q_obj, list) and len(q_obj) == 6):
             raise ErrorPropuesta(f'posturas.{etapa} debe ser una lista de 6 ángulos')
@@ -296,6 +304,8 @@ def main(argv=None):
     ap.add_argument('--escribir', type=Path, metavar='RUTA', help='agrega las propuestas a este cola_movimientos.jsonl')
     ap.add_argument('--desde', type=float, nargs=6, metavar=('J1', 'J2', 'J3', 'J4', 'J5', 'J6'),
                     help='antepone un traslado en tramos de 25° desde esta postura (p. ej. 0 0 0 0 0 0) hasta la aproximación')
+    ap.add_argument('--solo-aprox', action='store_true',
+                    help='solo la aproximación (verificación en alto): sin bajadas, cierre ni subida')
     a = ap.parse_args(argv)
     avisos = []
     try:
@@ -313,6 +323,8 @@ def main(argv=None):
                          cerrar_con=a.cerrar_con, pausa_s=a.pausa_s, prefijo=a.prefijo, avisos=avisos)
         if a.desde is not None:
             anteponer_traslado(props, a.desde, piso=a.z_tapa + 40.)
+        if a.solo_aprox:
+            props = props[:1]
         if a.escribir:
             escribir(a.escribir, props)
     except (ErrorPropuesta, ValueError) as exc:

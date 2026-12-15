@@ -154,6 +154,48 @@ class TestTraslado(unittest.TestCase):
             anteponer_traslado(props, [0, 0, 0, 0, 0, 0], piso=700.)
 
 
+class TestCeldaReal(unittest.TestCase):
+    """15/12: el YAML real no se encontraba y el agarre salía sin pasos de pinza."""
+
+    def test_encuentra_el_yaml_y_la_pinza(self):
+        from irb120_vision.proponer_retiro import cargar_celda
+        c = cargar_celda()
+        self.assertEqual((c['pinza']['senal'], c['pinza']['valor_cerrar']), ('DO7', 1))
+
+    def test_yaml_ausente_se_rechaza(self):
+        from irb120_vision.proponer_retiro import ErrorPropuesta, cargar_celda
+        with self.assertRaises(ErrorPropuesta):
+            cargar_celda('/no/existe.yaml')
+
+    def test_abre_antes_cierra_abajo_y_no_se_va_con_la_caja(self):
+        from irb120_vision.proponer_retiro import cargar_celda, proponer
+        celda = cargar_celda()
+        celda['posturas'] = {'dejar': None, 'fuera_de_zona': [0, 0, 0, 0, 30, 0]}
+        props = proponer(532.9, 93.3, -15., cfg=_cfg_traslado(), celda=celda)
+        self.assertEqual(props[0]['secuencia'][0]['pinza'], {'senal': 'DO7', 'valor': 0})
+        etapas = [p['id'].split('_')[-1] for p in props]
+        self.assertEqual(etapas[-2:], ['cerrar', 'subir'])
+        self.assertEqual(props[-2]['secuencia'][0]['pinza'], {'senal': 'DO7', 'valor': 1})
+
+
+class TestSoloAprox(unittest.TestCase):
+    def test_solo_escribe_la_aproximacion(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from irb120_vision.proponer_retiro import main
+        base = ['--x', '532.9', '--y', '93.3', '--yaw', '-15', '--aprox-mm', '60', '--inclinacion', '30',
+                '--desde', '0', '0', '0', '0', '0', '0']
+        with tempfile.TemporaryDirectory() as d:
+            uno, todo = Path(d) / 'uno.jsonl', Path(d) / 'todo.jsonl'
+            self.assertEqual(main([*base, '--solo-aprox', '--escribir', str(uno)]), 0)
+            self.assertEqual(main([*base, '--escribir', str(todo)]), 0)
+            ids = [json.loads(x)['id'] for x in uno.read_text().splitlines()]
+            self.assertEqual(len(ids), 1)
+            self.assertTrue(ids[0].endswith('_aprox'))
+            self.assertGreater(len(todo.read_text().splitlines()), 10)
+
+
 def _cfg_traslado():
     from irb120_vision import pose_caja as PC
     return PC.ConfigAgarre(**{**PC.ConfigAgarre().__dict__, 'inclinaciones_deg': (30.,)})

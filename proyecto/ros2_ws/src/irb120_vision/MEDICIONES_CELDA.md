@@ -420,8 +420,8 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   ni cables. **Cubo negro girado** (caras laterales iluminadas, L 25–40, fracción negra 0,57): se acepta por su núcleo
   negro macizo ≥ 2500 px sin color vivo pegado → ráfaga real girada 100 % negro, 0 cambios.
 - **Recalibraciones ArUco** que mueven la CW < 1 mm ya no se aplican (el soporte vibra ~3 px y cada una borraba la pose).
-- **Ráfagas reales etiquetadas** (`salidas/vision/sesion_cw/rafagas/`, 16 × 100 cuadros; etiquetas por rangos en el yaml
-  del worktree de Claude): vacía 98,6 %, negro 96,7 %, blanco 100 %, color/objeto 100 % no_seguro, 0 negro/blanco falsos
+- **Ráfagas reales etiquetadas** (`salidas/vision/sesion_cw/rafagas/`, 16 × 100 cuadros; etiquetas en
+  `etiquetas_13-12.yaml`): vacía 98,6 %, negro 96,7 %, blanco 100 %, color/objeto 100 % no_seguro, 0 negro/blanco falsos
   fuera de «mano» y 0 cambios de decisión con el objeto quieto. Pose en vivo con el cubo quieto: X 532,5 ± 0,3,
   Y 93,2 ± 0,1 mm, yaw −15°.
 - **Pinza: DO7 (DeviceNet/d652, dirección 10).** Diagnóstico: `not simulated`, `phstate=valid`, unidad `running`. Con la
@@ -436,3 +436,10 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   exactamente las marcas de los 6 ejes (margen ≈ ½ vuelta de motor) y actualizar; luego verificación en alto.
 - **Cola:** un «si» tecleado con la cola en espera confirmó la propuesta siguiente; ahora `mover_cola.preguntar` descarta
   lo tecleado antes de cada pregunta (una respuesta «sisi» no mueve nada).
+
+### 15/12: revisión del generador de agarre (sin robot)
+- `proponer_retiro.cargar_celda` buscaba mal la ruta de `celda_profinet.yaml` y devolvía vacío en silencio: las propuestas salían
+  sin abrir ni cerrar la pinza. Corregido: sin configuración se rechaza, y una prueba exige DO7 en la secuencia.
+- `--solo-aprox` para la verificación en alto (antes `--escribir` agregaba también las bajadas). Sin postura `dejar` ya no se
+  propone `fuera_de_zona` con la caja agarrada.
+- `brazo diagnostico-irc5`: el diagnóstico de solo lectura que el 13/12 encontró el evento 20032.
