@@ -1,6 +1,7 @@
 /* Vista «Control»: servicios (lanzar/parar), cámara y calibración, evaluación del detector y diagnóstico de red/cámara.
    Todo dato se escribe con textContent. Las acciones son POST a /api/control/... con el token de la página y siempre
-   piden confirmación; NINGUNA mueve el robot, escribe la pinza ni carga programas al PLC. */
+   piden confirmación; ninguna mueve el robot SALVO el botón INICIAR (16/12, decisión del usuario): verifica todo y lanza la
+   presentación automática (la cola con sus comprobaciones). Ninguna carga programas al PLC. */
 (function () {
   'use strict';
   const ICONO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5"/></svg>';
@@ -47,6 +48,17 @@
 @media (max-width: 900px) { .ct .diag > div { grid-template-columns: 1fr; } }
 .ct td.n, .ct th.n { text-align: right; font-family: var(--mono); }
 .ct .enlaces { display: flex; gap: 14px; font-size: 12.5px; margin-bottom: 4px; } .ct .enlaces a { color: var(--acento-h); text-decoration: none; } .ct .enlaces a:hover { text-decoration: underline; }
+.ct-inicio { border: 2px solid var(--acento); border-radius: var(--radio); padding: 14px 16px; background: var(--sup); display: grid; gap: 10px; }
+.ct-inicio .fila { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.ct-inicio input[type=password] { width: 200px; padding: 6px 8px; border: 1px solid var(--borde-f); border-radius: var(--radio-s); background: var(--sup2); }
+.ct-inicio select { padding: 5px 8px; border: 1px solid var(--borde-f); border-radius: var(--radio-s); background: var(--sup2); }
+.ct-inicio .grande { font-size: 18px; padding: 10px 26px; font-weight: 600; }
+.ct-inicio .grande.ir { background: var(--ok); color: #fff; border-color: var(--ok); }
+.ct-inicio .grande.alto { background: var(--error); color: #fff; border-color: var(--error); }
+.ct-inicio .lista > div { display: grid; grid-template-columns: 22px minmax(200px, 1fr) minmax(150px, 1fr) 2fr; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--borde); font-size: 13px; }
+.ct-inicio .lista .ok::before { content: '✔'; color: var(--ok); } .ct-inicio .lista .aviso::before { content: '!'; color: var(--aviso); font-weight: 700; }
+.ct-inicio .lista .error::before { content: '✘'; color: var(--error); }
+.ct-inicio pre.reg { max-height: 300px; }
 `;
   function iniciar() {
     const T = window.Tablero;
@@ -247,7 +259,7 @@
       try {
         const est = await leer('estado'); S.ultimo = est;
         R.demo.hidden = !est.demo;
-        pintarServicios(est.servicios); pintarCamara(est); pintarDetector(est.detector);
+        pintarServicios(est.servicios); pintarCamara(est); pintarDetector(est.detector); sondearInicio(est.servicios);
         R.sesion.textContent = 'Sesión: ' + est.sesion;
         if (S.sinRespuesta) { S.sinRespuesta = false; if (R.msg.textContent === 'Sin respuesta del tablero…') mensaje(''); }
       } catch (e) { S.sinRespuesta = true; mensaje('Sin respuesta del tablero…', 'error'); }   // 14/12: se borra solo al volver
@@ -259,10 +271,11 @@
       if (!document.getElementById('ct-css')) { const s = document.createElement('style'); s.id = 'ct-css'; s.textContent = CSS; document.head.append(s); }
       const raiz = el('div', 'ct');
       raiz.append(el('h2', '', 'Control de la celda'));
-      const sub = el('p', 'sub', 'Lanza y vigila los servicios, calibra la cámara y comprueba la red desde aquí. Ninguna acción de esta vista mueve el robot. '); R.sesion = el('span'); sub.append(R.sesion);
+      const sub = el('p', 'sub', 'Lanza y vigila los servicios, calibra la cámara y comprueba la red desde aquí. Solo INICIAR mueve el robot. '); R.sesion = el('span'); sub.append(R.sesion);
       R.demo = el('p', 'sub', 'Modo demostración: la visión y los servicios reales no están en marcha, así que las acciones informarán que no están disponibles.'); R.demo.hidden = true;
       R.msg = el('div', 'ct-msg'); R.msg.hidden = true; R.msg.setAttribute('role', 'status'); R.msg.setAttribute('aria-live', 'polite');
       raiz.append(sub, R.demo, R.msg);
+      raiz.append(montarInicio());
       const enl = el('div', 'enlaces'); for (const [h, t] of [['#ct-servicios', 'Servicios'], ['#ct-camara', 'Cámara y calibración'], ['#ct-detector', 'Detector'], ['#ct-diag', 'Diagnóstico']]) { const a = el('a', '', t); a.href = h; a.addEventListener('click', (e) => { e.preventDefault(); const d = raiz.querySelector(h); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }); enl.append(a); }
       raiz.append(enl);
 
@@ -335,6 +348,58 @@
       }).catch(() => {});
       cont.append(raiz);
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.dibujando) terminarDibujo('Dibujo cancelado.'); });
+    }
+    /* ---------- INICIAR (16/12): verifica todo y lanza la presentación automática ---------- */
+    function montarInicio() {
+      const c = el('section', 'ct-inicio'); c.id = 'ct-inicio';
+      c.append(el('h3', '', 'Celda automática: INICIAR'));
+      c.append(el('p', 'sub', 'Verifica red, robot (RWS: módulo, AUTO, motores, RAPID), PLC, cámara y procesos; si todo está bien lanza el ciclo: '
+        + 'cámara con ArUco (o calibración rápida), vista CW, fondo y caja → recipiente SIN «si». El robot se mueve SOLO. '
+        + 'Parar el robot: Stop o paro de emergencia.'));
+      const f = el('div', 'fila');
+      R.clave = document.createElement('input'); R.clave.type = 'password'; R.clave.placeholder = 'contraseña RWS (no se guarda)'; R.clave.autocomplete = 'off';
+      R.vel = document.createElement('select'); for (const v of [10, 15, 20]) { const o = el('option', '', 'velocidad ' + v + ' %'); o.value = v; R.vel.append(o); }
+      const l = el('label', 'op'); R.conf = document.createElement('input'); R.conf.type = 'checkbox'; l.append(R.conf, document.createTextNode('CW vacía y nadie dentro del alcance del brazo'));
+      f.append(R.clave, R.vel, l); c.append(f);
+      const b = el('div', 'fila');
+      R.bVer = boton('Verificar', () => presentacion('verificar'));
+      R.bIni = boton('INICIAR', () => presentacion('iniciar'), 'grande ir');
+      R.bDet = boton('DETENER', () => presentacion('detener'), 'grande alto');
+      R.estadoIni = el('span', 'nota', '');
+      b.append(R.bVer, R.bIni, R.bDet, R.estadoIni); c.append(b);
+      R.lista = el('div', 'lista'); c.append(R.lista);
+      const d = el('details'); d.open = true; d.append(el('summary', '', 'Lo que hace (en vivo)')); R.regIni = el('pre', 'reg'); d.append(R.regIni); c.append(d);
+      R.sigIni = 0;
+      return c;
+    }
+    async function presentacion(acc) {
+      const cuerpo = { clave: R.clave.value, velocidad: Number(R.vel.value), confirmo: R.conf.checked };
+      let conf = null;
+      if (acc === 'iniciar') conf = '¿INICIAR la celda automática?\n\nEl robot se moverá SOLO, caja tras caja, a ' + R.vel.value + ' %.\nTen la mano en el Stop.';
+      if (acc === 'detener') conf = '¿Detener el programa? (El tramo en curso termina; para el robot al instante: Stop.)';
+      const j = await accion('presentacion/' + acc, cuerpo, conf, acc === 'verificar' ? 'Verificando todo…' : (acc === 'iniciar' ? 'Verificando e iniciando…' : 'Deteniendo…'));
+      if (acc !== 'detener') R.clave.value = acc === 'iniciar' && j && j.ok ? '' : R.clave.value;
+      if (j && j.items) pintarLista(j.items);
+    }
+    function pintarLista(items) {
+      R.lista.textContent = '';
+      for (const it of items) {
+        const d = el('div'); d.append(el('span', it.estado), el('b', '', it.titulo), el('span', 'dato', it.texto), el('span', 'nota', it.ayuda || ''));
+        R.lista.append(d);
+      }
+    }
+    async function sondearInicio(estado) {
+      const s = (estado || []).find((x) => x.id === 'presentacion');
+      const marcha = s && (s.estado === 'corriendo' || s.estado === 'iniciando');
+      R.estadoIni.textContent = s ? ((ESTADO[s.estado] || [s.estado])[0] + (s.pid ? ' · ' + mmss(s.segundos || 0) : '')) : '';
+      R.bIni.disabled = !!marcha; R.bDet.disabled = !marcha;
+      if (!s || (!marcha && s.estado === 'parado' && !R.sigIni)) return;
+      try {
+        const j = await leer('registro?id=presentacion&desde=' + R.sigIni);
+        const utiles = j.lineas.filter((x) => /\[ciclo\]|\[presentaci|AUTOM|FALTA|ERROR|RECHAZ|no lleg|LLEGADA: punta|Contrase|ServidorPC|Iniciar|calNN|^cal\d|Stop/.test(x));
+        if (utiles.length) { R.regIni.textContent += (R.regIni.textContent ? '\n' : '') + utiles.join('\n'); R.regIni.scrollTop = R.regIni.scrollHeight; }
+        R.sigIni = j.siguiente;
+      } catch (e) { /* se reintenta */ }
     }
     function div2(titulo, nota) { const d = el('div', 'cab'); d.append(el('h3', '', titulo), el('span', 'nota', nota)); return d; }
     function numero(min, max) { const i = document.createElement('input'); i.type = 'number'; i.min = min; i.max = max; i.step = 1; i.addEventListener('input', () => { i.dataset.sucio = '1'; }); return i; }

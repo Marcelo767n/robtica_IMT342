@@ -8,7 +8,16 @@ Laptop del brazo (la otra PC lleva TIA Portal). Todo en `~/Documentos/robtica_IM
 2. Controlador: llave en **AUTO**, **Motors ON**. Nadie dentro del alcance. **CW vacía**. Pieza verde del sensor en su sitio.
 3. Que se vean los **ArUco 0, 3 y 5**: limpios, sin tapar.
 
-## El comando
+## Con el panel (recomendado)
+
+```bash
+cd ~/Documentos/robtica_IMT342/proyecto/ros2_ws && ./brazo.sh tablero --real --sin-ros
+```
+
+http://127.0.0.1:8095 → **Control** → tarjeta «Celda automática»: contraseña RWS, velocidad, casilla «CW vacía y nadie dentro»,
+**Verificar** (lista ✔/!/✘) e **INICIAR**. «Lo que hace» muestra el ciclo en vivo. **DETENER** para el programa (el robot: Stop).
+
+## El comando (sin panel)
 
 ```bash
 cd ~/Documentos/robtica_IMT342/proyecto/ros2_ws && ./brazo.sh presentacion
@@ -20,7 +29,7 @@ cd ~/Documentos/robtica_IMT342/proyecto/ros2_ws && ./brazo.sh presentacion
   1. Ubica la cámara con los ArUco (segundos). Si no los ve, **calibra con el robot** en versión rápida (~1,5 min, CW vacía).
   2. Abre la vista CW (http://127.0.0.1:8091) y toma el fondo de la CW vacía.
   3. Espera una caja: **poner la caja y retirar la mano**; a los 3 s de quieta el robot verifica, baja, agarra, la lleva **alta**
-     hasta el recipiente, baja en vertical, suelta y vuelve al reposo. Sigue con la caja siguiente.
+     hasta el recipiente con la MUÑECA QUIETA, baja en vertical, suelta y vuelve al reposo. Sigue con la caja siguiente.
 - Velocidad: `--velocidad 15` por defecto (`--velocidad 10` más lento, máx. 30).
 
 **Parar:** Stop o paro de emergencia. Ctrl-C en la PC NO detiene el robot. Ante cualquier fallo (no llegó, pinza, rechazo) el ciclo

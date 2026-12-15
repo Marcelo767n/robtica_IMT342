@@ -439,6 +439,27 @@ class Control:
             return _err(400, 'parámetro inválido')
         return _err(404, 'ruta no encontrada')
 
+    def presentacion(self, accion, cuerpo):
+        """16/12: botón INICIAR. verificar → lista; iniciar → verifica y, si no hay errores, lanza el servicio con la contraseña
+        por stdin; detener → para el servicio (NO detiene el robot: Stop en el FlexPendant)."""
+        from . import presentacion_web as PW
+        if accion == 'detener':
+            return _ok(self.servicios.parar('presentacion') + ' — el robot se detiene con Stop en el FlexPendant.')
+        clave = cuerpo.get('clave') if isinstance(cuerpo.get('clave'), str) else ''
+        confirmo = cuerpo.get('confirmo') is True
+        vel = cuerpo.get('velocidad', 10)
+        if vel not in (10, 15, 20):
+            raise ErrorServicio('velocidad: 10, 15 o 20 %')
+        items, puede = PW.verificar(self, clave, confirmo)
+        if accion == 'verificar':
+            return _ok('Todo listo para iniciar.' if puede else 'Hay puntos por resolver (en rojo).', items=items, puede=puede)
+        if accion == 'iniciar':
+            if not puede:
+                return _json(409, {'ok': False, 'mensaje': 'No se inicia: resuelve los puntos en rojo.', 'items': items, 'puede': False})
+            msg = self.servicios.iniciar('presentacion', [f'v{vel}'], entrada=clave)
+            return _ok('INICIADO: ' + msg, items=items, puede=True)
+        return _err(404, 'acción desconocida')
+
     def post(self, ruta, cuerpo):
         try:
             if ruta.startswith('servicio/'):
@@ -447,6 +468,8 @@ class Control:
                 if not isinstance(sid, str):
                     raise ErrorServicio('falta el id del servicio')
                 if accion == 'iniciar':
+                    if sid == 'presentacion':
+                        raise ErrorServicio('La presentación se lanza con el botón INICIAR (arriba): verifica todo y pide la contraseña.')
                     ops = cuerpo.get('opciones') or []
                     if not isinstance(ops, list) or not all(isinstance(o, str) for o in ops):
                         raise ErrorServicio('opciones inválidas')
@@ -456,6 +479,8 @@ class Control:
                 if accion == 'reiniciar':
                     return _ok(self.servicios.reiniciar(sid))
                 return _err(404, 'acción desconocida')
+            if ruta.startswith('presentacion/'):
+                return self.presentacion(ruta.split('/', 1)[1], cuerpo)
             if ruta == 'vision/recalibrar_aruco':
                 return self._post_vision('/recalibrar_aruco')
             if ruta == 'vision/fondo_cw':

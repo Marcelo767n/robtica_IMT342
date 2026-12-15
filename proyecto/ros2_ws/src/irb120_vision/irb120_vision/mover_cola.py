@@ -627,6 +627,7 @@ def main(argv=None):
     ap.add_argument('--simulado', action='store_true', help='robot ficticio (ensayo sin red ni contraseña)')
     ap.add_argument('--pose-fija', type=float, nargs=3, metavar=('X', 'Y', 'YAW'), help='con --ciclo: caja fija en vez de la vista CW (ensayo)')
     ap.add_argument('--automatico', action='store_true', help='responde «si» sola (presentación); las comprobaciones siguen')
+    ap.add_argument('--clave-stdin', action='store_true', help='lee la contraseña RWS de la entrada estándar (tablero web)')
     ap.add_argument('--presentacion', action='store_true', help='automático + cámara (ArUco o calibración rápida) + vista CW + ciclo')
     args = ap.parse_args(argv)
     carpeta = args.perfil.resolve().parent
@@ -653,7 +654,11 @@ def main(argv=None):
         return 0
     import requests
     from requests.auth import HTTPDigestAuth
-    clave = getpass.getpass(f'Contraseña RWS de "{args.user}" (no se guarda): ')
+    if args.clave_stdin:
+        import sys
+        clave = sys.stdin.readline().rstrip('\n')
+    else:
+        clave = getpass.getpass(f'Contraseña RWS de "{args.user}" (no se guarda): ')
     robot = None
     try:
         with requests.Session() as s:

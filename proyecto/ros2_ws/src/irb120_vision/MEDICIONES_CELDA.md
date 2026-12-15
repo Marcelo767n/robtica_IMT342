@@ -558,3 +558,6 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   (Newton con la FK) para ir alto, bajar en vertical (XY ±0,3 mm) y subir. Probado con cajas a yaw −40/0/2,7/20/40: muñeca idéntica.
   (yaw −20: la verificación desde el reposo rechaza por 2 mm de piso de traslado; ya pasaba antes.) Las posturas fijas dejar/sobre_dejar
   quedan como respaldo de la secuencia del PLC.
+- **16/12, botón INICIAR del tablero** (vista Control): verifica IP, pings IRC5/PLC, cámara, RAM, procesos, RWS (módulo v4, AUTO, motores,
+  RAPID) y la casilla del operador; lanza el servicio `presentacion` con la contraseña por stdin (no se guarda). Probado sin robot ni
+  cámara: no deja iniciar y explica cada punto. Traspaso: `docs/TRASPASO_2026-12-16.md` (incluye el plan LSPB por EGM).

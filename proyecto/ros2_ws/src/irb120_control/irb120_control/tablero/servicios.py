@@ -34,7 +34,7 @@ class ErrorServicio(Exception):
 
 class Definicion:
     def __init__(self, id, nombre, descripcion, argv, url_salud=None, grupos=(), opciones=None, requisito=None,
-                 aviso='', robot=False, env=None):
+                 aviso='', robot=False, env=None, stdin=False):
         self.id, self.nombre, self.descripcion, self.argv = id, nombre, descripcion, list(argv)
         self.url_salud, self.grupos = url_salud, tuple(grupos)
         self.opciones = opciones or {}          # nombre → (etiqueta, [argumentos extra])  (lista blanca)
@@ -42,6 +42,7 @@ class Definicion:
         self.aviso = aviso                      # texto de la confirmación
         self.robot = robot                      # toca la celda del robot (confirmación reforzada)
         self.env = env or {}
+        self.stdin = stdin                      # recibe un texto por la entrada estándar al lanzar (p. ej. la contraseña RWS)
 
 
 # ------------------------------------------------------------------ rutas y perfil
@@ -130,6 +131,15 @@ def catalogo(ws=None, sesion=None, vision_url='http://127.0.0.1:8091'):
         [brazo, 'vision-aruco-vivo', '--perfil', str(perfil)], url_salud='http://127.0.0.1:8092/estado',
         grupos=('camara', 'aruco'), requisito=req_camara,
         aviso='Abre la cámara: no puede estar la visión real corriendo a la vez.')
+    py = os.environ.get('ROS_PY312') or str(pathlib.Path.home() / 'ros_py312' / 'bin' / 'python')
+    d['presentacion'] = Definicion(
+        'presentacion', 'Presentación automática', 'Cámara (ArUco o calibración rápida), vista CW, fondo y ciclo caja → recipiente SIN «si». '
+        'Se lanza con el botón INICIAR (verifica todo antes).',
+        [py, '-m', 'irb120_vision.mover_cola', '--perfil', str(perfil), '--modulo', 'v4', '--presentacion', '--clave-stdin'],
+        grupos=('camara', 'vision', 'celda', 'robot'), robot=True, stdin=True, requisito=req_camara,
+        opciones={f'v{v}': (f'velocidad {v} %', ['--velocidad', str(v)]) for v in (10, 15, 20)},
+        env={'PYTHONPATH': os.pathsep.join(str(ws / 'src' / x) for x in ('irb120_vision', 'irb120_control', 'irb120_conexion'))},
+        aviso='MUEVE EL ROBOT SOLO: usa el botón INICIAR de arriba.')
     return d
 
 
@@ -266,7 +276,7 @@ class Servicios:
             except OSError:
                 pass
 
-    def iniciar(self, sid, opciones=()):
+    def iniciar(self, sid, opciones=(), entrada=None):
         if sid not in self.defs:
             raise ErrorServicio(f'servicio desconocido: «{str(sid)[:40]}»', 404)
         d = self.defs[sid]
@@ -296,8 +306,12 @@ class Servicios:
             env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONUNBUFFERED='1')
             env.update(d.env)
             try:
-                popen = subprocess.Popen(d.argv + extra, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                popen = subprocess.Popen(d.argv + extra, stdin=subprocess.PIPE if d.stdin else subprocess.DEVNULL,
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          cwd=self.cwd, env=env, start_new_session=True, shell=False)
+                if d.stdin:                          # la contraseña va por la tubería: ni en argv, ni en el entorno, ni en el registro
+                    popen.stdin.write(((entrada or '') + '\n').encode())
+                    popen.stdin.close()
             except OSError as e:
                 raise ErrorServicio(f'No se pudo lanzar «{d.nombre}»: {e.strerror or type(e).__name__}', 500)
             p = _Proceso(d, popen, opciones, archivo)

@@ -54,7 +54,15 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
 - Arrancar la mesa: panel en AUTO (no FORZADO), «Falla: sin caja» ≥ 20000 ms, soltar la emergencia, **después**
   RESET y luego marcha. Sin probar: negra, no segura, cíclico (CX), `brazo celda` con ROS y el robot. La tabla de
   E/S exportada en `plc_s7_1200/bloques_tia_2026-12-08` tiene direcciones viejas: no cargarla al PLC.
-## Estado al 15 de diciembre de 2026 (empezar por aquí)
+## Estado al 16 de diciembre de 2026 (empezar por aquí)
+
+- Traspaso: [docs/TRASPASO_2026-12-16.md](docs/TRASPASO_2026-12-16.md). Uso: [docs/PRESENTACION_2026-12-16.md](docs/PRESENTACION_2026-12-16.md).
+- **Decisión del usuario (16/12): la celda corre automática, sin «si»**, con una sola confirmación al iniciar (botón INICIAR del
+  tablero o `./brazo.sh presentacion`). Las comprobaciones de la cola siguen y cualquier fallo detiene el ciclo.
+- Primer ciclo real con cámara hecho el 15/12 (con «si»). El modo automático, la ruta al recipiente con la muñeca quieta y la
+  calibración rápida solo se probaron en simulación. Pendiente: LSPB por EGM.
+
+## Estado al 15 de diciembre de 2026
 
 - **Próxima sesión: probar el brazo con la cámara.** Guion, qué está probado y dónde está cada cosa:
   [docs/PROMPT_NUEVA_SESION_BRAZO.md](docs/PROMPT_NUEVA_SESION_BRAZO.md). El robot aún no agarró nunca el cubo.
