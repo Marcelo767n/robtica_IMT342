@@ -89,6 +89,9 @@ class ParametrosCW:
     # núcleo negro macizo de al menos este tamaño sin partes de color vivo pegadas (piel, etiquetas). 0 = desactivado
     nucleo_negro_min_px: float = 2500
     vivo_croma_min: float = 30
+    # 15/12: cajas negras con MARCO blanco en la tapa: el marco parte la mancha negra en trozos. Se unen con un cierre de
+    # este diámetro (px, > ancho del marco en la imagen) y se suma el marco claro y sin color pegado a ellos. 0 = desactivado
+    marco_cierre_px: float = 15
 
     def __post_init__(self):
         for f in fields(self):
@@ -347,6 +350,19 @@ class DetectorCW:
         for f, c in zip(self.fondo, (L, a, b)):
             f[ok] += p.fondo_alfa * (c[ok] - f[ok])
 
+    def _con_marco(self, negro, L, C, obj):
+        """Caja negra con marco blanco (15/12): une los trozos negros que separa el marco (cierre) y suma el marco claro y
+        sin color que los rodea, siempre dentro del objeto separado del fondo. Sin marco no cambia nada: el cierre de una
+        mancha maciza es ella misma y no hay píxeles claros pegados."""
+        p = self.p
+        k = int(round(p.marco_cierre_px)) | 1
+        ek = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+        cerrado = cv2.morphologyEx(negro, cv2.MORPH_CLOSE, ek) > 0
+        claro = (L > p.L_negro_max + 15) & (C < p.croma_blanco_max)
+        borde = cv2.dilate(cerrado.astype(np.uint8), ek).astype(bool)
+        unido = ((cerrado | (claro & borde)) & obj).astype(np.uint8) * 255
+        return cv2.morphologyEx(cv2.morphologyEx(unido, cv2.MORPH_OPEN, K5), cv2.MORPH_CLOSE, K7)
+
     def _nucleo_negro(self, L, C, obj):
         """True si el objeto tiene un núcleo negro macizo (>= nucleo_negro_min_px, relleno >= relleno_min) y, fuera de su
         entorno, casi nada de color vivo (croma > vivo_croma_min y claro): un cubo negro con caras iluminadas, no una mano."""
@@ -438,6 +454,8 @@ class DetectorCW:
             color = ((L < p.L_negro_max) & (C < p.croma_negro_max)) if fneg >= p.frac_negra_min else \
                 ((L > p.L_blanco_min) & (C < p.croma_blanco_max))
             mc = cv2.morphologyEx(cv2.morphologyEx((color & obj).astype(np.uint8) * 255, cv2.MORPH_OPEN, K5), cv2.MORPH_CLOSE, K7)
+            if fneg >= p.frac_negra_min and p.marco_cierre_px > 0:
+                mc = self._con_marco(mc, L, C, obj)
             nc, etc_, stc, _ = cv2.connectedComponentsWithStats(mc)
             if nc > 1:
                 j = 1 + int(np.argmax(stc[1:, 4]))

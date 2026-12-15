@@ -117,6 +117,16 @@ class DetectorFondoTest(unittest.TestCase):
             self.assertAlmostEqual(r.centro[1], 159.5, delta=1.5)
             self.assertGreater(r.frac_negra if clase == 'negro' else r.frac_blanca, 0.95)
 
+    def test_caja_negra_con_marco_blanco_entera(self):
+        # 15/12: la tapa con marco blanco parte la mancha negra; la caja debe salir entera (tapa + caras), no solo un trozo
+        img = escena(NEGRO, rect=(190, 120, 100, 90))
+        cv2.rectangle(img, (190, 120), (250, 170), BLANCO, 4)          # marco de la tapa: separa la tapa de las caras
+        d, r = con_fondo(img)
+        self.assertEqual((r.clase, r.motivo), ('negro', 'ok'))
+        self.assertGreater(r.area_px, 0.9 * 100 * 90)
+        r0 = con_fondo(img, marco_cierre_px=0)[1]                      # sin unir: queda solo el trozo mayor
+        self.assertLess(r0.area_px, 0.8 * 100 * 90)
+
     def test_objeto_de_color_es_no_seguro(self):
         for c in ((30, 30, 200), (200, 60, 30), (40, 160, 40), (120, 120, 120), (70, 110, 160), (60, 70, 90)):
             r = con_fondo(escena(c))[1]

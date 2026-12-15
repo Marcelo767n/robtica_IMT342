@@ -473,3 +473,15 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **La calibración cámara–base no vale:** cámara y ArUco cambiaron de sitio. Solo se lee el ID 5; el de la izquierda lo cruza una varilla y el de
   abajo está arrugado.
 - **Agarre C:** 75° siempre, dedos paralelos a dos caras. Solo simulación. La altura de la varilla (288) es estimada: medirla antes de bajar.
+
+### 15/12 (tarde): detector CW con cajas de 90 mm y marco blanco (ráfagas reales, sin robot)
+- **Caja con marco salía 100 % «parcial»:** la tapa de una caja de 90 mm asoma ~60 px por encima del recuadro. `perfil.yaml: cw.margen_px: 70`.
+- **El marco blanco partía la mancha negra** (tapa por un lado, caras por otro): con margen 70 salía 64 % «área pequeña». Nuevo
+  `cw.marco_cierre_px: 15` (`detector_cw._con_marco`): une los trozos negros y suma el marco claro pegado a ellos, dentro del objeto.
+- Resultado (fondo `fondo_cw.png`): caja con marco **0 % → 100 % NEGRO**, decide a los 10 cuadros, 0 cambios; negra lisa 59 % NEGRO
+  (el resto: la caja se retira al final de la ráfaga); CW vacía 100/100 nada en dos ráfagas. La ráfaga «toma» 030904 es la CW vacía.
+- **Recuadro más grande hacia arriba: peor.** Probado 112,130–447,342: la negra lisa cae a 3 % NEGRO (se une al ArUco 3 y la varilla,
+  «área grande»); con y = 100–110 todo sale «parcial» (toca el borde de la imagen). Se deja el recuadro y se agranda solo el margen.
+- Pose: la caja con marco ya llega a medirse (50 de 50 cuadros, antes 0), pero se rechaza por IoU: la calibración del 13/12 no vale
+  con la cámara movida. PENDIENTE: calibrar con el robot; entonces el marco (`tapa_marco.py`) da el centro y el giro de la tapa.
+- Pruebas de visión: 462 en verde. `test_tablero` (2) falla desde el cambio de la cinta a 255: el gemelo aún usa 295 (pendiente aparte).
