@@ -20,6 +20,7 @@ COLGANDO_MM = 75.      # fondo de la caja bajo las puntas (caja de 90 mm agarrad
 MARGEN_MM = 20.
 PASO_VERTICAL_MM = 10.
 PASO_RECIPIENTE_MM = 20.   # 16/12: bajada/subida en el recipiente (vacío alrededor): la mitad de paradas; el PLC espera T_Retiro
+Z_VIAJE_MIN_MM = 500.      # viaje alto: por debajo se rechaza (el fondo de la caja va ~75 mm más abajo; hay un motor en el camino)
 SALTO_TRAMO_DEG = 24.
 Q_REPOSO = [0., 0., 0., 0., 0., 0.]
 TOL_FIN_DEG = 0.5
@@ -58,17 +59,22 @@ def vertical(q_ini, q_fin, paso_mm=PASO_VERTICAL_MM):
 
 def subir_a(q_ini, z_punta, punta_mm=168., paso_mm=PASO_VERTICAL_MM):
     """Posturas subiendo la punta en vertical (misma orientación) hasta Z = z_punta. [] si ya está a esa altura o más."""
+    if z_punta - M.fk_punta(q_ini, punta_mm)[0][2] <= 0:
+        return []
+    return vertical_ik(q_ini, z_punta, punta_mm, paso_mm)
+
+
+def vertical_ik(q_ini, z_punta, punta_mm=168., paso_mm=PASO_VERTICAL_MM):
+    """Posturas en vertical (arriba o abajo) hasta la punta en Z = z_punta, con la MISMA orientación de la pinza (IK)."""
     from irb120_control.celda_profinet.retiro_vision import ik_panel
     from irb120_control.panel.cinematica import pose_of
     dz = z_punta - M.fk_punta(q_ini, punta_mm)[0][2]
-    if dz <= 0:
-        return []
-    p0, n = pose_of(list(q_ini), 'tcp'), max(1, int(math.ceil(dz / paso_mm)))
+    p0, n = pose_of(list(q_ini), 'tcp'), max(1, int(math.ceil(abs(dz) / paso_mm)))
     qs, q = [], list(q_ini)
     for k in range(1, n + 1):
         qn, motivo = ik_panel([p0[0], p0[1], p0[2] + dz * k / n, *p0[3:]], q)
         if qn is None:
-            raise ErrorRuta(f'no se puede subir la caja a Z={z_punta:.0f}: {motivo}')
+            raise ErrorRuta(f'no se puede llevar la caja en vertical a Z={z_punta:.0f}: {motivo}')
         qs.append([round(v, 3) for v in qn])
         q = qn
     return qs
@@ -114,20 +120,38 @@ def vertical_muneca_fija(q_ini, z_fin, punta_mm=168., paso_mm=PASO_VERTICAL_MM):
 
 def proponer_punto(q_previa, recipiente, *, z_cinta, pinza_abrir, prefijo, punta_mm=168.):
     """16/12: la caja va al recipiente SIN MOVER LA MUÑECA (J4..J6 quedan como al agarrar). `recipiente` = {'punta_mm': [x, y, z]
-    de las puntas al soltar, 'alto_sobre_mm': cuánto más arriba se llega antes de bajar en vertical}."""
+    de las puntas al soltar, 'alto_sobre_mm': cuánto más arriba se llega antes de bajar en vertical}.
+    15/12 (mesa): con 'z_viaje_mm' la caja primero SUBE RECTA hasta esa altura, viaja a esa altura y recién ahí baja: a Z 425 casi
+    toca un motor que está entre la CW y el recipiente. La vuelta vacía sale por la misma vertical hasta esa altura."""
     x, y, z = [float(v) for v in recipiente['punta_mm']]
     alto = float(recipiente.get('alto_sobre_mm', 180.))
     piso_caja = z_cinta + COLGANDO_MM + MARGEN_MM
-    alza = subir_a(q_previa, piso_caja + MARGEN_MM, punta_mm)
+    z_viaje = recipiente.get('z_viaje_mm')
+    z_viaje = None if z_viaje is None else float(z_viaje)
+    if z_viaje is None:
+        alza = subir_a(q_previa, piso_caja + MARGEN_MM, punta_mm)
+    else:
+        while True:                      # si el brazo no llega tan alto ahí, lo más alto que alcance (nunca menos de Z_VIAJE_MIN_MM)
+            try:
+                alza = subir_a(q_previa, z_viaje, punta_mm, PASO_RECIPIENTE_MM)
+                break
+            except ErrorRuta:
+                if z_viaje - 10. < Z_VIAJE_MIN_MM:
+                    raise
+                z_viaje -= 10.
     desde = alza[-1] if alza else [float(v) for v in q_previa]
     if alza:
         _comprobar(q_previa, alza, None, 'subir la caja', punta_mm)
-    sobre = brazo_a([x, y, z + alto], desde, punta_mm)
+    sobre = brazo_a([x, y, z + alto if z_viaje is None else max(z_viaje, z + alto)], desde, punta_mm)
     ida = tramos(desde, sobre)
-    z_ida = _comprobar(desde, ida, piso_caja, 'al recipiente', punta_mm)
-    baja = vertical_muneca_fija(sobre, z, punta_mm, PASO_RECIPIENTE_MM)
+    z_ida = _comprobar(desde, ida, piso_caja if z_viaje is None else z_viaje - MARGEN_MM, 'al recipiente', punta_mm)
+    if alza:
+        z_ida = min(z_ida, M.tramo_z_min(q_previa, alza[0], punta_mm))
+    # desde lo alto hasta z + alto con la misma inclinación (IK); el final, con la muñeca quieta
+    alto_ik = vertical_ik(sobre, z + alto, punta_mm, PASO_RECIPIENTE_MM) if z_viaje is not None and z_viaje > z + alto + 1 else []
+    baja = alto_ik + vertical_muneca_fija(alto_ik[-1] if alto_ik else sobre, z, punta_mm, PASO_RECIPIENTE_MM)
     z_baja = _comprobar(sobre, baja, None, 'bajar al recipiente', punta_mm)
-    sube = vertical_muneca_fija(baja[-1], z + alto, punta_mm, PASO_RECIPIENTE_MM)
+    sube = vertical_muneca_fija(baja[-1], z + alto, punta_mm, PASO_RECIPIENTE_MM) if not alto_ik else baja[-2::-1] + [sobre]
     _comprobar(baja[-1], sube, None, 'subir del recipiente', punta_mm)
     vuelta = tramos(sube[-1], Q_REPOSO)
     z_vuelta = _comprobar(sube[-1], vuelta, z_cinta + MARGEN_MM, 'al reposo', punta_mm)

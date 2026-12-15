@@ -52,6 +52,21 @@ class RutaMunecaFija(unittest.TestCase):
 
 
 class Agrupar(unittest.TestCase):
+
+    def test_viaje_alto_sube_recta_y_no_baja_hasta_el_recipiente(self):
+        """15/12 (mesa): a Z 425 casi choca con un motor. Con z_viaje_mm sube recta, viaja alto y recién ahí baja; la salida igual."""
+        rec = {'punta_mm': [143.3, -494.2, 251.8], 'alto_sobre_mm': 180, 'z_viaje_mm': 560}
+        ps = RR.proponer_punto(LEVANTADA, rec, z_cinta=295., pinza_abrir=ABRIR, prefijo='t')
+        p = [[M.fk_punta(s['q'], 168.)[0] for s in x['secuencia'] if 'q' in s] for x in ps]
+        x0, y0, _ = M.fk_punta(LEVANTADA, 168.)[0]
+        quietos = [a for a in p[0] if a[2] < 555]
+        self.assertTrue(quietos)
+        for a in quietos:                                   # mientras no está alta no se mueve de lado
+            self.assertLess(max(abs(a[0] - x0), abs(a[1] - y0)), 1.)
+        for a in p[1] + p[3]:                               # bajada y salida: siempre sobre el recipiente
+            self.assertLess(max(abs(a[0] - 143.3), abs(a[1] + 494.2)), 1.)
+        self.assertAlmostEqual(p[1][-1][2], 251.8, delta=0.5)
+        self.assertAlmostEqual(p[3][-1][2], 560., delta=1.)
     def test_etapas_y_pisos(self):
         ids = ['aprox', 'bajar01', 'bajar02', 'cerrar', 'subir', 'al_recipiente', 'bajar_recipiente', 'soltar',
                'subir_recipiente', 'a_reposo']

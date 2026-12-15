@@ -2,6 +2,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from unittest import mock
 from pathlib import Path
 
@@ -22,7 +23,12 @@ _PERFIL_VIEJO.write_text('agarre:\n  inclinaciones_deg: [0, 15, 30, 35, 45]\n  d
 
 
 def _main(argv):
-    return P.main(list(argv) if '--perfil' in argv else [*argv, '--perfil', str(_PERFIL_VIEJO)])
+    # 15/12 noche: estas cajas usan la pinza casi vertical del 12/12, que no alcanza el viaje alto (z_viaje_mm) de la celda de hoy;
+    # el viaje alto se prueba en test_ciclo_demo
+    celda = P.cargar_celda()
+    (celda.get('recipiente') or {}).pop('z_viaje_mm', None)
+    with patch.object(P, 'cargar_celda', lambda *a, **k: celda):
+        return P.main(list(argv) if '--perfil' in argv else [*argv, '--perfil', str(_PERFIL_VIEJO)])
 
 
 CELDA = {'pinza': {'senal': None, 'valor_cerrar': 1}, 'posturas': {'dejar': None, 'fuera_de_zona': None}}

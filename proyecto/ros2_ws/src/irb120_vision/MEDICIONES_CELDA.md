@@ -598,3 +598,10 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **19:43, vuelta a cero** deshaciendo la bajada y **foto de control en cal14**: los dedos no se corrieron de lado (~0,5 mm) pero el de abajo
   sobresale ~4–5 mm más a lo largo que a las 19:33. PENDIENTE: revisar ese dedo en su soporte, si la pinza toca la varilla al
   bajar, y medir el desfase a 75° en alto (sin contacto) antes de repetir. **El agarre automático sigue sin lograrse.**
+- **19:46–19:52, desfase de los dedos a 75° medido con fotos en alto** (sin contacto, la varilla no tiene que ver): se corrigió por pasos sobre la caja
+  (Z 455 → 410 → 400) hasta dejarla entre los dedos. `perfil.yaml agarre.desfase_dedos_mm: [-0,03, 1,71]` → **[-0,03, −5,4]**. Vale para la
+  calibración de las 19:33 y la pinza a 75°; volver a medir si se recalibra o se toca la pinza.
+- **19:52:56, AGARRE REAL LOGRADO (caja negra lisa, X 543,3 · Y 105,7 · yaw 3°):** bajada a Z 369,7 sin chocar, pinza cerrada (DO7 = 1 leída) y caja levantada
+  a Z 419,6, con un «si» por etapa. **No llegó al recipiente:** el operador pulsó Stop en el viaje (punta en X 489 · Y −223 · Z 426, fondo de la caja
+  ~Z 351) porque casi choca con un motor. Desde entonces: `recipiente.z_viaje_mm: 560` (sube recta, viaja alto y recién ahí baja; mínimo 500 o rechaza) y
+  `agarre.profundidad_mm: 40` (antes 25: la agarraba muy arriba). Las dos solo en cálculo; PENDIENTE probarlas en la mesa y medir la altura del motor.

@@ -52,7 +52,11 @@ agarre:
   # paralelos a dos caras; si 75° no alcanza se rechaza. Antes: [0, 15, 30, 35, 45]. Comprobado por IK: 120/120 en X 490-550, Y 70-130.
   inclinaciones_deg: [75]
   # 12/12 robot real: medio de los dedos respecto del TCP (x, y de la herramienta, mm); ver MEDICIONES_CELDA.md
-  desfase_dedos_mm: [-0.03, 1.71]
+  # 15/12 noche: con la calibración de las 19:33 y la pinza a 75° el medio de los dedos queda corrido; medido en tres fotos en alto
+  # sobre la caja (Z 455 / 410 / 400) y con él la pinza entró y agarró (19:52). Antes 1.71. Volver a medir si se recalibra o se toca la pinza.
+  desfase_dedos_mm: [-0.03, -5.4]
+  # 15/12 noche, por el usuario: agarrar la caja más abajo (antes 25 mm bajo la tapa)
+  profundidad_mm: 40
   # 12/12: con la caja girada, inclinar alrededor de la línea de los dedos (quedan horizontales y paralelos a las caras)
   inclinar_sobre_dedos: true
 cw:
