@@ -186,13 +186,14 @@ def _cortar(rectas):
 
 
 def _lados_rectos(g, pol, signo, desde, hasta, cfg, primero=False):
-    """`g`: una imagen de tono o varias; en cada lado manda la que da el borde más nítido."""
+    """`g`: una imagen de tono o varias en orden de preferencia; en cada lado, la primera nítida."""
     n = _normales(pol)
     r = []
     for k in range(len(pol)):
         v = [_recta(q, pol[k], pol[(k + 1) % len(pol)], n[k], signo, desde, hasta, primero) for q in (g if isinstance(g, tuple) else (g,))]
         v = [x for x in v if x is not None]
-        r.append(max(v, key=lambda x: x[2] - 0.5 * x[3]) if v else None)
+        buena = next((x for x in v if x[2] >= 0.75 and x[3] <= cfg.residuo_max_px), None)     # la primera señal manda si es nítida
+        r.append(buena or (max(v, key=lambda x: x[2] - 0.5 * x[3]) if v else None))
     if any(v is None for v in r):
         return None, 0., 99.
     esq = _cortar([(v[0], v[1]) for v in r])
