@@ -40,6 +40,7 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh sistema --real  lo mismo en la mesa real (IRC5 con servidor v4, PLC, PS Eye); pide la contraseña RWS
     ./brazo.sh vision-transformadas --perfil P   matrices homogéneas cámara→base→caja→TCP, IK y verificación FK
     ./brazo.sh vision-evaluar-cw --perfil P --rafagas DIR   evalúa offline el detector CW + voto sobre ráfagas
+    ./brazo.sh vision-preparar --perfil P        CADA VEZ: ubica la cámara con los ArUco (sin robot) y abre la visión
     ./brazo.sh vision-recalibrar --perfil P      recalibra la cámara con el robot en UN comando (cola abierta, CW vacía)
     ./brazo.sh vision-guardar-postura dejar --perfil P   guarda la postura actual (leída por la cola) como dejar
                                (carpetas <fecha>_<etiqueta>/cuadro_*.png): clase por cuadro, decisión, cambios
@@ -576,6 +577,21 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.guardar_postura "$@" ;;
+  vision-preparar)
+    # 15/12: lo de todos los días, SIN robot: ubica la cámara con los ArUco registrados y abre la visión (con autocalibración).
+    # Si no se ven >= 3 marcadores registrados o el error es grande, no abre nada: hace falta ./brazo.sh vision-recalibrar.
+    perfil_p=""; prev=""
+    for a in "$@"; do [[ "$prev" == --perfil ]] && perfil_p="$a"; prev="$a"; done
+    [[ -n "$perfil_p" ]] || { echo 'Uso: ./brazo.sh vision-preparar --perfil ../salidas/vision/sesion_cw/perfil.yaml'; exit 2; }
+    echo "== Ubicando la cámara con los ArUco (sin robot)"
+    if ! "$here/brazo.sh" vision aruco recalibrar --perfil "$perfil_p" --escribir; then
+      echo
+      echo "NO se pudo ubicar la cámara con los ArUco. Con la cola abierta y la CW vacía:"
+      echo "    ./brazo.sh vision-recalibrar --perfil $perfil_p"
+      exit 1
+    fi
+    echo "== Visión CW (http://127.0.0.1:8091)"
+    exec "$here/brazo.sh" vision cw "$@" ;;
   vision-recalibrar)
     # 15/12: recalibración cámara↔robot con un comando (fondo, archivo, 27 posturas por la cola, puntas, resolver)
     export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1

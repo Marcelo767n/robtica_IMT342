@@ -85,5 +85,39 @@ class LeerPostura(unittest.TestCase):
                 R.leer_postura(Path(d), 'S', espera_s=0.3, imprimir=lambda *_: None)
 
 
+
+class RegistroAruco(unittest.TestCase):
+    def _base(self, d):
+        base = Path(d)
+        cv2.imwrite(str(base / 'fondo_cw.png'), _escena())
+        (base / 'marcadores_aruco.yaml').write_text('viejo: 1\n')
+        (base / 'camara_robot.yaml').write_text('x: 1\n')
+        return base
+
+    def test_con_menos_de_3_aparta_el_registro_viejo(self):
+        from unittest import mock
+        from irb120_vision import aruco_cw as A
+        with tempfile.TemporaryDirectory() as d:
+            base, msgs = self._base(d), []
+            with mock.patch.object(A, 'cargar_camara', return_value=object()), \
+                    mock.patch.object(A, 'registrar', side_effect=ValueError('se ven 1 marcadores ([5])')):
+                self.assertFalse(R.registrar_aruco(base, {}, 'S', msgs.append))
+            self.assertFalse((base / 'marcadores_aruco.yaml').exists())
+            self.assertTrue((base / 'marcadores_aruco_apartado_S.yaml').is_file())
+            self.assertTrue(any('AVISO' in m for m in msgs))
+
+    def test_con_3_o_mas_los_guarda(self):
+        from unittest import mock
+        from irb120_vision import aruco_cw as A
+        with tempfile.TemporaryDirectory() as d:
+            base = self._base(d)
+            with mock.patch.object(A, 'cargar_camara', return_value=object()), \
+                    mock.patch.object(A, 'registrar', return_value=({1: 0, 3: 0, 5: 0}, {'tabla': []})), \
+                    mock.patch.object(A, 'tabla_registro', return_value=''), \
+                    mock.patch.object(A, 'guardar_marcadores', return_value=base / 'marcadores_aruco.yaml') as g:
+                self.assertTrue(R.registrar_aruco(base, {}, 'S', lambda *_: None))
+            g.assert_called_once()
+
+
 if __name__ == '__main__':
     unittest.main()

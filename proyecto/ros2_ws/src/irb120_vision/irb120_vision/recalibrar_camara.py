@@ -12,6 +12,8 @@ Z 380, por debajo de la tapa de una caja de 90 mm) y «Visión CW» cerrada (la 
      cal19–27 (Z 480) y vuelta al reposo. Cada una con su «si» en la terminal de la cola.
   4. Mientras el robot pasa, detecta las puntas de la pinza en cada postura (contra el fondo nuevo).
   5. Resuelve la calibración con la cinta de `perfil.yaml` (`cinta_z_mm`). Solo la guarda si la reserva sale bien.
+  6. Registra los ArUco fijos que se ven en el fondo: desde entonces `./brazo.sh vision-preparar` ubica la cámara sola (sin robot)
+     cada vez que se use, aunque la muevan o la saquen. Hace falta ver al menos 3 marcadores.
 No mueve nada por sí mismo: todo movimiento pasa por la cola y el «si» del operador.
 """
 import argparse
@@ -200,6 +202,31 @@ def archivar(base, sello, imprimir=print):
     return destino
 
 
+def registrar_aruco(base, perfil, sello, imprimir=print):
+    """Paso 6: con la calibración recién hecha y el fondo de la CW vacía, mide dónde están los ArUco fijos y los guarda en
+    marcadores_aruco.yaml. Desde entonces la cámara se ubica sola con ellos (`vision-preparar`, o la vista CW con autocalibración)
+    aunque se mueva o la saquen y la vuelvan a poner. Con < 3 marcadores no se puede: el registro anterior (de otra posición de
+    los marcadores) se aparta para que nadie lo use y se avisa. → True si quedó registrado."""
+    from irb120_vision import aruco_cw as A
+    ruta = base / A.NOMBRE_MARCADORES
+    fondo = cv2.imread(str(base / 'fondo_cw.png'))
+    try:
+        cam = A.cargar_camara(base / A.NOMBRE_CAMARA)
+        marcadores, inf = A.registrar(cam, [A._preparar(fondo, A._balance(perfil))])
+    except ValueError as exc:
+        if ruta.is_file():
+            viejo = ruta.with_name(f'marcadores_aruco_apartado_{sello}.yaml')
+            shutil.move(str(ruta), str(viejo))
+            imprimir(f'Registro ArUco anterior apartado en {viejo.name}: ya no corresponde a esta calibración.')
+        imprimir(f'AVISO: sin autocalibración ArUco ({exc}). Pega al menos 3 marcadores (ids 0-5, 50 mm) en partes FIJAS y planas, '
+                 'bien repartidos y sin que los cruce la varilla, y repite este comando: después bastará con ./brazo.sh vision-preparar.')
+        return False
+    imprimir(A.tabla_registro(inf))
+    imprimir(f'Marcadores ArUco registrados en {A.guardar_marcadores(marcadores, ruta, inf, cam)}: '
+             'desde ahora ./brazo.sh vision-preparar ubica la cámara sola, sin robot.')
+    return True
+
+
 # --- Cola -----------------------------------------------------------------------------
 
 def _resultado(ruta, ident):
@@ -264,30 +291,34 @@ def main(argv=None, entrada=input, imprimir=print):
             if entrada('¿La CW está VACÍA, sin caja, mano ni objetos, y nadie dentro del alcance? Escribe «vacia»: ').strip().lower() != 'vacia':
                 imprimir('Cancelado: no se cambió nada.')
                 return 1
-            imprimir('1/5 Fondo de la CW vacía')
+            imprimir('1/6 Fondo de la CW vacía')
             renovar_fondo(base, perfil, sello, imprimir, comprobar=not a.sin_comprobar_vacia)
-            imprimir('2/5 Datos de la calibración anterior')
+            imprimir('2/6 Datos de la calibración anterior')
             archivar(base, sello, imprimir)
-            imprimir('3/5 Propuestas para la cola')
+            imprimir('3/6 Propuestas para la cola')
             q0 = leer_postura(base, sello, imprimir=imprimir)
             props = propuestas(q0, f'rc{sello[4:]}')
             escribir(base, props)
             imprimir(f'{len(props)} propuestas en la cola: en su terminal, escribe «si» en cada una (traslado, 3 grupos y regreso).')
-            imprimir('4/5 Detección de las puntas (Ctrl-C si hay que cortar; el robot se para con Stop)')
+            imprimir('4/6 Detección de las puntas (Ctrl-C si hay que cortar; el robot se para con Stop)')
             hechas = capturar(perfil, base, color='puntas', puntos=len(CAL_POSTURAS), imprimir=imprimir)
             if hechas < len(CAL_POSTURAS):
                 raise ErrorRecalibracion(f'solo {hechas} de {len(CAL_POSTURAS)} posturas: sin calibración nueva (la anterior sigue en uso)')
-        imprimir(f'5/5 Calibración con la cinta a Z {z_cinta:g}')
+        imprimir(f'5/6 Calibración con la cinta a Z {z_cinta:g}')
         args = argparse.Namespace(perfil=a.perfil, accion='resolver', z_cinta_mm=float(z_cinta), marcador_mm=0., reserva_cada=4,
                                   max_mm=a.max_mm, salida=None)
         try:
             calibrar_robot(args)
         except CalibracionRechazada as exc:
             raise ErrorRecalibracion(f'calibración RECHAZADA ({exc}): la anterior sigue en uso; revisa calib_robot_resultado.png')
+        if not a.solo_resolver:
+            imprimir('6/6 Marcadores ArUco para la autocalibración')
+            registrar_aruco(base, perfil, sello, imprimir)
     except ErrorRecalibracion as exc:
         imprimir(f'ERROR: {exc}')
         return 1
-    imprimir('LISTO. Arranca la visión SIN autocalibración ArUco: ./brazo.sh vision cw --perfil … --sin-autocalib')
+    imprimir('LISTO. Para usar la cámara: ./brazo.sh vision-preparar --perfil … (o, sin ArUco registrados, '
+             './brazo.sh vision cw --perfil … --sin-autocalib)')
     return 0
 
 

@@ -515,3 +515,12 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   archivo de la anterior, lectura de la postura y 5 propuestas a la cola, detección de puntas, resolver con `cinta_z_mm`). Con
   `--solo-resolver` sobre los datos de hoy reproduce 0,96 / 1,19 mm. PENDIENTE usarlo en la mesa.
 - **`./brazo.sh vision-guardar-postura dejar --perfil P`**: lee los ejes con la cola y los escribe en `celda_profinet.yaml`.
+- **04:34, colisión (no fue la cola):** `eventos` → 04:33:49 un cliente externo arrancó `Imt342JointServer.ServeJointOrders` (otro
+  compañero llevó el brazo a [23, −10, 7,6, 0, 0, 0]); 04:34:00 **50204 supervisión de movimiento eje 5 → 10024 colisión**, retracción
+  correcta. La cola, cuyo último movimiento fue 04:30, se quedó sin servidor (pcSeq ≠ rbSeq). La propuesta `pr15_a_reposo` se rechazó sola
+  por la `partida` (J4 previsto −119°, real 0°). Después de eso la cámara se movió/giró (ArUco ~20 px) y la desconectaron.
+- **La cámara no se puede fijar → autocalibración con ArUco** (sin robot): `vision-recalibrar` ahora termina registrando los ArUco que ve en
+  el fondo (paso 6) y, si ve < 3, aparta el registro viejo para que no se use. Nuevo `./brazo.sh vision-preparar --perfil P` para cada
+  uso: `aruco recalibrar --escribir` con la cámara y, si sale bien, abre la visión; si no, pide `vision-recalibrar`. **Hoy solo se lee el
+  ArUco 5** (el de la izquierda lo cruza la varilla): PENDIENTE pegar 3–4 marcadores (ids 0, 2, 4; 50 mm) en partes fijas y planas,
+  repartidos, y correr una vez `vision-recalibrar`.
