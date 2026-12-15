@@ -650,18 +650,24 @@ def main(argv=None):
     carpeta = args.perfil.resolve().parent
     parar = threading.Event()
     entrada = automatica if (args.automatico or args.presentacion) else None
-    if args.presentacion:
-        from irb120_vision import presentacion
-        threading.Thread(target=presentacion.orquestar, args=(carpeta, args.perfil.resolve()),
-                         kwargs={'parar': parar.is_set, 'simulado': args.simulado, 'pose_fija': args.pose_fija, 'plc': args.plc},
-                         daemon=True).start()
-    elif args.ciclo:
-        from irb120_vision import ciclo_demo
-        leer = (lambda: (tuple(args.pose_fija), 'pose fija (ensayo)')) if args.pose_fija else ciclo_demo.pose_vision
-        threading.Thread(target=ciclo_demo.ciclo, args=(carpeta, args.perfil.resolve()),
-                         kwargs={'leer': leer, 'parar': parar.is_set}, daemon=True).start()
+
+    def lanzar_hilo():
+        """15/12: se llama DESPUÉS de la contraseña y de conectar: antes el hilo escribía encima de la pregunta (parecía saltársela)
+        y podía tener ya una caja confirmada, con lo que el robot se movía en cuanto se escribía la clave."""
+        if args.presentacion:
+            from irb120_vision import presentacion
+            threading.Thread(target=presentacion.orquestar, args=(carpeta, args.perfil.resolve()),
+                             kwargs={'parar': parar.is_set, 'simulado': args.simulado, 'pose_fija': args.pose_fija, 'plc': args.plc},
+                             daemon=True).start()
+        elif args.ciclo:
+            from irb120_vision import ciclo_demo
+            leer = (lambda: (tuple(args.pose_fija), 'pose fija (ensayo)')) if args.pose_fija else ciclo_demo.pose_vision
+            threading.Thread(target=ciclo_demo.ciclo, args=(carpeta, args.perfil.resolve()),
+                             kwargs={'leer': leer, 'parar': parar.is_set}, daemon=True).start()
+
     if args.simulado:
         print('ROBOT SIMULADO: no se conecta a nada.')
+        lanzar_hilo()
         try:
             bucle(Simulado([0.] * 6), carpeta, args.punta_mm, entrada=entrada)
         except KeyboardInterrupt:
@@ -675,7 +681,7 @@ def main(argv=None):
         import sys
         clave = sys.stdin.readline().rstrip('\n')
     else:
-        clave = getpass.getpass(f'Contraseña RWS de "{args.user}" (no se guarda): ')
+        clave = getpass.getpass(f'Contraseña RWS de "{args.user}" (no se guarda; NO se ve al escribir, Enter al final): ')
     robot = None
     try:
         with requests.Session() as s:
@@ -687,6 +693,7 @@ def main(argv=None):
             robot.arrancar_si_hace_falta(entrada)
             for p in robot.problemas():
                 print('FALTA:', p)
+            lanzar_hilo()
             bucle(robot, carpeta, args.punta_mm, entrada=entrada)
     except KeyboardInterrupt:
         print('\nSalida en la PC. Esto NO detiene el robot: Stop en el FlexPendant.')
