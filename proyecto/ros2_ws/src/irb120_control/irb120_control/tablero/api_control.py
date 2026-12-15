@@ -450,13 +450,14 @@ class Control:
         vel = cuerpo.get('velocidad', 10)
         if vel not in (10, 15, 20):
             raise ErrorServicio('velocidad: 10, 15 o 20 %')
-        items, puede = PW.verificar(self, clave, confirmo)
+        plc = cuerpo.get('plc') is True
+        items, puede = PW.verificar(self, clave, confirmo, plc)
         if accion == 'verificar':
             return _ok('Todo listo para iniciar.' if puede else 'Hay puntos por resolver (en rojo).', items=items, puede=puede)
         if accion == 'iniciar':
             if not puede:
                 return _json(409, {'ok': False, 'mensaje': 'No se inicia: resuelve los puntos en rojo.', 'items': items, 'puede': False})
-            msg = self.servicios.iniciar('presentacion', [f'v{vel}'], entrada=clave)
+            msg = self.servicios.iniciar('presentacion', [f'v{vel}'] + (['plc'] if plc else []), entrada=clave)
             return _ok('INICIADO: ' + msg, items=items, puede=True)
         return _err(404, 'acción desconocida')
 

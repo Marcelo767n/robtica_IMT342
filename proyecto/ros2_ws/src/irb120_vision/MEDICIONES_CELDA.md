@@ -561,3 +561,8 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **16/12, botón INICIAR del tablero** (vista Control): verifica IP, pings IRC5/PLC, cámara, RAM, procesos, RWS (módulo v4, AUTO, motores,
   RAPID) y la casilla del operador; lanza el servicio `presentacion` con la contraseña por stdin (no se guarda). Probado sin robot ni
   cámara: no deja iniciar y explica cada punto. Traspaso: `docs/TRASPASO_2026-12-16.md` (incluye el plan LSPB por EGM).
+- **16/12 (sin robot ni PLC): celda con PLC** (decisión del usuario: el PLC avisa «caja detenida» y recién entonces actúa el robot).
+  `puente_plc.py`: servidor TCP 2000 con el telegrama de 4 B del 8/12 (reusa `plc.transporte` y `celda_profinet.telegrama`), color de
+  la vista CW (negra solo con pose confirmada y agarre posible; sin decisión en 10 s → no segura) y retiro con `ciclo_demo.retirar`.
+  Prueba por TCP con `LogicaPlc`: caja 1 negra retirada (`RB_RetiroCompleto`), caja 2 blanca sin mover, 0 fallas. `--plc` en
+  `presentacion`, casilla «con PLC» en INICIAR (PLC obligatorio y puerto 2000 libre). PENDIENTE: PLC real y su T_Retiro ≥ 180 s.

@@ -148,62 +148,70 @@ def pinza_cerrada(carpeta):
     return v is not None and int(v) == int(pz.get('valor_cerrar', 1))
 
 
+def leer_brazo(carpeta, *, dormir=time.sleep, parar=lambda: False):
+    """Pide a la cola que lea la postura (no mueve). → (True, None) o (False, fila)."""
+    ident = f'ciclo{datetime.now().strftime("%H%M%S%f")[:8]}_leer'
+    _escribir(Path(carpeta), [{'id': ident, 'leer': ident}])
+    return esperar(Path(carpeta), [ident], dormir, parar)
+
+
+def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True):
+    """Una caja: lee la postura, verificación en alto, agarre y recipiente (etapas agrupadas). Lo usan el ciclo con cámara y el
+    puente con el PLC. → ('ok' | 'fallo' | 'pinza_cerrada' | 'parado', detalle)."""
+    carpeta = Path(carpeta)
+    if pinza_cerrada(carpeta):
+        return 'pinza_cerrada', 'la pinza quedó CERRADA (caja agarrada): terminar a mano (RViz) y abrir la pinza'
+    ok, fila = leer_brazo(carpeta, dormir=dormir, parar=parar)
+    if not ok:
+        return ('parado' if parar() else 'fallo'), f'no se pudo leer la postura: {fila and fila.get("motivo")}'
+    x, y, yaw = pose
+    base = ['--x', f'{x:.1f}', '--y', f'{y:.1f}', '--yaw', f'{yaw:.1f}', '--perfil', str(perfil), '--desde-ultima']
+    try:
+        verif, _ = generar(base + ['--aprox-mm', '60', '--solo-aprox'])
+    except Exception as exc:
+        return 'fallo', f'la verificación no se puede proponer: {exc}'
+    verif[0]['nota'] = 'ETAPA «verificar»: ' + verif[0].get('nota', '') + ' — mira que quede CENTRADA sobre la caja'
+    _escribir(carpeta, verif)
+    imprimir(f'[ciclo] caja en X {x:.1f} Y {y:.1f} yaw {yaw:.1f}: '
+             + ('EL ROBOT SE MUEVE AHORA (manos fuera)' if automatico else 'verificación en alto: responde «si» en la cola'))
+    ok, fila = esperar(carpeta, [p['id'] for p in verif], dormir, parar)
+    if not ok:
+        return ('parado' if parar() else 'fallo'), f'verificación sin completar ({fila and fila.get("resultado")})'
+    try:
+        agarre, _ = generar(base)
+    except Exception as exc:
+        return 'fallo', f'el agarre no se puede proponer: {exc}'
+    etapas = agrupar(agarre)
+    _escribir(carpeta, etapas)
+    imprimir('[ciclo] agarre y recipiente en ' + str(len(etapas)) + ' etapas: '
+             + ' → '.join(p['id'].rsplit('_', 1)[-1] for p in etapas)
+             + ('' if automatico else '. Si no quedó centrada, «no» a «bajar».'))
+    ok, fila = esperar(carpeta, [p['id'] for p in etapas], dormir, parar)
+    if ok:
+        return 'ok', 'en el recipiente'
+    return ('parado' if parar() else 'fallo'), f'interrumpida en {fila and fila.get("id")} ({fila and fila.get("resultado")})'
+
+
 def ciclo(carpeta, perfil, *, leer=pose_vision, imprimir=print, parar=lambda: False, una_vez=False, dormir=time.sleep,
           automatico=False):
-    """Con `automatico` (sin operador que diga «no») cualquier fallo DETIENE el ciclo en vez de empezar otra caja."""
+    """Caja tras caja, la cámara decide cuándo hay caja. Con `automatico` cualquier fallo DETIENE el ciclo."""
     carpeta = Path(carpeta)
     n = 0
     while not parar():
         n += 1
-        sello = datetime.now().strftime('%H%M%S')
         if pinza_cerrada(carpeta):
             imprimir('[ciclo] DETENIDO: la pinza quedó CERRADA (caja agarrada). Termínalo a mano (RViz) y abre la pinza; '
-                     'luego reinicia el demo.')
+                     'luego reinicia.')
             return 'pinza_cerrada'
-        ident = f'ciclo{sello}_leer'
-        _escribir(carpeta, [{'id': ident, 'leer': ident}])
-        ok, fila = esperar(carpeta, [ident], dormir, parar)
-        if not ok:
-            imprimir(f'[ciclo] no se pudo leer la postura: {fila and fila.get("motivo")}')
-            dormir(2.)
-            continue
         imprimir(f'[ciclo] caja {n}: pon la caja en la CW y espera la medida...')
         pose = esperar_pose(leer, estable_s=ESTABLE_AUTO_S if automatico else ESTABLE_S, imprimir=imprimir, dormir=dormir,
                             parar=parar)
         if pose is None:
             return 'parado'
-        x, y, yaw = pose
-        base = ['--x', f'{x:.1f}', '--y', f'{y:.1f}', '--yaw', f'{yaw:.1f}', '--perfil', str(perfil), '--desde-ultima']
-        try:
-            verif, _ = generar(base + ['--aprox-mm', '60', '--solo-aprox'])
-        except Exception as exc:
-            imprimir(f'[ciclo] la verificación no se puede proponer: {exc}')
-            dormir(3.)
-            continue
-        verif[0]['nota'] = 'ETAPA «verificar»: ' + verif[0].get('nota', '') + ' — mira que quede CENTRADA sobre la caja'
-        _escribir(carpeta, verif)
-        imprimir(f'[ciclo] caja quieta en X {x:.1f} Y {y:.1f} yaw {yaw:.1f}: '
-                 + ('EL ROBOT SE MUEVE AHORA (manos fuera)' if automatico else 'verificación en alto: responde «si» en la cola'))
-        ok, fila = esperar(carpeta, [p['id'] for p in verif], dormir, parar)
-        if not ok:
-            imprimir(f'[ciclo] verificación sin completar ({fila and fila.get("resultado")}): '
-                     + ('DETENIDO' if automatico else 'vuelvo a empezar'))
-            if automatico:
-                return 'fallo'
-            continue
-        try:
-            agarre, _ = generar(base)
-        except Exception as exc:
-            imprimir(f'[ciclo] el agarre no se puede proponer: {exc}')
-            continue
-        etapas = agrupar(agarre)
-        _escribir(carpeta, etapas)
-        imprimir('[ciclo] agarre y recipiente en ' + str(len(etapas)) + ' etapas: '
-                 + ' → '.join(p['id'].rsplit('_', 1)[-1] for p in etapas)
-                 + ('' if automatico else '. Si no quedó centrada, «no» a «bajar».'))
-        ok, fila = esperar(carpeta, [p['id'] for p in etapas], dormir, parar)
-        imprimir(f'[ciclo] caja {n} ' + ('EN EL RECIPIENTE ✔' if ok else f'interrumpida en {fila and fila.get("id")} '
-                                          f'({fila and fila.get("resultado")})'))
-        if una_vez or (automatico and not ok):
-            return 'ok' if ok else 'fallo'
+        r, detalle = retirar(carpeta, perfil, pose, imprimir=imprimir, dormir=dormir, parar=parar, automatico=automatico)
+        imprimir(f'[ciclo] caja {n} ' + ('EN EL RECIPIENTE ✔' if r == 'ok' else f'{detalle}' + (' — DETENIDO' if automatico else '')))
+        if r in ('pinza_cerrada', 'parado'):
+            return r
+        if una_vez or (automatico and r != 'ok'):
+            return 'ok' if r == 'ok' else 'fallo'
     return 'parado'

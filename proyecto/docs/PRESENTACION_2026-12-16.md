@@ -17,6 +17,21 @@ cd ~/Documentos/robtica_IMT342/proyecto/ros2_ws && ./brazo.sh tablero --real --s
 http://127.0.0.1:8095 → **Control** → tarjeta «Celda automática»: contraseña RWS, velocidad, casilla «CW vacía y nadie dentro»,
 **Verificar** (lista ✔/!/✘) e **INICIAR**. «Lo que hace» muestra el ciclo en vivo. **DETENER** para el programa (el robot: Stop).
 
+## Con el PLC (el PLC avisa «caja detenida» y el robot actúa)
+
+Marcar **«con PLC»** en la tarjeta INICIAR (o `./brazo.sh presentacion --plc`). Mismo telegrama que el 8/12: TCP, el PLC es cliente,
+esta laptop es servidor en **192.168.125.69:2000**, 4 bytes por sentido.
+
+1. PLC `PLC_CajaEnLectura = 1` → la cámara decide → `RB_ResNegro` / `RB_ResBlanco` / `RB_ResNoSeguro`.
+2. PLC `PLC_ResultadoRecibido` → se borra el resultado.
+3. Negra (modo no cíclico): el robot la retira al recipiente (`RB_FueraDeZona = 0`) y avisa `RB_RetiroCompleto = 1`.
+   Blanca / no segura: el brazo no se mueve.
+
+Antes, en el PLC (TIA Portal): cargar `comunicacion.ap20`, `DB_ConfigCom.IpPC = 192.168.125.69`, puerto 2000. En la laptop, la IP .69
+(`sudo ip addr add 192.168.125.69/24 dev enx00e04c36006d`). **Tiempo de espera del retiro en el PLC (T_Retiro) ≥ 180 s** a
+velocidad 10 (el simulado usa 60 s); el del resultado (T_Robot) ≥ 15 s. En «Lo que hace» debe salir «enlace con el PLC ACTIVO».
+Ensayo sin nada: `./brazo.sh presentacion --ensayo --plc` (PLC simulado, cajas negra/blanca alternadas).
+
 ## El comando (sin panel)
 
 ```bash

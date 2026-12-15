@@ -69,12 +69,25 @@ def otros_procesos():
     return [l for l in r.stdout.splitlines() if l.strip()]
 
 
-def verificar(control, clave, confirmo):
-    """→ (items, puede_lanzar)."""
+def puerto_libre(puerto=2000):
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        s.bind(('0.0.0.0', puerto))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def verificar(control, clave, confirmo, plc=False):
+    """→ (items, puede_lanzar). Con `plc` el PLC es obligatorio (ping y puerto 2000 libre para esperarlo)."""
     items = []
     for it in control.diagnostico()['items']:
         it = dict(it)
-        if it['id'].startswith('ping_') and it['id'].endswith('30') and it['estado'] == 'error':
+        if it['id'].startswith('ping_') and it['id'].endswith('30') and it['estado'] == 'error' and not plc:
             it['estado'] = 'aviso'
             it['ayuda'] = 'El PLC no responde: el ciclo con cámara funciona igual; las pruebas con el PLC necesitan su red.'
         if it['id'] == 'camara' and it['estado'] != 'ok':
@@ -96,6 +109,12 @@ def verificar(control, clave, confirmo):
             items += estado_robot(clave)
         except Exception as exc:                  # sin requests o sin red
             items.append(_item('rws', 'Conexión RWS', 'error', type(exc).__name__, 'Revisa la red con el robot.'))
+    if plc:
+        libre = puerto_libre()
+        items.append(_item('puerto', 'Puerto 2000 para el PLC', 'ok' if libre else 'error', 'libre' if libre else 'ocupado',
+                           '' if libre else 'Otro programa escucha al PLC (`brazo celda`, `brazo plc` o un diagnóstico): ciérralo.'))
+        items.append(_item('plc_prog', 'Programa del PLC', 'aviso', 'comunicacion.ap20 cargado, IP del PC 192.168.125.69 en DB_ConfigCom',
+                           'No se puede comprobar desde aquí: el enlace se ve en «Lo que hace» al iniciar («enlace con el PLC ACTIVO»).'))
     items.append(_item('operador', 'CW vacía y nadie dentro del alcance', 'ok' if confirmo else 'error',
                        'confirmado' if confirmo else 'sin confirmar', '' if confirmo else 'Marca la casilla cuando sea cierto.'))
     return items, not any(i['estado'] == 'error' for i in items)

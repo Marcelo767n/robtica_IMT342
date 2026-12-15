@@ -94,7 +94,7 @@ def tomar_fondo(imprimir=print):
         imprimir('[presentación] ' + r.read().decode().strip())
 
 
-def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=False, pose_fija=None):
+def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=False, pose_fija=None, plc=False):
     perfil, base = Path(perfil), Path(carpeta)
     if simulado:
         imprimir('[presentación] ENSAYO: sin cámara; caja fija.')
@@ -104,5 +104,20 @@ def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=
             return 'sin_camara'
         tomar_fondo(imprimir)
         leer = ciclo_demo.pose_vision
+    if plc:
+        # 16/12: el PLC avisa «caja detenida», la cámara decide el color y, si es negra, el robot la retira
+        from irb120_vision import puente_plc
+        color = puente_plc.color_vision
+        if simulado:
+            import threading
+            n = {'i': 0}
+            def color():                                   # ensayo: cajas alternadas negra / blanca
+                n['i'] += 1
+                return ('negro', tuple(pose_fija or (531., 107.6, 2.7)), 'negro (ensayo)') if n['i'] % 2 == 1 \
+                    else ('blanco', None, 'blanco (ensayo)')
+            threading.Thread(target=puente_plc.plc_simulado, kwargs={'parar': parar, 'imprimir': imprimir}, daemon=True).start()
+        imprimir('[presentación] LISTO con PLC: el PLC detiene la caja y el robot actúa. Ctrl-C para terminar (robot: Stop).')
+        puente_plc.correr(base, perfil, parar=parar, imprimir=imprimir, color=color)
+        return 'parado'
     imprimir('[presentación] LISTO: pon cajas en la CW. Ctrl-C para terminar (el robot se detiene con Stop).')
     return ciclo_demo.ciclo(base, perfil, leer=leer, parar=parar, imprimir=imprimir, automatico=True)

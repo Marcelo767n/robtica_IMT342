@@ -54,5 +54,17 @@ class Verificar(unittest.TestCase):
             self.assertFalse(PW.verificar(_Control(), 'x', True)[1])
 
 
+    def test_con_plc_el_plc_es_obligatorio(self):
+        with mock.patch.object(PW, 'estado_robot', return_value=ROBOT_OK), mock.patch.object(PW, 'puerto_libre', return_value=True):
+            items, puede = PW.verificar(_Control(), 'x', True, plc=True)
+            self.assertFalse(puede)                                       # el ping al PLC (30) falla
+            self.assertEqual(next(i for i in items if i['id'] == 'ping_30')['estado'], 'error')
+            ok = _Control(items=[{'id': 'ping_30', 'titulo': 'PLC', 'estado': 'ok', 'texto': '', 'ayuda': '', 'comando': ''}])
+            self.assertTrue(PW.verificar(ok, 'x', True, plc=True)[1])
+        with mock.patch.object(PW, 'estado_robot', return_value=ROBOT_OK), mock.patch.object(PW, 'puerto_libre', return_value=False):
+            ok = _Control(items=[{'id': 'ping_30', 'titulo': 'PLC', 'estado': 'ok', 'texto': '', 'ayuda': '', 'comando': ''}])
+            self.assertFalse(PW.verificar(ok, 'x', True, plc=True)[1])   # puerto 2000 ocupado
+
+
 if __name__ == '__main__':
     unittest.main()

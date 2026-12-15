@@ -1,0 +1,241 @@
+"""Celda con PLC + cámara + robot (16/12): el PLC avisa «caja detenida» y recién entonces actúa el robot.
+
+Habla el MISMO telegrama que `brazo celda` (probado con el PLC real el 8/12): TCP, el PLC es cliente y esta PC el servidor en
+el puerto 2000, 4 bytes por sentido, bit 15 = vida. Reutiliza `plc.transporte.Transporte` y `celda_profinet.telegrama`.
+
+Ciclo por caja (docs/CELDA_PROFINET.md):
+  1. PLC_CajaEnLectura = 1                → la cámara decide (negro con pose confirmada y agarre posible / blanco / no seguro)
+  2. RB_ResNegro | RB_ResBlanco | RB_ResNoSeguro = 1 (uno solo)
+  3. PLC_ResultadoRecibido = 1            → se borra el resultado
+  4. PLC_ResultadoRecibido = 0            → negra y no cíclico: RETIRO (RB_FueraDeZona = 0) con la cola y sus comprobaciones
+                                            (verificación, agarre, recipiente con la muñeca quieta, reposo);
+                                            al terminar RB_RetiroCompleto = 1 (hasta la próxima caja) y RB_FueraDeZona = 1.
+                                            blanca / no segura: el brazo no se mueve (RB_FueraDeZona sigue en 1).
+RB_Listo = 1 solo con enlace, cámara lista y sin falla. Un retiro fallido deja la celda en FALLA (RB_Listo = 0) hasta reiniciar.
+PLC_Emergencia NO detiene el robot desde la PC (lo detiene su paro): la celda pasa a emergencia y no empieza nada nuevo.
+"""
+import json
+import threading
+import time
+import urllib.request
+
+from irb120_control.celda_profinet.senales import PLC_SENALES, RB_SENALES, RESULTADOS, vacias
+from irb120_control.celda_profinet.telegrama import LARGO, EnlacePlc, TramaPlc, TramaRobot, codigo_fase
+
+URL_VISION = 'http://127.0.0.1:8091/estado'
+T_LECTURA_S = 10.      # el PLC espera el resultado T_Robot (15 s en la lógica de la mesa): contestar antes
+T_ACK_S = 10.
+PERIODO_S = 0.1
+
+
+def color_vision(url=URL_VISION, timeout=1.):
+    """→ (resultado | None, pose | None, texto). None = todavía no hay decisión (se sigue esperando)."""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            d = json.loads(r.read().decode())
+    except Exception as exc:
+        return None, None, f'sin vista CW ({exc})'
+    dec = d.get('decision')
+    if dec == 'blanco':
+        return 'blanco', None, 'blanco'
+    if dec == 'no_seguro':
+        return 'no_seguro', None, f'no seguro ({d.get("motivo")})'
+    if dec == 'negro':
+        rob, p, ag = d.get('robusta') or {}, d.get('pose') or {}, d.get('agarre') or {}
+        if rob.get('confirmada') and ag.get('alcanzable') and ag.get('cabe'):
+            return 'negro', (float(p['x']), float(p['y']), float(p['yaw'])), f'negro X {p["x"]:.1f} Y {p["y"]:.1f} yaw {p["yaw"]:.1f}'
+        return None, None, 'negro: midiendo la pose'
+    return None, None, f'esperando decisión ({d.get("clase")}/{d.get("motivo")})'
+
+
+class CeldaPlc:
+    """Lado robot del contrato, por tics y sin red. `color()` → (res, pose, texto); `lanzar_retiro(pose)` arranca el retiro y
+    `estado_retiro()` → None | 'corriendo' | ('ok'|'fallo'|..., detalle)."""
+
+    def __init__(self, color, lanzar_retiro, estado_retiro, imprimir=print, t_lectura=T_LECTURA_S, t_ack=T_ACK_S):
+        self.color, self.lanzar_retiro, self.estado_retiro = color, lanzar_retiro, estado_retiro
+        self.imprimir, self.t_lectura, self.t_ack = imprimir, t_lectura, t_ack
+        self.rb = vacias(RB_SENALES)
+        self.rb['RB_FueraDeZona'] = 1
+        self.fase, self.t_fase, self.listo = 'espera_caja', 0., True
+        self.resultado, self.pose, self.ciclico = None, None, False
+        self.ultimo_texto, self.contadores = '', {'negras': 0, 'blancas': 0, 'no_seguras': 0, 'retiros': 0}
+
+    def _ir(self, fase, t, texto=''):
+        self.fase, self.t_fase = fase, t
+        if texto:
+            self.imprimir(f'[plc] {fase}: {texto}')
+
+    def _resultado(self, res, t, texto):
+        for b in RESULTADOS.values():
+            self.rb[b] = 0
+        self.rb[RESULTADOS[res]] = 1
+        self.resultado = res
+        self.contadores[{'negro': 'negras', 'blanco': 'blancas', 'no_seguro': 'no_seguras'}[res]] += 1
+        self._ir('resultado', t, f'resultado «{res}» ({texto})')
+
+    def tick(self, t, plc, enlace=True):
+        plc = {n: int(bool(plc.get(n))) for n in PLC_SENALES}
+        if self.fase == 'falla':
+            self.rb['RB_Listo'] = 0
+            return dict(self.rb)
+        if plc['PLC_Emergencia'] and self.fase != 'retiro':
+            if self.fase != 'emergencia':
+                self._ir('emergencia', t, 'PLC_Emergencia = 1: no se empieza nada (el robot se detiene con SU paro)')
+            self.rb['RB_Listo'] = 0
+            return dict(self.rb)
+        if self.fase == 'emergencia':
+            self._ir('espera_caja', t, 'emergencia liberada')
+        self.rb['RB_Listo'] = int(bool(enlace and self.listo))
+        getattr(self, '_f_' + self.fase)(t, plc)
+        return dict(self.rb)
+
+    def _f_espera_caja(self, t, plc):
+        if plc['PLC_CajaEnLectura'] and not plc['PLC_ResultadoRecibido'] and self.rb['RB_Listo']:
+            self.ciclico = bool(plc['PLC_ModoCiclico'])
+            self.rb['RB_RetiroCompleto'] = 0
+            self.pose = None
+            self._ir('lectura', t, 'caja detenida en la CW: la cámara decide')
+
+    def _f_lectura(self, t, plc):
+        if not plc['PLC_CajaEnLectura']:
+            return self._ir('espera_caja', t, 'la caja salió de la lectura antes del resultado')
+        res, pose, texto = self.color()
+        if texto != self.ultimo_texto:
+            self.ultimo_texto = texto
+        if res is not None:
+            self.pose = pose
+            return self._resultado(res, t, texto)
+        if t - self.t_fase > self.t_lectura:
+            self._resultado('no_seguro', t, f'sin decisión en {self.t_lectura:g} s ({texto})')
+
+    def _f_resultado(self, t, plc):
+        if plc['PLC_ResultadoRecibido']:
+            for b in RESULTADOS.values():
+                self.rb[b] = 0
+            self._ir('borrado', t, 'PLC_ResultadoRecibido = 1: resultado borrado')
+        elif t - self.t_fase > self.t_ack:
+            self._fallar(t, f'PLC_ResultadoRecibido no llegó en {self.t_ack:g} s')
+
+    def _f_borrado(self, t, plc):
+        if plc['PLC_ResultadoRecibido']:
+            if t - self.t_fase > self.t_ack:
+                self._fallar(t, f'PLC_ResultadoRecibido no bajó en {self.t_ack:g} s')
+            return
+        if self.resultado == 'negro' and not self.ciclico:
+            self.rb['RB_FueraDeZona'] = 0
+            self.lanzar_retiro(self.pose)
+            self._ir('retiro', t, 'caja negra: el robot la retira (RB_FueraDeZona = 0)')
+        else:
+            self._ir('espera_caja', t, 'ciclo terminado sin mover el brazo' + (' (modo cíclico)' if self.ciclico else ''))
+
+    def _f_retiro(self, t, plc):
+        e = self.estado_retiro()
+        if e is None or e == 'corriendo':
+            return
+        r, detalle = e
+        if r == 'ok':
+            self.rb.update(RB_RetiroCompleto=1, RB_FueraDeZona=1)
+            self.contadores['retiros'] += 1
+            self._ir('espera_caja', t, 'retiro completo ✔ (RB_RetiroCompleto = 1, RB_FueraDeZona = 1)')
+        else:
+            self._fallar(t, f'retiro {r}: {detalle}')
+
+    def _f_emergencia(self, t, plc):
+        pass
+
+    def _fallar(self, t, texto):
+        self.rb['RB_Listo'] = 0
+        for b in RESULTADOS.values():
+            self.rb[b] = 0
+        self._ir('falla', t, f'FALLA: {texto}. Revisar y reiniciar.')
+
+
+class Retiro:
+    """Un retiro en un hilo (ciclo_demo.retirar)."""
+
+    def __init__(self, carpeta, perfil, imprimir, parar):
+        self.carpeta, self.perfil, self.imprimir, self.parar = carpeta, perfil, imprimir, parar
+        self._estado, self._hilo = None, None
+
+    def lanzar(self, pose):
+        from irb120_vision import ciclo_demo
+        self._estado = 'corriendo'
+
+        def correr():
+            try:
+                self._estado = ciclo_demo.retirar(self.carpeta, self.perfil, pose, imprimir=self.imprimir, parar=self.parar)
+            except Exception as exc:          # nunca dejar la celda colgada en «retiro»
+                self._estado = ('fallo', f'{type(exc).__name__}: {exc}')
+        self._hilo = threading.Thread(target=correr, daemon=True, name='retiro')
+        self._hilo.start()
+
+    def estado(self):
+        return self._estado
+
+
+def correr(carpeta, perfil, *, parar=lambda: False, imprimir=print, color=color_vision, puerto=2000, host='0.0.0.0',
+           vigencia_s=1., reloj=time.monotonic, dormir=time.sleep):
+    """Servidor TCP para el PLC + CeldaPlc + retiros con la cola. Termina con `parar()`."""
+    from irb120_control.plc.transporte import Transporte
+    enlace = EnlacePlc(vigencia_s, reloj)
+    ultima = {'plc': vacias(PLC_SENALES)}
+
+    def al_recibir(trama):
+        enlace.registrar(trama)
+        ultima['plc'] = trama.senales
+
+    tr = Transporte(al_recibir, modo='servidor', host=host, puerto=puerto, guardian_s=vigencia_s, largo=LARGO,
+                    decodificar=TramaPlc.unpack).iniciar()
+    imprimir(f'[plc] esperando al PLC en {host}:{tr.puerto} (el PLC es el cliente; IP de esta PC en DB_ConfigCom)')
+    retiro = Retiro(carpeta, perfil, imprimir, parar)
+    celda = CeldaPlc(lambda: color(), retiro.lanzar, retiro.estado, imprimir)
+    vida, vivo_antes = False, None
+    try:
+        while not parar():
+            vivo = enlace.vivo
+            if vivo != vivo_antes:
+                imprimir('[plc] enlace con el PLC ' + ('ACTIVO ✔' if vivo else 'SIN ENLACE (¿cable, IP .69, programa del PLC?)'))
+                vivo_antes = vivo
+            rb = celda.tick(reloj(), ultima['plc'] if vivo else vacias(PLC_SENALES), vivo)
+            vida = not vida
+            tr.enviar(TramaRobot(rb, vida, codigo_fase(celda.fase)).pack())
+            dormir(PERIODO_S)
+    finally:
+        tr.cerrar()
+    return celda
+
+
+def plc_simulado(puerto=2000, *, parar=lambda: False, imprimir=print, host='127.0.0.1'):
+    """ENSAYO: el PLC de la mesa simulado (celda_profinet.logica_plc) conectándose como cliente TCP al puente."""
+    import socket
+    from irb120_control.celda_profinet.logica_plc import LogicaPlc
+    logica = LogicaPlc(t_robot=15., t_retiro=300.)
+    cli = None
+    while cli is None and not parar():
+        try:
+            cli = socket.create_connection((host, puerto), timeout=1.)
+        except OSError:
+            time.sleep(0.5)
+    if cli is None:
+        return logica
+    cli.setblocking(False)
+    rb, vida, buf, t0, n_log = {}, False, b'', time.monotonic(), 0
+    while not parar():
+        plc = logica.tick(time.monotonic() - t0, rb)
+        vida = not vida
+        try:
+            cli.sendall(TramaPlc(plc, vida, 0).pack())
+            buf += cli.recv(4096)
+        except BlockingIOError:
+            pass
+        except OSError:
+            break
+        while len(buf) >= LARGO:
+            rb, buf = TramaRobot.unpack(buf[:LARGO]).senales, buf[LARGO:]
+        for linea in logica.log[n_log:]:
+            imprimir('[plc-sim] ' + linea)
+        n_log = len(logica.log)
+        time.sleep(PERIODO_S)
+    cli.close()
+    return logica

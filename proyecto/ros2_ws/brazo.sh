@@ -585,10 +585,11 @@ case "$cmd" in
     # robot) → vista CW → fondo → ciclo automático caja → recipiente. Una sola confirmación al inicio (escribir AUTO).
     #   ./brazo.sh presentacion [--velocidad N]   robot real (contraseña RWS una vez; «Iniciar» en el FlexPendant si RAPID estaba parado)
     #   ./brazo.sh presentacion --ensayo          lo mismo simulado: sin robot ni cámara, caja fija, carpeta temporal
-    perfil_p="$here/../salidas/vision/sesion_cw/perfil.yaml"; vel=15; ensayo=0; prev=""
+    #   --plc                                     el PLC avisa «caja detenida» (TCP 2000) y el robot actúa (con --ensayo: PLC simulado)
+    perfil_p="$here/../salidas/vision/sesion_cw/perfil.yaml"; vel=15; ensayo=0; plc=(); prev=""
     for a in "$@"; do
       [[ "$prev" == --perfil ]] && perfil_p="$a"; [[ "$prev" == --velocidad ]] && vel="$a"
-      [[ "$a" == --ensayo ]] && ensayo=1; prev="$a"
+      [[ "$a" == --ensayo ]] && ensayo=1; [[ "$a" == --plc ]] && plc=(--plc); prev="$a"
     done
     export PYTHONDONTWRITEBYTECODE=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
@@ -597,7 +598,7 @@ case "$cmd" in
       tmp="$(mktemp -d)"; d="$(dirname "$perfil_p")"
       cp "$perfil_p" "$d/cinta_base.yaml" "$d/camara_robot.yaml" "$d/recuadro_cw.yaml" "$tmp/"
       echo "ENSAYO automático sin robot ni cámara (carpeta $tmp). Ctrl-C para salir."
-      exec "$py" -m irb120_vision.mover_cola --perfil "$tmp/perfil.yaml" --simulado --presentacion --pose-fija 531 107.6 2.7
+      exec "$py" -m irb120_vision.mover_cola --perfil "$tmp/perfil.yaml" --simulado --presentacion --pose-fija 531 107.6 2.7 "${plc[@]}"
     fi
     fuser -k 8091/tcp >/dev/null 2>&1 || true            # una vista CW anterior tendría la cámara ocupada
     if ! "$py" -c "import socket; socket.create_connection(('192.168.125.1', 80), 2)" 2>/dev/null; then
@@ -612,7 +613,7 @@ case "$cmd" in
     echo " Parar el robot: Stop o paro de emergencia (Ctrl-C en la PC NO lo detiene)."
     read -r -p " Escribe AUTO para empezar: " r
     [[ "$r" == AUTO ]] || { echo "Cancelado."; exit 1; }
-    exec "$py" -m irb120_vision.mover_cola --perfil "$perfil_p" --modulo v4 --velocidad "$vel" --presentacion ;;
+    exec "$py" -m irb120_vision.mover_cola --perfil "$perfil_p" --modulo v4 --velocidad "$vel" --presentacion "${plc[@]}" ;;
   vision-inicio)
     # 15/12: UN comando para arrancar la cámara: revisa red, cámara y ArUco y decide entre vision-preparar (sin robot) y
     # vision-recalibrar (con la cola abierta). Ver irb120_vision/inicio_vision.py.

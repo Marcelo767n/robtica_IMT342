@@ -360,7 +360,8 @@
       R.clave = document.createElement('input'); R.clave.type = 'password'; R.clave.placeholder = 'contraseña RWS (no se guarda)'; R.clave.autocomplete = 'off';
       R.vel = document.createElement('select'); for (const v of [10, 15, 20]) { const o = el('option', '', 'velocidad ' + v + ' %'); o.value = v; R.vel.append(o); }
       const l = el('label', 'op'); R.conf = document.createElement('input'); R.conf.type = 'checkbox'; l.append(R.conf, document.createTextNode('CW vacía y nadie dentro del alcance del brazo'));
-      f.append(R.clave, R.vel, l); c.append(f);
+      const lp = el('label', 'op'); R.plc = document.createElement('input'); R.plc.type = 'checkbox'; lp.append(R.plc, document.createTextNode('con PLC (el PLC avisa la caja detenida)'));
+      f.append(R.clave, R.vel, l, lp); c.append(f);
       const b = el('div', 'fila');
       R.bVer = boton('Verificar', () => presentacion('verificar'));
       R.bIni = boton('INICIAR', () => presentacion('iniciar'), 'grande ir');
@@ -373,7 +374,7 @@
       return c;
     }
     async function presentacion(acc) {
-      const cuerpo = { clave: R.clave.value, velocidad: Number(R.vel.value), confirmo: R.conf.checked };
+      const cuerpo = { clave: R.clave.value, velocidad: Number(R.vel.value), confirmo: R.conf.checked, plc: R.plc.checked };
       let conf = null;
       if (acc === 'iniciar') conf = '¿INICIAR la celda automática?\n\nEl robot se moverá SOLO, caja tras caja, a ' + R.vel.value + ' %.\nTen la mano en el Stop.';
       if (acc === 'detener') conf = '¿Detener el programa? (El tramo en curso termina; para el robot al instante: Stop.)';
@@ -396,7 +397,7 @@
       if (!s || (!marcha && s.estado === 'parado' && !R.sigIni)) return;
       try {
         const j = await leer('registro?id=presentacion&desde=' + R.sigIni);
-        const utiles = j.lineas.filter((x) => /\[ciclo\]|\[presentaci|AUTOM|FALTA|ERROR|RECHAZ|no lleg|LLEGADA: punta|Contrase|ServidorPC|Iniciar|calNN|^cal\d|Stop/.test(x));
+        const utiles = j.lineas.filter((x) => /\[ciclo\]|\[plc\]|\[presentaci|AUTOM|FALTA|ERROR|RECHAZ|no lleg|LLEGADA: punta|Contrase|ServidorPC|Iniciar|calNN|^cal\d|Stop/.test(x));
         if (utiles.length) { R.regIni.textContent += (R.regIni.textContent ? '\n' : '') + utiles.join('\n'); R.regIni.scrollTop = R.regIni.scrollHeight; }
         R.sigIni = j.siguiente;
       } catch (e) { /* se reintenta */ }
