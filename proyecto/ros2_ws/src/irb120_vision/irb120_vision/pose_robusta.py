@@ -605,7 +605,8 @@ class MedidorPose:
         mot += self.cuadro.iluminacion(crudo)
         alto = self.cajas[0].alto
         if self._por_marco(m, crudo, res, alto):
-            self._dentro(m, crudo)
+            if m.pose is not None:      # 15/12: marco sin dos caras paralelas → sin pose (con motivo); antes la vista CW se caía
+                self._dentro(m, crudo)
             m.ms = (time.perf_counter() - t0) * 1e3
             return m
         # --- planta medida (segunda medida; también la pose «propia» si no coincide con el catálogo)

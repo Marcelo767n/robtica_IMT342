@@ -307,6 +307,19 @@ class EscenaTest(unittest.TestCase):
         self.assertTrue(m.valida, m.motivos)
         self.assertLess(abs(wrap(m.pose.yaw_deg - 15, 90)), 1.0)
 
+    def test_marco_sin_cierres_no_rompe_y_da_motivo(self):
+        """15/12: tapa con marco pero sin dos caras paralelas: sin pose y con motivo (antes AttributeError y la vista se caía)."""
+        med = MedidorPose(self.cal, [CAJA90], self.params, self.fondo)
+        img = escena(self.fondo, planta_mm('cuadrado', 50, 15, (352., 18.)), 90, self.rng)
+
+        def marco(m, *_):
+            m.motivos.append('sin dirección de cierre medible')
+            return True
+        med._por_marco = marco
+        m = med.medir(img, self.deteccion(img))
+        self.assertIsNone(m.pose)
+        self.assertFalse(m.valida)
+
     def test_sin_caja_no_hay_pose(self):
         med = MedidorPose(self.cal, [CAJA90], self.params, self.fondo)
         m = med.medir(self.fondo, self.deteccion(self.fondo))
