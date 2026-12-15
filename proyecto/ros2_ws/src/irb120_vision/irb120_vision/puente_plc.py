@@ -47,7 +47,7 @@ def color_vision(url=URL_VISION, timeout=1.):
         return 'no_seguro', None, f'no seguro ({d.get("motivo")})'
     if dec == 'negro':
         rob, p, ag = d.get('robusta') or {}, d.get('pose') or {}, d.get('agarre') or {}
-        if rob.get('confirmada') and ag.get('alcanzable') and ag.get('cabe'):
+        if rob.get('confirmada') and ag.get('cabe') is not False:     # 16/12: el alcance lo decide el generador (todos los giros)
             return 'negro', (float(p['x']), float(p['y']), float(p['yaw'])), f'negro X {p["x"]:.1f} Y {p["y"]:.1f} yaw {p["yaw"]:.1f}'
         return None, None, 'negro: midiendo la pose'
     return None, None, f'esperando decisión ({d.get("clase")}/{d.get("motivo")})'

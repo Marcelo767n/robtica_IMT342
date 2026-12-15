@@ -47,8 +47,10 @@ def pose_vision(url=URL_VISION, timeout=2.):
     rob, p, ag = d.get('robusta') or {}, d.get('pose') or {}, d.get('agarre') or {}
     if not rob.get('confirmada'):
         return None, 'midiendo la caja (consenso)'
-    if not (ag.get('alcanzable') and ag.get('cabe')):
-        return None, f'agarre no posible: {ag.get("veredicto")}'
+    if ag.get('cabe') is False:
+        return None, f'la caja no cabe en la pinza: {ag.get("veredicto")}'
+    # 16/12: «alcanzable» de la vista prueba UN solo giro; el generador prueba todos (con IK, saltos y pisos) y, si no hay
+    # agarre posible, lo rechaza sin mover nada. Por eso aquí ya no se exige.
     return (float(p['x']), float(p['y']), float(p['yaw'])), f'{d["clase"]} X {p["x"]:.1f} Y {p["y"]:.1f} yaw {p["yaw"]:.1f}'
 
 
