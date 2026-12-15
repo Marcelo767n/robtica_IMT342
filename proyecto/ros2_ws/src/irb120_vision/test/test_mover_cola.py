@@ -352,3 +352,13 @@ class Interrupcion(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RutinaAjena(unittest.TestCase):
+    """15/12: RAPID corría ServeJointOrders (otro programa) con rbActivo = 1 de antes: las órdenes se quedaban sin respuesta."""
+
+    def test_otra_rutina_es_problema_y_servidorpc_no(self):
+        from irb120_vision.mover_cola import rutina_ajena
+        pp = "rap-text progpointer 30,13 30,26 Imt342JointServer ServeJointOrders -1 normal"
+        self.assertTrue(rutina_ajena(pp) and 'ServeJointOrders' in rutina_ajena(pp)[0])
+        self.assertEqual(rutina_ajena('progpointer 1,2 LabJointRws ServidorPC -1 normal'), [])

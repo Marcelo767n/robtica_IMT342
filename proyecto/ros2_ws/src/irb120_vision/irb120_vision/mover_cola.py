@@ -35,6 +35,19 @@ PINZA_ESPERA_S = 1.5    # tiempo máximo para que la salida de la pinza se vea t
 LIMITES = [(-165, 165), (-110, 110), (-110, 70), (-160, 160), (-120, 120), (-400, 400)]
 
 
+RUTINAS_SERVIDOR = ('ServidorPC',)
+
+
+def rutina_ajena(texto_pp):
+    """15/12: con RAPID en marcha en OTRA rutina (p. ej. `ServeJointOrders` de otro programa) rbActivo puede seguir en 1 de antes y
+    las órdenes se quedan sin respuesta. → [problema] si el puntero de programa no está en ServidorPC, [] si sí."""
+    if any(r in str(texto_pp) for r in RUTINAS_SERVIDOR):
+        return []
+    rutina = next((w for w in str(texto_pp).split() if w[:1].isupper() and w.isalpha() and w not in ('T_ROB1',)), '?')
+    return [f'RAPID corre otra rutina ({rutina}), no ServidorPC: Stop en el FlexPendant y vuelve a abrir la cola '
+            '(ofrece arrancar ServidorPC; luego «Iniciar»)']
+
+
 def fk_punta(q, punta_mm):
     """Punta prevista con la FK del proyecto (brida) → (xyz mm, inclinación °)."""
     import numpy as np
@@ -189,7 +202,11 @@ class Real:
 
     def problemas(self):
         with self.m.lock:
-            return self.m.ready(self.m.status())
+            st = self.m.status()
+            p = self.m.ready(st)
+            if st.get('execution') == 'running' and hasattr(self.m, 'pointer'):
+                p += rutina_ajena(self.m.pointer()[1])
+            return p
 
     def velocidad_actual(self):
         with self.m.lock:

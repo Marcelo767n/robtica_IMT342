@@ -583,7 +583,7 @@ case "$cmd" in
     # vision-recalibrar (con la cola abierta). Ver irb120_vision/inicio_vision.py.
     export PYTHONDONTWRITEBYTECODE=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
-    "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.inicio_vision "$@"; rc=$?
+    rc=0; "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.inicio_vision "$@" || rc=$?   # set -e: no cortar con 10
     case $rc in
       0)  exec "$here/brazo.sh" vision-preparar "$@" ;;
       10) exec "$here/brazo.sh" vision-recalibrar "$@" ;;
