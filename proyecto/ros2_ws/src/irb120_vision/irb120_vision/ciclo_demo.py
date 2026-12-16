@@ -310,6 +310,29 @@ def fuera_de_reposo(q):
     return ''
 
 
+Z_VUELTA_SOLA_MM = 440.     # por encima de la caja (tapa 385) y de la varilla: desde aquí se puede subir recto sin tocar nada
+
+
+def volver_a_cero(carpeta, *, imprimir=print, dormir=time.sleep, parar=lambda: False):
+    """16/12 03:35: lleva a cero un brazo que quedó EN ALTO sobre la CW con la pinza abierta (un freno impidió bajar). Sube recto con la muñeca
+    quieta y va a cero. → '' o el motivo por el que no se mueve."""
+    from irb120_vision import ajuste_agarre as AJ
+    from irb120_vision.proponer_retiro import ultima_postura
+    carpeta = Path(carpeta)
+    if not leer_brazo(carpeta, dormir=dormir, parar=parar)[0]:
+        return 'no se pudo leer el brazo'
+    q = ultima_postura(carpeta / M.RESULTADOS)[2]
+    if not fuera_de_reposo(q):
+        return ''
+    x, y, z = M.fk_punta(q, PUNTA_MM)[0]
+    if pinza_cerrada(carpeta):
+        return 'la pinza está cerrada (¿caja agarrada?)'
+    if z < Z_VUELTA_SOLA_MM or x < 400. or not -60. < y < 260.:
+        return f'el brazo no está en alto sobre la CW (punta X {x:.0f} Y {y:.0f} Z {z:.0f}): llévalo a cero con el FlexPendant'
+    imprimir('[ciclo] el brazo sube recto y vuelve a cero')
+    return '' if AJ._a_la_espera(carpeta, dormir, parar) else 'no llegó a cero'
+
+
 def foto_vista(url='http://127.0.0.1:8091/flujo', timeout=4.):
     """Un cuadro reciente de la vista CW (BGR), o None."""
     import cv2
@@ -552,12 +575,14 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
         # otra vez, justo antes de bajar. Con la pinza encima se tapa parte de la cabeza verde (queda >= 30 %); extendido da 0 %
         motivo = revisar_piston(carpeta, minimo=0.15)
     if motivo:
-        return 'fallo', f'NO se baja: {motivo}. El brazo queda en alto, sobre la caja'
+        v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
+        return 'fallo', f'NO se baja: {motivo}. ' + ('El brazo volvió a cero' if not v else f'El brazo queda en alto: {v}')
     if apertura is False:
         imprimir('[ciclo] apertura sin comprobar (ensayo)')
     r, detalle, base = centrar(carpeta, perfil, base, (x, y, yaw), antes, imprimir=imprimir, dormir=dormir, parar=parar)
     if r != 'ok':
-        return r, detalle
+        v = '' if r == 'parado' else volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
+        return r, detalle + (f' (el brazo queda en alto: {v})' if v else '')
     try:
         agarre, _ = generar(base + ['--paso-mm', str(PASO_AGARRE_MM)])
         motivo = _zonas([p for p in agarre if not p['id'].endswith(FUERA_DE_CW)], ultima_postura(ruta_res)[2], perfil)   # con la posición final

@@ -26,7 +26,8 @@ def puntas(dx=0., dy=0., giro=0.):
 
 class Centrado(unittest.TestCase):
     def medir(self, **k):
-        with mock.patch.object(PP, 'detectar', return_value=(puntas(**k), '')):
+        from irb120_vision import dedos_imagen as D
+        with mock.patch.object(PP, 'detectar', return_value=(puntas(**k), '')), mock.patch.object(D, 'medir', return_value=(None, '')):
             return Z.desvio(None, None, CAM, Q)
 
     def test_mide_el_corrimiento_y_el_giro(self):
@@ -37,6 +38,23 @@ class Centrado(unittest.TestCase):
 
     def test_lo_increible_no_corrige(self):
         self.assertIsNone(self.medir(dx=40.)[0])
+
+
+class DedosEnLaImagen(unittest.TestCase):
+    def foto(self, corrido=0., medio=31.5):
+        T, im = fk_matriz(Q, 'brida'), np.full((480, 640, 3), (90, 190, 205), np.uint8)
+        o, R = T[:3, 3] * 1000., T[:3, :3]
+        for s in (-1, 1):
+            P = [o + R @ np.array([x, corrido + s * medio + y, z]) for x in (-10, 10) for y in (-5.5, 5.5) for z in (95, 168)]
+            cv2.fillConvexPoly(im, cv2.convexHull(np.rint(base_a_pixel(CAM, np.array(P))).astype(np.int32)), (190, 120, 20))
+        return im
+
+    def test_corrimiento_y_apertura(self):
+        from irb120_vision import dedos_imagen as D
+        a, b, c = (D.medir(self.foto(*k), CAM, Q)[0] for k in ((0., 31.5), (3., 31.5), (0., 27.)))
+        self.assertAlmostEqual(b['corrido'] - a['corrido'], 3., delta=0.6)
+        self.assertAlmostEqual(a['abre'] - c['abre'], 9., delta=1.2)
+        self.assertIsNone(D.medir(np.zeros((480, 640, 3), np.uint8), CAM, Q)[0])
 
 
 class Ajuste(unittest.TestCase):

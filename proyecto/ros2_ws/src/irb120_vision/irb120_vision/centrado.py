@@ -9,7 +9,7 @@ from irb120_vision import puntas_pinza as PP
 
 ACEPTABLE_MM = 0.8       # menos que esto no se corrige (la pinza abierta deja ~1,2 mm por lado)
 TOLERABLE_MM = 1.6       # tras la última corrección, más que esto = no se baja
-GIRO_ACEPTABLE_DEG = 1.5 # los dedos tienen que quedar paralelos a las caras de la caja
+GIRO_ACEPTABLE_DEG = 3.  # los dedos tienen que quedar paralelos a las caras de la caja
 GIRO_MAXIMO_DEG = 6.
 MAXIMO_MM = 15.          # más que esto no es un corrimiento: es una mala detección
 DISCREPANCIA_MM = 4.     # las dos puntas tienen que contar lo mismo
@@ -19,7 +19,14 @@ def desvio(foto, antes, cam, q, desfase_y=0.):
     """((dx, dy, giro) que la pinza está corrida (mm) y girada (°), texto) o (None, motivo). `antes`: la misma vista justo antes de que llegara el brazo."""
     from irb120_control.panel.verificacion import fk_matriz
     from irb120_vision.calib_robot import pixel_a_plano
-    uv, motivo = PP.detectar(foto, antes)
+    from irb120_vision import dedos_imagen as D
+    r, motivo = D.medir(foto, cam, q, desfase_y)          # 16/12 03:30: el borde de cada dedo donde debería estar
+    if r is not None:
+        if abs(r['corrido']) > MAXIMO_MM or abs(r['giro']) > GIRO_MAXIMO_DEG:
+            return None, f'corrimiento de {r["corrido"]:.0f} mm o giro de {r["giro"]:.0f}°: no es creíble'
+        y = fk_matriz(list(q), 'brida')[:2, 1] * r['corrido']
+        return (float(y[0]), float(y[1]), r['giro']), f'X {y[0]:+.1f} Y {y[1]:+.1f} mm, giro {r["giro"]:+.1f}°'
+    uv, _ = PP.detectar(foto, antes)
     if uv is None:
         return None, motivo
     T = fk_matriz(list(q), 'brida')

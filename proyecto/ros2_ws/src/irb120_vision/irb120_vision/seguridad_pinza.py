@@ -133,6 +133,12 @@ def _bordes_dedos(img, cam, q, esc=5.):
 
 def comparar_apertura(cerrada, abierta, cam, q):
     """(ok, texto) con las dos fotos (BGR) en la misma postura."""
+    from irb120_vision import dedos_imagen as D          # 16/12 03:30: en la mesa el método anterior no veía los dedos a 75°
+    c, o = D.medir(cerrada, cam, q)[0], D.medir(abierta, cam, q)[0]
+    if c is not None and o is not None:
+        abre = o['abre'] - c['abre']
+        return abre >= APERTURA_MIN_MM, f'los dedos se separan {abre:.1f} mm al abrir' + ('' if abre >= APERTURA_MIN_MM else
+                                                                                          f' (mínimo {APERTURA_MIN_MM:g}): la pinza NO abre (¿aire, dedo trabado?)')
     a, b = _bordes_dedos(cerrada, cam, q), _bordes_dedos(abierta, cam, q)
     if a is None or b is None:
         return False, 'la cámara no ve los dos dedos: no se puede confirmar que la pinza abre'

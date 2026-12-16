@@ -182,9 +182,10 @@ def preparar(n, perfil, a):
         return f'el robot no quedó listo ({n.robot_listo()[1]})'
     simulado = bool(n.datos['robot'].get('simulado'))
     M.ROBOT_ACTUAL['simulado'] = simulado
-    motivo = ciclo_demo.revisar_inicio(base, parar=parar)
-    if motivo:
-        return motivo
+    if ciclo_demo.revisar_inicio(base, parar=parar):
+        motivo = ciclo_demo.volver_a_cero(base, imprimir=n.decir, parar=parar)      # quedó en alto sobre la CW: vuelve solo
+        if motivo:
+            return motivo
     sel = n.datos['robot'].get('selector')
     if a.plc and not simulado and sel is not None and sel < P.SELECTOR_MIN_PLC:
         return f'el selector de velocidad del FlexPendant está al {sel} %: súbelo al 100 % (mínimo {P.SELECTOR_MIN_PLC} %)'
