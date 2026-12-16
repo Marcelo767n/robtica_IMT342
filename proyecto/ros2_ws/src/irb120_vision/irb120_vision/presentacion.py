@@ -155,7 +155,7 @@ def tomar_fondo(imprimir=print, intentos=30, espera_s=0.5, carpeta=None, parar=l
 
 
 def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=False, pose_fija=None, plc=False, pinza_vacia=False,
-              calibrar_robot=False):
+              calibrar_robot=False, ajuste_agarre=False):
     perfil, base = Path(perfil), Path(carpeta)
     motivo = ciclo_demo.revisar_inicio(base, parar=parar)      # 15/12: antes que nada (la calibración rápida también mueve el brazo)
     if motivo:
@@ -186,6 +186,16 @@ def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=
             return 'sin_camara'
         tomar_fondo(imprimir, carpeta=base, parar=parar)
         leer = ciclo_demo.pose_vision
+        if ajuste_agarre:
+            # 15/12 23:00: calibración de la herramienta con flechas (una vez por sesión), antes de las cajas
+            from irb120_vision import ajuste_agarre as AJ
+            r = AJ.sesion(base, perfil, leer=leer, imprimir=imprimir, parar=parar)
+            if r != 'ok':
+                imprimir('[presentación] el ajuste de la herramienta no terminó: no se sigue.')
+                return r
+            if plc:
+                imprimir('[presentación] saca la caja del ajuste de la CW: el PLC traerá las siguientes.')
+                esperar_cw_vacia(base, imprimir, parar=parar, max_s=600.)
     if plc:
         # 16/12: el PLC avisa «caja detenida», la cámara decide el color y, si es negra, el robot la retira
         from irb120_vision import puente_plc

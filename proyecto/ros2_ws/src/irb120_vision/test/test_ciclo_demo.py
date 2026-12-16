@@ -113,7 +113,7 @@ class CicloSimulado(unittest.TestCase):
             filas = [json.loads(l) for l in (carpeta / M.RESULTADOS).read_text().splitlines()]
             self.assertEqual([f['id'].rsplit('_', 1)[-1] for f in filas][-7:], ['aprox', 'bajar', 'agarrar', 'recipiente', 'soltar', 'salir', 'volver'])
             self.assertTrue(all(f['resultado'] in ('llegada', 'leido') for f in filas))
-            self.assertEqual([round(v, 3) for v in robot.q], RR.Q_REPOSO)
+            self.assertEqual([round(v, 3) for v in robot.q], RR.Q_ESPERA)
 
 
     def test_automatico_se_detiene_ante_un_no(self):

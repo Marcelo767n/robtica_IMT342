@@ -618,6 +618,7 @@ def _argumentos(argv):
     ap.add_argument('--senal', help='DO de la pinza (por defecto pinza.senal del YAML)')
     ap.add_argument('--cerrar-con', type=int, choices=(0, 1), help='valor que cierra (por defecto pinza.valor_cerrar)')
     ap.add_argument('--inclinar-sobre-dedos', choices=('si', 'no'), help='sustituye agarre.inclinar_sobre_dedos del perfil')
+    ap.add_argument('--profundidad-mm', type=float, help='15/12: cuánto bajo la tapa agarran los dedos (por defecto el del perfil)')
     ap.add_argument('--inclinacion', type=float, help='una sola inclinación (°) en vez de la común a verificación y agarre')
     ap.add_argument('--z-cinta', type=float, help='Z de la cinta (mm); por defecto cinta_z_mm del perfil')
     ap.add_argument('--z-tapa', type=float, help='Z de la tapa (mm); por defecto z-cinta + alto de la caja del perfil (cajas:)')
@@ -704,6 +705,10 @@ def _configurar_agarre(a, avisos):
         cfg = _con(cfg, inclinar_sobre_dedos=a.inclinar_sobre_dedos == 'si')
     if a.inclinacion is not None:
         cfg = _con(cfg, inclinaciones_deg=(a.inclinacion,))
+    if a.profundidad_mm is not None:
+        if not 15. <= a.profundidad_mm <= 60.:
+            raise ErrorPropuesta('--profundidad-mm fuera de 15–60')
+        cfg = _con(cfg, profundidad_mm=float(a.profundidad_mm))
     return cfg
 
 

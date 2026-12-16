@@ -454,13 +454,15 @@ class Control:
             raise ErrorServicio('velocidad: 10, 15 o 20 %')
         plc = cuerpo.get('plc') is True
         calibrar = cuerpo.get('calibrar') is True
+        ajuste = cuerpo.get('ajuste') is True
         items, puede = PW.verificar(self, clave, confirmo, plc)
         if accion == 'verificar':
             return _ok('Todo listo para iniciar.' if puede else 'Hay puntos por resolver (en rojo).', items=items, puede=puede)
         if accion == 'iniciar':
             if not puede:
                 return _json(409, {'ok': False, 'mensaje': 'No se inicia: resuelve los puntos en rojo.', 'items': items, 'puede': False})
-            msg = self.servicios.iniciar('presentacion', [f'v{vel}'] + (['plc'] if plc else []) + (['calibrar'] if calibrar else []),
+            msg = self.servicios.iniciar('presentacion', [f'v{vel}'] + (['plc'] if plc else []) + (['calibrar'] if calibrar else [])
+                                         + (['ajuste'] if ajuste else []),
                                          entrada=clave)
             return _ok('INICIADO: ' + msg, items=items, puede=True)
         return _err(404, 'acción desconocida')
@@ -507,6 +509,14 @@ class Control:
                 return self.presentacion(ruta.split('/', 1)[1], cuerpo)
             if ruta == 'celda/correccion':
                 return self.correccion(cuerpo)
+            if ruta == 'celda/ajuste':
+                from irb120_vision import ajuste_agarre as AJ
+                acc = cuerpo.get('accion')
+                if acc not in ('cerca', 'alto', 'terminar'):
+                    raise ErrorServicio('acción del ajuste: cerca, alto o terminar')
+                AJ.escribir_orden(self.sesion, acc)
+                return _ok({'cerca': 'Bajando a 25 mm sobre la tapa…', 'alto': 'Subiendo a 60 mm sobre la tapa…',
+                            'terminar': 'Ajuste terminado: el brazo va a la espera y empieza la celda.'}[acc])
             if ruta == 'vision/recalibrar_aruco':
                 return self._post_vision('/recalibrar_aruco')
             if ruta == 'vision/fondo_cw':

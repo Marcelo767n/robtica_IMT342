@@ -289,8 +289,9 @@ def revisar_inicio(carpeta, *, dormir=time.sleep, parar=lambda: False):
 
 
 def fuera_de_reposo(q):
-    """'' si el brazo está en el reposo (todo 0), o el motivo."""
-    if max(abs(v) for v in q) > TOL_REPOSO_DEG:
+    """'' si el brazo está en el reposo (todo 0) o en la espera entre cajas (ruta_recipiente.Q_ESPERA), o el motivo."""
+    from irb120_vision.ruta_recipiente import Q_ESPERA
+    if all(max(abs(v - r) for v, r in zip(q, ref)) > TOL_REPOSO_DEG for ref in ([0.] * 6, Q_ESPERA)):
         return ('el brazo NO está en el reposo (ejes ' + ', '.join(f'{v:.1f}' for v in q) + '): llévalo a cero con el FlexPendant, '
                 'subiendo primero, y vuelve a lanzar')
     return ''
@@ -361,6 +362,7 @@ def _zonas(props, q0, perfil):
     return S.revisar_zonas(q0, [s['q'] for p in props for s in p['secuencia'] if 'q' in s], cargar_celda().get('obstaculos'), desfase)
 
 
+PROFUNDIDAD_JUNTO_PISTON = 30.   # mm bajo la tapa cuando la caja queda junto al pistón (40 del perfil: el dedo baja a Z 349)
 APERTURA_CADA = 10        # cajas entre pruebas de apertura con fotos
 _APERTURA = {'ok': False, 'cajas': 0}
 Y_MAX_PISTON_MM = 100.   # 15/12: calculado con las zonas de celda_profinet.yaml (X 520–545, yaw 0): Y 99 pasa, Y 102 no
@@ -385,35 +387,40 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     x, y, (cx, cy) = K.aplicar(carpeta, x, y)       # 15/12 22:30: corrección fina guardada desde el panel
     if cx or cy:
         imprimir(f'[ciclo] corrección del agarre: {K.texto(cx, cy)} (mirando de frente al brazo) → X {x:.1f} Y {y:.1f}')
-    base = ['--x', f'{x:.1f}', '--y', f'{y:.1f}', '--yaw', f'{yaw:.1f}', '--perfil', str(perfil), '--desde-ultima']
-    try:
-        verif, _ = generar(base + ['--aprox-mm', '60', '--solo-aprox'])
-    except Exception as exc:
-        return 'fallo', f'la verificación no se puede proponer: {exc}'
-    verif[0]['nota'] = 'ETAPA «verificar»: ' + verif[0].get('nota', '') + ' — mira que quede CENTRADA sobre la caja'
+    base0 = ['--x', f'{x:.1f}', '--y', f'{y:.1f}', '--yaw', f'{yaw:.1f}', '--perfil', str(perfil), '--desde-ultima']
     from irb120_vision.proponer_retiro import ultima_postura
     ruta_res = carpeta / M.RESULTADOS
     q_ini = ultima_postura(ruta_res)[2]
-    q_alto = [s['q'] for p in verif for s in p['secuencia'] if 'q' in s][-1]
-    try:                                  # ANTES de mover nada: el agarre entero contra las zonas prohibidas
-        previsto = _agarre_desde(base, q_alto, carpeta)
-        motivo = _zonas(verif, q_ini, perfil) or _zonas([p for p in previsto if not p['id'].endswith(FUERA_DE_CW)], q_alto, perfil)
-    except Exception as exc:
-        motivo = f'no se pudo comprobar el agarre antes de mover: {exc}'
+    # 15/12 22:55: pistón medido (cabeza Z 305–345). Si a la profundidad del perfil el dedo de ese lado baja junto a la cabeza,
+    # se agarra más arriba (PROFUNDIDAD_JUNTO_PISTON): el dedo pasa por encima. Todo ANTES de mover nada.
+    for extra in ([], ['--profundidad-mm', f'{PROFUNDIDAD_JUNTO_PISTON:g}']):
+        base = base0 + extra
+        try:
+            verif, _ = generar(base + ['--aprox-mm', '60', '--solo-aprox'])
+        except Exception as exc:
+            return 'fallo', f'la verificación no se puede proponer: {exc}'
+        q_alto = [s['q'] for p in verif for s in p['secuencia'] if 'q' in s][-1]
+        try:                              # ANTES de mover nada: el agarre entero contra las zonas prohibidas
+            previsto = _agarre_desde(base, q_alto, carpeta)
+            motivo = _zonas(verif, q_ini, perfil) or _zonas([p for p in previsto if not p['id'].endswith(FUERA_DE_CW)], q_alto, perfil)
+        except Exception as exc:
+            motivo = f'no se pudo comprobar el agarre antes de mover: {exc}'
+        if not (motivo and 'pistón' in motivo):
+            break
+    if extra and not motivo:
+        imprimir(f'[ciclo] caja junto al pistón (Y {y:.1f}): se agarra a {PROFUNDIDAD_JUNTO_PISTON:g} mm bajo la tapa para pasar por encima')
+    verif[0]['nota'] = 'ETAPA «verificar»: ' + verif[0].get('nota', '') + ' — mira que quede CENTRADA sobre la caja'
     if motivo and 'pistón' in motivo:
         # 15/12 22:15: con la pinza a 75° los dedos quedan a los costados de la caja (±Y): el frente del pistón está en Y 143 y el dedo
         # de ese lado no cabe si la caja pasa de Y ≈ 100. La entrada de costado agarra, pero el brazo no sube la caja a la altura de viaje.
-        motivo += (f'. La caja está en Y {y:.1f}: con la pinza a 75° solo se agarra hasta Y ≈ {Y_MAX_PISTON_MM:g} mm. '
+        motivo += (f'. La caja está en Y {y:.1f}: ni agarrando a {PROFUNDIDAD_JUNTO_PISTON:g} mm bajo la tapa libra el pistón. '
                    'Empújala hacia el lado contrario al pistón verde')
     if not motivo and not M.ROBOT_ACTUAL.get('simulado'):
         motivo = revisar_piston(carpeta)
     if motivo:
         return 'fallo', motivo
-    if automatico:
-        for p in verif:
-            for s in p['secuencia']:
-                if 'q' in s:
-                    s['libre'] = True
+    # 15/12 22:55 (usuario: «no aceleres tanto en la aproximación»): la ida hasta encima de la caja va a la velocidad normal, no a la
+    # de viaje, y en tramos cortos (ver PASO_APROX_DEG)
     _escribir(carpeta, verif)
     imprimir(f'[ciclo] caja en X {x:.1f} Y {y:.1f} yaw {yaw:.1f}: '
              + ('EL ROBOT SE MUEVE AHORA (manos fuera)' if automatico else 'verificación en alto: responde «si» en la cola'))

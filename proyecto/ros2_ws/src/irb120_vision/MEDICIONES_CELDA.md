@@ -674,3 +674,13 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **Tiempo (ciclo real 21:47, 85 s hasta el reposo):** verificar 13 s, prueba de apertura ~3 s, bajada 17 s (toda al 5 %), agarre 9, viaje 25,
   salir 7, volver 10. Cambios: solo el tramo que llega a la caja al 5 % (el de 60 → 25 mm sobre la tapa, a la normal); prueba de apertura con
   fotos en la 1.ª caja y cada 10 (DO7 físico se lee siempre); panel por defecto a 15 % (30 % por el aire). PENDIENTE: medir en la mesa.
+- **15/12 23:00, pistón MEDIDO (usuario, regla):** la cabeza verde va de 1 a 5 cm sobre la cinta → zona `z: [300, 345]` (antes [0, 420] supuesta).
+  El dedo pasa por encima en todo el recorrido; solo al agarrar a 40 mm bajo la tapa baja a Z 349. Si la caja está junto al pistón se agarra a
+  **30 mm** (`ciclo_demo.PROFUNDIDAD_JUNTO_PISTON`, `--profundidad-mm`): simulado, libra hasta Y 114 (antes el límite era Y 100).
+- **Movimiento más fluido (usuario: «sin saltos de 40°, que no acelere en la aproximación»):** entre cajas el brazo espera con la muñeca ya como
+  en el agarre en C (`ruta_recipiente.Q_ESPERA` = [0, 0, 0, 70, -25, -60], punta X 520 · Y -95 · Z 665): la ida y la vuelta mueven casi solo J1–J3
+  (antes J4 ~80° y J6 ~70° de ida y otra vez de vuelta). La primera caja sale de cero; el inicio acepta cero o la espera. La ida hasta encima
+  de la caja va a la velocidad normal, no a la de viaje.
+- **Calibración de la herramienta (una vez por sesión, desde el panel):** `ajuste_agarre.py`. Con una caja negra quieta, el brazo se pone encima
+  (60 mm); el operador corrige con las flechas mirando DE FRENTE (cada flecha suma 1 mm y el brazo se recoloca), «Más cerca» baja a 25 mm,
+  «Terminar ajuste» guarda y lleva el brazo a la espera. Con PLC, después pide sacar la caja. Probado con el robot simulado. PENDIENTE: mesa.

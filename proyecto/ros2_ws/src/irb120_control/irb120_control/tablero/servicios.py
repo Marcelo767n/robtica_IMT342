@@ -139,7 +139,8 @@ def catalogo(ws=None, sesion=None, vision_url='http://127.0.0.1:8091'):
         grupos=('camara', 'vision', 'celda', 'robot'), robot=True, stdin=True, requisito=req_camara,
         opciones={**{f'v{v}': (f'velocidad {v} %', ['--velocidad', str(v), '--velocidad-viaje', str(min(30, 2 * v)), '--velocidad-agarre', '5']) for v in (10, 15, 20)},
                   'plc': ('con PLC (avisa la caja detenida)', ['--plc']),
-                  'calibrar': ('calibración completa con el brazo (sin ArUco, ~4 min)', ['--calibrar-robot'])},
+                  'calibrar': ('calibración completa con el brazo (sin ArUco, ~4 min)', ['--calibrar-robot']),
+                  'ajuste': ('calibrar la herramienta con flechas antes de las cajas', ['--ajuste-agarre'])},
         env={'PYTHONPATH': os.pathsep.join(str(ws / 'src' / x) for x in ('irb120_vision', 'irb120_control', 'irb120_conexion'))},
         aviso='MUEVE EL ROBOT SOLO: usa el botón INICIAR de arriba.')
     return d
