@@ -217,7 +217,7 @@ class EscenaTest(unittest.TestCase):
             m = med.medir(img, r)
             ms = (time.perf_counter() - t) * 1e3
             self.assertTrue(m.valida, (giro, m.motivos))
-            self.assertIn(m.origen, ('catalogo', 'tapa'))      # 15/12: la tapa se mide primero; abajo se exige la misma exactitud
+            self.assertIn(m.origen, ('catalogo', 'tapa', 'cuadrado'))      # 15/12: la tapa se mide primero; abajo se exige la misma exactitud
             self.assertLess(math.hypot(m.pose.centro_base_mm[0] - 352, m.pose.centro_base_mm[1] - 18), 0.8, giro)
             self.assertLess(abs(wrap(m.pose.yaw_deg - giro, 90)), 1.0, giro)
             self.assertLess(ms, 100.,     # a 5 Hz hay 200 ms
@@ -315,7 +315,7 @@ class EscenaTest(unittest.TestCase):
         def marco(m, *_):
             m.motivos.append('sin dirección de cierre medible')
             return True
-        med._por_marco, med._por_tapa = marco, lambda *_: False      # sin la medida de la tapa, que ahora va primero
+        med._por_marco, med._por_tapa, med._por_cuadrado = marco, lambda *_: False, lambda *_: False      # sin la medida de la tapa, que ahora va primero
         m = med.medir(img, self.deteccion(img))
         self.assertIsNone(m.pose)
         self.assertFalse(m.valida)

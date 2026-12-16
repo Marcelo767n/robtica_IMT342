@@ -696,7 +696,7 @@ class MedidorPose:
         mot += self.cuadro.iluminacion(crudo)
         alto = self.cajas[0].alto
         # la tapa primero: «marco» tomaba el costado claro de una caja de tapa negra por un marco blanco (58 x 54 mm en vez de 50)
-        if res.clase == 'negro' and self._por_tapa(m, crudo, res):
+        if res.clase == 'negro' and (self._por_cuadrado(m, crudo, res) or self._por_tapa(m, crudo, res)):
             self._dentro(m, crudo)
             if res.primer_plano_px and res.area_px and res.primer_plano_px > c.primer_plano_max * res.area_px:
                 mot.append(f'hay algo más que la caja (primer plano {res.primer_plano_px} px frente a {res.area_px} px de la caja)')
@@ -755,6 +755,31 @@ class MedidorPose:
             mot.append(f'hay algo más que la caja (primer plano {res.primer_plano_px} px frente a {res.area_px} px de la caja)')
         m.ms = (time.perf_counter() - t0) * 1e3
         return m
+
+    def _por_cuadrado(self, m, crudo, res):
+        """16/12 03:35: la caja es siempre de 50 x 50: se encaja ese cuadrado en los bordes de la tapa (cuadrado_tapa). True si vale."""
+        from . import cuadrado_tapa
+        cal = self.calib
+        for cj in self.cajas:
+            if not _modulo90(cj) == 90:
+                continue
+            z, L = cal.z_cinta_mm + cj.alto, (cj.dims[0] + cj.dims[1]) / 2.
+            lleno = np.zeros(crudo.shape[:2], np.uint8)
+            cv2.fillPoly(lleno, [np.asarray(res.contorno, np.int32).reshape(-1, 1, 2)], 1)
+            lleno = cv2.morphologyEx(lleno, cv2.MORPH_OPEN, np.ones((25, 25), np.uint8))          # sin marcas ni sombras pegadas
+            cs = cv2.findContours(lleno, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
+            if not cs:
+                return False
+            P = np.asarray(cal.pixel_a_base(max(cs, key=cv2.contourArea).reshape(-1, 2).astype(float), z), np.float32)
+            (x, y), _, g = cv2.minAreaRect(P)
+            r = cuadrado_tapa.ajustar(crudo, cal, L, x, y, g, z)
+            if r is None:
+                continue
+            m.origen = 'cuadrado'
+            m.datos.update(origen='cuadrado', caja=cj.nombre, cuadrado=r)
+            m.pose = PoseCaja(cj.nombre, cj.dims, (r['x'], r['y'], z - cj.alto / 2), z, float(_envolver(r['yaw'], 90)), 90, 1., False, 'cuadrado')
+            return True
+        return False
 
     def _por_tapa(self, m, crudo, res):
         """15/12: cajas con la TAPA negra y los costados claros: lo negro es solo la tapa, no la silueta entera. El contorno llevado al plano
