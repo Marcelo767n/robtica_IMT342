@@ -76,7 +76,7 @@ def _a_la_espera(carpeta, dormir, parar):
 def sesion(carpeta, perfil, *, leer=None, imprimir=print, dormir=time.sleep, parar=lambda: False):
     """→ 'ok' | 'fallo' | 'parado'. Ver el docstring del módulo."""
     carpeta = Path(carpeta)
-    leer = leer or C.pose_vision
+    leer = leer or (lambda: C.pose_vision(exigir_medida=False))      # en alto: no hace falta la medida exacta (ver pose_vision)
     imprimir('[ajuste] CALIBRACIÓN DE LA HERRAMIENTA: pon UNA caja negra quieta en la CW (cinta parada).')
     pose = C.esperar_pose(leer, C.ESTABLE_AUTO_S, imprimir=imprimir, dormir=dormir, parar=parar)
     if pose is None:

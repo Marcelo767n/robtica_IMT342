@@ -44,8 +44,9 @@ ETAPAS = (('bajar', ('_aprox', '_bajar')), ('agarrar', ('_cerrar', '_subir')),
           ('salir', ('_subir_recipiente',)), ('volver', ('_a_reposo',)))   # 16/12: «salir» = fuera de la zona (aviso al PLC)
 
 
-def pose_vision(url=URL_VISION, timeout=2.):
-    """(x, y, yaw, texto) de la pose confirmada y con agarre alcanzable, o (None, motivo)."""
+def pose_vision(url=URL_VISION, timeout=2., exigir_medida=True):
+    """(x, y, yaw, texto) de la pose confirmada y con agarre alcanzable, o (None, motivo). `exigir_medida=False` (solo el ajuste de la
+    herramienta, que se queda EN ALTO y no agarra) acepta una caja que no mide 50 x 50: sirve justamente para ver si la cámara se equivoca."""
     try:
         with urllib.request.urlopen(url, timeout=timeout) as r:
             d = json.loads(r.read().decode())
@@ -56,9 +57,9 @@ def pose_vision(url=URL_VISION, timeout=2.):
     rob, p, ag = d.get('robusta') or {}, d.get('pose') or {}, d.get('agarre') or {}
     if not rob.get('confirmada'):
         return None, 'midiendo la caja (consenso)'
-    if p.get('nombre') == 'medida_propia':       # 15/12: solo cajas del catálogo (50 x 50 x 90): otra medida = mal medida (sombra, pistón)
+    if exigir_medida and p.get('nombre') == 'medida_propia':       # 15/12: solo cajas del catálogo (50 x 50 x 90): otra medida = mal medida (sombra, pistón)
         return None, f'la medida no cuadra con la caja de 50 x 50: {" x ".join(f"{v:.0f}" for v in (p.get("dims") or [])[:2])} mm'
-    if ag.get('cabe') is False:
+    if exigir_medida and ag.get('cabe') is False:
         return None, f'la caja no cabe en la pinza: {ag.get("veredicto")}'
     # 16/12: «alcanzable» de la vista prueba UN solo giro; el generador prueba todos (con IK, saltos y pisos) y, si no hay
     # agarre posible, lo rechaza sin mover nada. Por eso aquí ya no se exige.

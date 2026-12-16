@@ -193,7 +193,7 @@ def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=
         if ajuste_agarre:
             # 15/12 23:00: calibración de la herramienta con flechas (una vez por sesión), antes de las cajas
             from irb120_vision import ajuste_agarre as AJ
-            r = AJ.sesion(base, perfil, leer=leer, imprimir=imprimir, parar=parar)
+            r = AJ.sesion(base, perfil, imprimir=imprimir, parar=parar)     # su propia lectura: acepta una medida dudosa (en alto)
             if r != 'ok':
                 imprimir('[presentación] el ajuste de la herramienta no terminó: no se sigue.')
                 return r
