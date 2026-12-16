@@ -625,3 +625,6 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   4. `python -m mover_cola` duplicaba el módulo: el puente nunca veía al robot real (RB_Listo siempre 1) ni el selector. Con PLC exige >= 50 %.
 - **Hay DOS cajas negras:** la de ~90 mm de alto (agarrada a las 19:52) y otra, en la foto de las 20:20, que encaja como **cubo de 50 × 50 × ~50** (bordes 51 × 47, cobertura
   1,00; como caja de 90 daría 44 × 40). El programa supone 90 mm: con el cubo la pinza cerraría en el aire. Ahora lo avisa y no mueve el brazo.
+- **15/12 20:51, PRIMER AGARRE MANDADO POR EL PLC REAL** (selector 100 %): caja detenida → «negro» → el PLC esperó sin empujar → pose X 518,2 · Y 113,7 · yaw 88,7°
+  en < 1 s → bajada, pinza cerrada y caja levantada en ~22 s. Cortado con Ctrl-C en la PC durante el viaje a Z 620 (punta hacia X 318 · Y −410): no llegó a soltar.
+  El automático ahora anula las órdenes que hubieran quedado pendientes de otra sesión.

@@ -681,6 +681,25 @@ def _bucle(robot, carpeta, punta_mm, entrada, periodo, marca):
         responder(res, fila)
 
 
+def anular_pendientes(carpeta):
+    """Modo automático: las propuestas que quedaron sin resultado de otra sesión se marcan «omitida» (nadie las confirmaría y el brazo
+    puede estar en otro sitio). → cuántas."""
+    cola, res = Path(carpeta) / COLA, Path(carpeta) / RESULTADOS
+    if not cola.exists():
+        return 0
+    hechos, n = ids_con_resultado(res), 0
+    for linea in cola.read_text(encoding='utf-8').splitlines():
+        try:
+            ident = json.loads(linea).get('id')
+        except (ValueError, AttributeError):
+            continue
+        if ident is not None and ident not in hechos:
+            responder(res, {'id': ident, 'resultado': 'omitida', 'motivo': 'anulada al abrir el modo automático'})
+            hechos.add(ident)
+            n += 1
+    return n
+
+
 def otras_colas(raiz='/proc'):
     """PID de otras colas con robot real abiertas en esta PC. Dos a la vez leen el MISMO archivo de órdenes: el robot haría todo dos veces."""
     import os
@@ -720,6 +739,10 @@ def main(argv=None):
     carpeta = args.perfil.resolve().parent
     parar = threading.Event()
     entrada = automatica if (args.automatico or args.presentacion) else None
+    if args.presentacion and not args.simulado:
+        n = anular_pendientes(carpeta)
+        if n:
+            print(f'Anuladas {n} orden(es) que habían quedado pendientes: el modo automático no ejecuta órdenes viejas.')
 
     def lanzar_hilo():
         """15/12: se llama DESPUÉS de la contraseña y de conectar: antes el hilo escribía encima de la pregunta (parecía saltársela)

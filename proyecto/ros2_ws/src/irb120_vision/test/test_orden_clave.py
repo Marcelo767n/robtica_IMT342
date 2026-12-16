@@ -54,6 +54,18 @@ class OrdenClave(unittest.TestCase):
         self.assertEqual(self._correr(False), ['clave', 'conectar', 'error'])
 
 
+class Pendientes(unittest.TestCase):
+    def test_el_automatico_anula_lo_viejo(self):
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            c = Path(d)
+            (c / M.COLA).write_text('\n'.join(json.dumps({'id': i, 'secuencia': []}) for i in 'ab') + '\n')
+            (c / M.RESULTADOS).write_text(json.dumps({'id': 'a', 'resultado': 'llegada'}) + '\n')
+            self.assertEqual(M.anular_pendientes(c), 1)
+            self.assertEqual(M.ids_con_resultado(c / M.RESULTADOS), {'a', 'b'})
+            self.assertEqual(M.anular_pendientes(c), 0)
+
+
 class OtrasColas(unittest.TestCase):
     def test_ve_la_real_y_no_la_simulada_ni_el_shell(self):
         with tempfile.TemporaryDirectory() as d:
