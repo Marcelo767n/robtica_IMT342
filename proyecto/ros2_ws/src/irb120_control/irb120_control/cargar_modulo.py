@@ -7,9 +7,11 @@ comprobar la huella. No borra ni cambia los módulos de otros grupos. Si LabJoin
 versión: `brazo instalar-auto --modulo v4`); si existe pero el controlador no lo puede leer, pregunta antes de reemplazarlo."""
 import argparse
 import getpass
+import time
 
 from irb120_conexion.comunicacion.lectura_rws import error_details
-from irb120_control.rws_j6 import (MASTERSHIP, MODULE, SERVER_V4_AUTO_SHA256, SERVER_V4_CANDIDATE, TASK, Client, Refused, module_label, source_fingerprint)
+from irb120_control.rws_j6 import (MASTERSHIP, MODULE, SERVER_V4_AUTO_SHA256, SERVER_V4_CANDIDATE, TASK, Client, Refused, measured_target,
+                                   module_label, source_fingerprint)
 
 ARCHIVO = 'LabJointRws_v4_auto.mod'
 FORM = {'Content-Type': 'application/x-www-form-urlencoded'}
@@ -28,11 +30,14 @@ def nombres(c):
 
 def cargar(c, preguntar=input, decir=print):
     texto = texto_v4_auto()
+    decir('1/4 Leyendo el robot (puede tardar si acaba de reiniciar)...')
     c.verify_identity()
+    decir('2/4 Leyendo la lista de programas...')
     antes = nombres(c)
     decir('Módulos en el robot: ' + ', '.join(antes))
     reemplazar = False
     if MODULE in antes:
+        decir('    Leyendo LabJointRws...')
         try:
             version = module_label(source_fingerprint(c.module_source()))
         except Refused as exc:
@@ -47,12 +52,13 @@ def cargar(c, preguntar=input, decir=print):
         raise Refused('La llave tiene que estar en AUTO (con motores apagados y RAPID detenido).')
 
     def pedir(metodo, ruta, ok, que, **k):
-        r = c.session.request(metodo, c.base + ruta, timeout=10, allow_redirects=False, **k)
+        r = c.session.request(metodo, c.base + ruta, timeout=40, allow_redirects=False, **k)
         if r.status_code not in ok:
             raise Refused(f'{que}: HTTP {r.status_code}; {error_details(r.text)}')
+    decir('3/4 Subiendo el archivo...')
     pedir('PUT', '/fileservice/$HOME/' + ARCHIVO, (200, 201, 204), 'subir el archivo', data=texto.replace('\n', '\r\n').encode('ascii'),
           headers={'Content-Type': 'text/plain'})
-    decir('Archivo subido a HOME: del controlador.')
+    decir('4/4 Cargando y comprobando...')
     tomado = False
     try:
         pedir('POST', MASTERSHIP, (200, 204), 'pedir permiso de edición', params={'action': 'request'}, headers=FORM)
@@ -85,9 +91,22 @@ def main(argv=None):
     with requests.Session() as s:
         s.trust_env = False
         s.auth = HTTPDigestAuth(a.user, getpass.getpass(f'Contraseña RWS de "{a.user}" (no se guarda; NO se ve al escribir): '))
-        c = Client(s, f'http://{a.host}', 5.)
+        c = Client(s, f'http://{a.host}', 30.)
         try:
+            for intento in range(4):          # recién reiniciado, el controlador contesta pero tarda
+                try:
+                    c.verify_identity()
+                    break
+                except requests.RequestException:
+                    print('El robot todavía no contesta; espero...')
+                    time.sleep(5)
             cargar(c)
+            try:
+                q = measured_target(c.read('/rw/rapid/tasks/T_ROB1/motion', resource='jointtarget'))[0]
+                print('Ejes que dice el robot: ' + '  '.join(f'J{i} {v:.2f}' for i, v in enumerate(q, 1)))
+                print('COMPRUEBA que las marcas de los 6 ejes coinciden con esos ángulos antes de INICIAR (se reinició y la batería del SMB falla).')
+            except Refused as exc:
+                print(f'OJO: no se pueden leer los ejes ({exc}). Cuentarrevoluciones sin actualizar: NO mover hasta alinear las marcas y actualizarlos.')
         except (Refused, requests.RequestException) as exc:
             print('NO SE CARGÓ:', exc)
             print('Alternativa: por USB con PARA_USB/LabJointRws.mod (FlexPendant → Editor de programas → Módulos → Cargar módulo).')
