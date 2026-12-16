@@ -54,6 +54,13 @@ class OrdenClave(unittest.TestCase):
         self.assertEqual(self._correr(False), ['clave', 'conectar', 'error'])
 
 
+class Bloqueo(unittest.TestCase):
+    def test_bloqueado_no_empieza(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(M.getpass, 'getpass', lambda _: self.fail('no debe pedir la clave')):
+            (Path(d) / M.BLOQUEO).write_text('herramienta rota')
+            self.assertEqual(M.main(['--perfil', str(Path(d) / 'perfil.yaml'), '--presentacion']), 1)
+
+
 class Pendientes(unittest.TestCase):
     def test_el_automatico_anula_lo_viejo(self):
         import json

@@ -29,6 +29,7 @@ from irb120_vision.toque_robot import CAMPOS, NOMBRE_TOQUES, guardar, punta
 
 COLA = 'cola_movimientos.jsonl'
 RESULTADOS = 'cola_resultados.jsonl'
+BLOQUEO = 'CICLO_BLOQUEADO.txt'      # si existe en la carpeta de la sesión, el ciclo con robot real no arranca (dentro va el motivo)
 SALTO_MAX_DEG = 30.   # una propuesta con un eje que cambie más que esto se rechaza sin preguntar
 TOL_PARTIDA_DEG = 1.0   # la postura real debe coincidir con "partida" (si la propuesta la trae) por eje
 TOL_LLEGADA_DEG = 0.5   # tras mover, cada eje medido debe estar a menos de esto del destino (move_to ya corrige a 0,02°)
@@ -769,6 +770,11 @@ def main(argv=None):
         finally:
             parar.set()
         return 0
+    bloqueo = carpeta / BLOQUEO
+    if bloqueo.is_file() and (args.presentacion or args.ciclo or args.automatico):
+        print(f'NO EMPIEZA: ciclo BLOQUEADO.\n{bloqueo.read_text(encoding="utf-8").strip()}\n(Para desbloquear, cuando esté resuelto: borrar {bloqueo})')
+        parar.set()
+        return 1
     otras = otras_colas()
     if otras:
         print(f'NO EMPIEZA: ya hay otra cola del robot abierta (proceso {", ".join(map(str, otras))}). Ciérrala con Ctrl-C en su terminal y '

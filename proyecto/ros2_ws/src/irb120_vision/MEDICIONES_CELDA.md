@@ -628,3 +628,9 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **15/12 20:51, PRIMER AGARRE MANDADO POR EL PLC REAL** (selector 100 %): caja detenida → «negro» → el PLC esperó sin empujar → pose X 518,2 · Y 113,7 · yaw 88,7°
   en < 1 s → bajada, pinza cerrada y caja levantada en ~22 s. Cortado con Ctrl-C en la PC durante el viaje a Z 620 (punta hacia X 318 · Y −410): no llegó a soltar.
   El automático ahora anula las órdenes que hubieran quedado pendientes de otra sesión.
+- **15/12 ~20:52, CHOQUE: HERRAMIENTA ROTA** (aviso del usuario; ciclo con el PLC, selector 100 %, 15/30 %). El registro no marca el golpe: todas las órdenes dan «llegada»
+  hasta el Ctrl-C en el viaje (Z 620, J1 ≈ −37°). Lugar y momento SIN CONFIRMAR. Lo más probable por geometría: la BAJADA. La caja quedó en Y 113,7 y el dedo de abajo
+  bajó a Z 345 ocupando X 451–522 · Y 144–152, justo en la esquina del pistón verde (frente en X ≥ 521 · Y 144) y junto al codo de la varilla: holgura 0.
+  En el agarre bueno de las 20:22 (caja en Y 106,2) ese dedo estaba en Y 130–143. Imagen: `sesion_cw/choque_20261215_2052_dedos.png` (verde: 20:22; rojo: 20:52).
+  El generador NO comprueba pistón, varilla ni motor, y desde esta noche bajaba 15 mm más. Ciclo con robot real BLOQUEADO (`sesion_cw/CICLO_BLOQUEADO.txt`).
+  PENDIENTE: confirmar el punto del golpe; reparar; medir altura de pistón, varilla y motor; zonas prohibidas en el generador; recalibrar y medir el desfase.
