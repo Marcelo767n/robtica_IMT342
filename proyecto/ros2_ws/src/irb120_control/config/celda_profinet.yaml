@@ -52,14 +52,16 @@ celda_profinet:
                                        # 620 por el usuario («a 20 cm»): el fondo de la caja pasa ~25 cm sobre la cinta
 
   obstaculos:                    # 15/12, tras el choque: zonas donde NO pueden entrar los dedos (mm, base_link). Ver seguridad_pinza.py
-    - nombre: pistón verde       # frente medido con la cámara (X 519-565, Y 143-144). 15/12 22:50 medido con regla: la cabeza va de 1 a 5 cm
-      x: [519, 566]              # sobre la cinta (Z 295) → Z 305-345
-      y: [143, 260]
+    - nombre: pistón verde       # 15/12 22:50 medido con regla: la cabeza va de 1 a 5 cm sobre la cinta (Z 295) → Z 305-345.
+      # 16/12 01:15: coordenadas de HOY (el robot se recalibró; los ArUco se ven girados ~+2,5° respecto de ayer). La pinza quedó centrada
+      # sobre la caja en Y ≈ 127 y entre la caja y la cabeza verde hay 2–3 cm (usuario, regla): frente = 127 + 25 + 20 = Y 172. Antes Y 143.
+      x: [514, 571]
+      y: [172, 290]
       z: [300, 345]
       margen_mm: 5
     - nombre: varilla            # cruza la cinta en X ~ 466; Z 328 ESTIMADA, sin medir con regla
-      x: [460, 474]
-      y: [-200, 175]
+      x: [455, 476]              # 16/12: ±5 mm por el giro de las coordenadas de hoy
+      y: [-200, 200]
       z: [0, 330]
       margen_mm: 8
 

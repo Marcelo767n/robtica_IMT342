@@ -699,3 +699,6 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   (30 mm bajo la tapa) porque la regla del pistón saltó (caja en Y 127 en las coordenadas de hoy) y la caja quedó en la CW. Los ArUco comunes
   con ayer (3 y 5) aparecen girados +2,2° / +2,9° alrededor de la base: las coordenadas del robot pueden haber cambiado («el brazo se
   recalibró»); zonas prohibidas y recipiente siguen en las de ayer. Nuevo: profundidad del agarre ajustable (20–55 mm) y «Guardar ajustes».
+- **16/12 01:15, pistón en las coordenadas de HOY:** entre la caja y la cabeza verde hay 2–3 cm (usuario) con la pinza centrada en Y ≈ 127 →
+  frente del pistón Y 172 (antes 143), X 514–571; varilla ±5 mm. Simulado: hasta Y 127 se agarra a 40–45 mm bajo la tapa; más cerca del
+  pistón, a 30 mm (pasa por encima). El recipiente (X 143 · Y −494) sigue en las coordenadas de ayer: mirar dónde suelta.
