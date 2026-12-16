@@ -512,11 +512,12 @@ class Control:
             if ruta == 'celda/ajuste':
                 from irb120_vision import ajuste_agarre as AJ
                 acc = cuerpo.get('accion')
-                if acc not in ('cerca', 'alto', 'terminar'):
-                    raise ErrorServicio('acción del ajuste: cerca, alto o terminar')
+                if acc not in ('cerca', 'alto', 'terminar', 'agarrar'):
+                    raise ErrorServicio('acción del ajuste: cerca, alto, terminar o agarrar')
                 AJ.escribir_orden(self.sesion, acc)
                 return _ok({'cerca': 'Bajando a 25 mm sobre la tapa…', 'alto': 'Subiendo a 60 mm sobre la tapa…',
-                            'terminar': 'Ajuste terminado: el brazo va a la espera y empieza la celda.'}[acc])
+                            'terminar': 'Ajuste terminado: el brazo va a la espera y empieza la celda.',
+                            'agarrar': 'Agarre de esta caja con la corrección guardada: el brazo se mueve SOLO (mano en el Stop).'}[acc])
             if ruta == 'vision/recalibrar_aruco':
                 return self._post_vision('/recalibrar_aruco')
             if ruta == 'vision/fondo_cw':

@@ -412,7 +412,8 @@
       const aa = el('div', 'ct-acciones');
       aa.append(boton('Más cerca (25 mm)', () => accion('celda/ajuste', { accion: 'cerca' }, null, 'Enviando…')),
         boton('Más alto (60 mm)', () => accion('celda/ajuste', { accion: 'alto' }, null, 'Enviando…')),
-        boton('Terminar ajuste ✔', () => accion('celda/ajuste', { accion: 'terminar' }, '¿La pinza queda centrada? El brazo vuelve a la espera y empieza la celda.', 'Enviando…'), 'principal'));
+        boton('Terminar ajuste ✔', () => accion('celda/ajuste', { accion: 'terminar' }, '¿La pinza queda centrada? El brazo vuelve a la espera y empieza la celda.', 'Enviando…'), 'principal'),
+        boton('Agarrar esta caja ✔', () => accion('celda/ajuste', { accion: 'agarrar' }, '¿La pinza queda centrada? Se hace el AGARRE COMPLETO de esta caja (bajada lenta, cerrar, recipiente). Mano en el Stop.', 'Enviando…'), 'principal'));
       const g = el('div', 'ct-flechas');
       const paso = (dx, dy, t) => boton(t, () => corregir({ dx, dy }));
       R.corrTxt = el('div', 'centro', '—');

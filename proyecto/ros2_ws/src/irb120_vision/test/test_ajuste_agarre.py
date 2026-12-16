@@ -51,5 +51,31 @@ class AjusteSimulado(unittest.TestCase):
             self.assertTrue(all(f['resultado'] in ('llegada', 'leido') for f in filas), filas[-1])
 
 
+    def test_agarrar_esta_caja(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in ('perfil.yaml', 'cinta_base.yaml', 'camara_robot.yaml', 'recuadro_cw.yaml'):
+                shutil.copy(SESION / n, d)
+            carpeta, res, lineas = Path(d), {}, []
+            robot = M.Simulado([0.] * 6)
+            threading.Thread(target=lambda: M.bucle(robot, carpeta, 168., entrada=lambda *_: 'si'), daemon=True).start()
+            hilo = threading.Thread(target=lambda: res.update(r=AJ.sesion(carpeta, carpeta / 'perfil.yaml',
+                                                                          leer=lambda: ((531., 96., 2.7), 'fija'),
+                                                                          imprimir=lineas.append)), daemon=True)
+            hilo.start()
+            t0 = time.time()
+            while not any('pinza a' in x for x in lineas) and time.time() - t0 < 240:
+                time.sleep(0.2)
+            AJ.escribir_orden(carpeta, 'cerca')
+            while len([x for x in lineas if 'pinza a' in x]) < 2 and time.time() - t0 < 240:
+                time.sleep(0.2)
+            K.ajustar(carpeta, dy=-2)              # corrección estando cerca: sube y se recoloca
+            while len([x for x in lineas if 'pinza a' in x]) < 3 and time.time() - t0 < 300:
+                time.sleep(0.2)
+            AJ.escribir_orden(carpeta, 'agarrar')
+            hilo.join(600)
+            self.assertEqual(res.get('r'), 'ok', lineas[-4:])
+            self.assertEqual([round(v, 3) for v in robot.q], RR.Q_ESPERA)
+
+
 if __name__ == '__main__':
     unittest.main()

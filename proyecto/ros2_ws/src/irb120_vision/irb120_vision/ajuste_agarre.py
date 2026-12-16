@@ -19,6 +19,7 @@ from irb120_vision import mover_cola as M
 ORDEN = 'ajuste_agarre_orden.json'
 ALTURAS = {'alto': 60, 'cerca': 25}
 ESPERA_MAX_S = 1800.
+Z_TRASLADO_MM = 445.     # por debajo, para corregir de lado primero se sube (el traslado no baja de 425)
 
 
 def leer_orden(carpeta):
@@ -30,8 +31,8 @@ def leer_orden(carpeta):
 
 
 def escribir_orden(carpeta, accion):
-    if accion not in ('cerca', 'alto', 'terminar'):
-        raise ValueError('acción del ajuste: cerca, alto o terminar')
+    if accion not in ('cerca', 'alto', 'terminar', 'agarrar'):
+        raise ValueError('acción del ajuste: cerca, alto, terminar o agarrar')
     n, _ = leer_orden(carpeta)
     (Path(carpeta) / ORDEN).write_text(json.dumps({'n': n + 1, 'accion': accion}), encoding='utf-8')
     return n + 1
@@ -40,6 +41,18 @@ def escribir_orden(carpeta, accion):
 def _encima(carpeta, perfil, pose, altura, imprimir, dormir, parar):
     """Lleva la pinza encima de la caja (corrección aplicada) a `altura` mm sobre la tapa. → '' o el motivo."""
     from irb120_vision.proponer_retiro import ultima_postura
+    from irb120_vision import ruta_recipiente as RR
+    q_ahora = ultima_postura(Path(carpeta) / M.RESULTADOS)[2]
+    if M.fk_punta(q_ahora, 168.)[0][2] < Z_TRASLADO_MM:
+        # 16/12 00:55: estando «cerca» (25 mm), el traslado lateral pasaba bajo el piso (425) y se rechazaba: primero sube recto
+        ident = f'ajuste{time.strftime("%H%M%S")}_sube'
+        try:
+            qs = RR.vertical_muneca_fija(q_ahora, Z_TRASLADO_MM + 10., 168., 10.)
+        except Exception as exc:
+            return f'no puede subir antes de recolocarse: {exc}'
+        C._escribir(carpeta, [{'id': ident, 'z_min': 400, 'nota': 'AJUSTE: subir antes de recolocar', 'secuencia': [{'q': v} for v in qs]}])
+        if not C.esperar(carpeta, [ident], dormir, parar)[0]:
+            return 'no subió antes de recolocarse'
     x, y, (cx, cy) = K.aplicar(carpeta, pose[0], pose[1])
     base = ['--x', f'{x:.1f}', '--y', f'{y:.1f}', '--yaw', f'{pose[2]:.1f}', '--perfil', str(perfil), '--desde-ultima']
     try:
@@ -104,6 +117,16 @@ def sesion(carpeta, perfil, *, leer=None, imprimir=print, dormir=time.sleep, par
             continue
         nueva_orden = n != visto[1]
         visto = (corr, n)
+        if nueva_orden and accion == 'agarrar':
+            # 16/12 00:55 (usuario: «apretemos y hagamos un agarre»): con la corrección que dejó el operador, el agarre COMPLETO de
+            # esta caja (las mismas etapas y frenos que el ciclo: zonas, pistón, apertura, bajada al 5 %, recipiente, espera)
+            imprimir(f'[ajuste] AGARRAR esta caja con la corrección {K.texto(*corr)}: el brazo sube a la espera y empieza el agarre.')
+            if not _a_la_espera(carpeta, dormir, parar):
+                imprimir('[ajuste] FALLA: el brazo no llegó a la espera')
+                return 'fallo'
+            r, detalle = C.retirar(carpeta, perfil, pose, imprimir=imprimir, dormir=dormir, parar=parar, automatico=True)
+            imprimir(f'[ajuste] agarre: {r}' + (f' ({detalle})' if detalle else ''))
+            return 'ok' if r == 'ok' else 'fallo'
         if nueva_orden and accion == 'terminar':
             imprimir(f'[ajuste] TERMINADO: corrección guardada ({K.texto(*corr)}). El brazo va a la espera.')
             if not _a_la_espera(carpeta, dormir, parar):
