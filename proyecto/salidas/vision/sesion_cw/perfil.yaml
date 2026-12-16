@@ -55,7 +55,8 @@ agarre:
   # 15/12 noche: con la calibración de las 19:33 y la pinza a 75° el medio de los dedos queda corrido; medido en tres fotos en alto
   # sobre la caja (Z 455 / 410 / 400) y con él la pinza entró y agarró (19:52). Antes 1.71. Volver a medir si se recalibra o se toca la pinza.
   # 16/12 02:00: −5,4 compensaba la calibración con la punta mal tomada. Con la cámara buena, la foto del 15/12 19:39 a 75° da −1,4 (±1)
-  desfase_dedos_mm: [0.0, -1.4]
+  # 16/12 03:40: cuatro fotos de la pinza a 75° sobre la caja (03:24, 03:27 y 03:36): -2,5 a -3,0
+  desfase_dedos_mm: [0.0, -2.7]
   # 15/12 noche, por el usuario: agarrar la caja más abajo (antes 25 mm bajo la tapa)
   # 16/12 02:20 (usuario: «se pudo bajar más»): 60 = borde de abajo de los dedos a 30 mm de la cinta, dedos centrados 5 mm bajo la mitad de la caja
   profundidad_mm: 60

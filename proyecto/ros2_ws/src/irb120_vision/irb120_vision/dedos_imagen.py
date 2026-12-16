@@ -17,8 +17,9 @@ DISPERSION_MAX_MM = 1.2
 
 
 def _azul(bgr):
-    h = cv2.cvtColor(cv2.GaussianBlur(bgr, (3, 3), 0), cv2.COLOR_BGR2HSV)
-    return cv2.inRange(h, (86, 90, 60), (118, 255, 255)).astype(np.float32) / 255.
+    """16/12 03:40: cuánto más azul que rojo. El filtro por tono (HSV) perdía la franja fina y oscura del dedo de arriba (foto de las 03:36)."""
+    g = cv2.GaussianBlur(bgr, (3, 3), 0).astype(np.float32)
+    return np.clip((g[..., 0] - g[..., 2]) / 60., 0., 1.)
 
 
 def medir(bgr, cam, q, desfase_y=0.):
@@ -43,7 +44,7 @@ def medir(bgr, cam, q, desfase_y=0.):
             p = a + v * t[:, None]
             b = cv2.remap(m, p[:, 0].astype(np.float32)[None], p[:, 1].astype(np.float32)[None], cv2.INTER_LINEAR)[0] > .5
             # último azul hacia afuera que siga a un tramo azul de verdad (>= 2 px)
-            fin = np.where(b[8:] & (np.convolve(b, np.ones(9), 'valid')[:len(b) - 8] >= 8))[0]
+            fin = np.where(b[8:] & (np.convolve(b, np.ones(9), 'valid')[:len(b) - 8] >= 7))[0]
             if len(fin) and fin[-1] + 8 < len(t) - 2:
                 d[i] = t[fin[-1] + 8] / esc[i]
         ok = np.isfinite(d)
