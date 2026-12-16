@@ -16,7 +16,7 @@ Solo si alguien los cambió:
 
 ## Orden
 
-1. Conectar la cámara USB y el adaptador de red. Terminal: `./ros2_ws/brazo.sh listo` (pide la contraseña de Ubuntu para la IP).
+1. Conectar la cámara USB y el adaptador de red. Terminal: `./ros2_ws/brazo.sh listo` (la IP .69 se pone sola; si no, pide la contraseña de Ubuntu).
 2. Robot: llave AUTO, Motors ON, selector de velocidad 100 %, brazo en 0, pinza abierta y vacía. CW vacía, nadie dentro del alcance.
 3. HMI: AUTO (no FORZADO), modo NORMAL, «Falla: sin retiro» 99999, «Falla: sin caja» 20000 o más.
 4. Panel → Control: velocidad, casilla del PLC, casilla «Listo», contraseña RWS → **Verificar** → **INICIAR**.

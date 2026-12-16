@@ -334,6 +334,7 @@ case "$cmd" in
       if read -r -t 2; then break; fi
     done
     if [[ -n "$red" ]]; then
+      for _ in 1 2 3 4 5 6 7 8; do ip -4 -o addr show | grep -q " $ip_pc/" && break; sleep 1; done      # la pone sola «Conexión cableada 1»
       if ip -4 -o addr show | grep -q " $ip_pc/"; then echo "IP $ip_pc: ok"
       else echo "Pongo la IP $ip_pc en $red (pide TU contraseña de Ubuntu):"; sudo ip link set "$red" up; sudo ip addr add "$ip_pc/24" dev "$red" || true; fi
       for x in "192.168.125.1 robot" "192.168.125.30 PLC"; do
