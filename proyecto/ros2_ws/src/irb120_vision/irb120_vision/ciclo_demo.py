@@ -335,10 +335,16 @@ def revisar_piston(carpeta, foto=foto_vista, minimo=0.6):
     """Motivo si la cámara no ve el pistón recogido, o ''."""
     import cv2
     from irb120_vision import seguridad_pinza as S
-    img, fondo = foto(), cv2.imread(str(Path(carpeta) / 'fondo_cw.png'))
-    if img is None or fondo is None or img.shape != fondo.shape:
-        return 'sin foto para ver si el pistón está recogido'
-    ok, texto = S.piston_recogido(img, fondo, minimo)
+    fondo, ok, texto = cv2.imread(str(Path(carpeta) / 'fondo_cw.png')), False, ''
+    votos = []
+    for _ in range(3):                           # dos de tres fotos: una mano que pasa o un parpadeo no deciden
+        img = foto()
+        if img is None or fondo is None or img.shape != fondo.shape:
+            return 'sin foto para ver si el pistón está recogido'
+        b, t = S.piston_recogido(img, fondo, minimo)
+        votos.append(b)
+        texto = texto if b else t
+    ok = sum(votos) >= 2
     return '' if ok else texto
 
 

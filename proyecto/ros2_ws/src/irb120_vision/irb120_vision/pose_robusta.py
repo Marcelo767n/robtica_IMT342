@@ -84,6 +84,7 @@ class ConfigRobusta:
     borde_lado_mm: float = 2.0
     borde_dif_xy_mm: float = 6.0
     borde_dif_yaw_deg: float = 6.0
+    ajenas_max: int = 3            # cuadros seguidos con «medida propia» que no reinician un consenso de caja del catálogo
     tapa_tol_mm: float = 2.5       # tapa negra con costados claros: lado medido frente al catálogo
     lado_tol_mm: float = 3.0       # lado medido (ajuste de aristas y planta) frente al catálogo
     cobertura_min: float = 0.6     # fracción de muestras de arista con borde válido
@@ -953,7 +954,7 @@ class ConsensoPose:
         self.reiniciar()
 
     def reiniciar(self, motivo=''):
-        self.v, self.id, self.clave, self.motivo = [], None, None, motivo
+        self.v, self.id, self.clave, self.motivo, self.saltados = [], None, None, motivo, 0
 
     def actualizar(self, medida, id_pasada=None, clave=None):
         """`medida`: MedidaRobusta (None = cuadro sin medida). `clave`: cualquier cosa comparable (p. ej. fecha de la
@@ -973,6 +974,14 @@ class ConsensoPose:
                 est.pose = medida.pose
             return est
         p = medida.pose
+        if self.v and p.nombre == 'medida_propia' and self.v[-1].nombre != 'medida_propia' and self.saltados < c.ajenas_max:
+            # 15/12: venía midiendo la caja del catálogo y UN cuadro sale por el método de respaldo (5 mm más allá): no cuenta, pero tampoco
+            # borra lo medido. Más de ajenas_max seguidos sí reinician.
+            self.saltados += 1
+            est.n, est.pose = len(self.v), self.v[-1]
+            est.motivos = [f'consenso: {est.n}/{c.n_consenso} (cuadro con otra medida, no cuenta)']
+            return est
+        self.saltados = 0
         if self.v:
             ult = self.v[-1]
             dxy = math.hypot(p.centro_base_mm[0] - ult.centro_base_mm[0], p.centro_base_mm[1] - ult.centro_base_mm[1])
