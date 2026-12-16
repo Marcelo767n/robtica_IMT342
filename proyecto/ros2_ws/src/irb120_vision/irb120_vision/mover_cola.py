@@ -234,8 +234,10 @@ class Real:
         30 % iba más lento que 10 % con el selector a 100 %."""
         try:
             from irb120_control.rws_mover import single
+            ruta = '/rw/panel/speedratio'
             with self.m.lock:
-                return int(float(single(self.m.read('/rw/panel/speedratio'), 'speedratio')))
+                self.m.extra_reads = set(self.m.extra_reads) | {ruta}      # GET: solo lectura
+                return int(float(single(self.m.read(ruta), 'speedratio')))
         except Exception:
             return None
 

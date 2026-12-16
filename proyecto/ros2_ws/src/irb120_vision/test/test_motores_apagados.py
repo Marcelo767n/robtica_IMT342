@@ -35,5 +35,25 @@ class MotoresApagados(unittest.TestCase):
         self.assertEqual(self._correr(None), [])
 
 
+class Selector(unittest.TestCase):
+    def test_lee_el_selector_con_el_cliente_real(self):
+        import json
+        from types import SimpleNamespace
+        from irb120_control.rws_mover import Mover
+        pedidos = []
+
+        class Sesion:
+            def get(self, url, **k):
+                pedidos.append(url)
+                t = json.dumps({'_embedded': {'_state': [{'_type': 'pnl-speedratio', '_title': 'pnl-speedratio', 'speedratio': '40'}]}})
+                return SimpleNamespace(status_code=200, text=t)
+        m = Mover.__new__(Mover)
+        m.session, m.base, m.timeout, m.extra_reads, m.lock = Sesion(), 'http://x', 1, set(), threading.RLock()
+        r = M.Real.__new__(M.Real)
+        r.m = m
+        self.assertEqual(r.selector_velocidad(), 40)
+        self.assertEqual(pedidos, ['http://x/rw/panel/speedratio'])
+
+
 if __name__ == '__main__':
     unittest.main()
