@@ -56,6 +56,8 @@ def pose_vision(url=URL_VISION, timeout=2.):
     rob, p, ag = d.get('robusta') or {}, d.get('pose') or {}, d.get('agarre') or {}
     if not rob.get('confirmada'):
         return None, 'midiendo la caja (consenso)'
+    if p.get('nombre') == 'medida_propia':       # 15/12: solo cajas del catálogo (50 x 50 x 90): otra medida = mal medida (sombra, pistón)
+        return None, f'la medida no cuadra con la caja de 50 x 50: {" x ".join(f"{v:.0f}" for v in (p.get("dims") or [])[:2])} mm'
     if ag.get('cabe') is False:
         return None, f'la caja no cabe en la pinza: {ag.get("veredicto")}'
     # 16/12: «alcanzable» de la vista prueba UN solo giro; el generador prueba todos (con IK, saltos y pisos) y, si no hay

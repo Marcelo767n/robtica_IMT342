@@ -715,7 +715,14 @@ class MedidorPose:
         de la tapa tiene que ser un rectángulo lleno con las medidas del catálogo (una caja toda negra suma sus costados y no calza; un
         cubo más bajo sale más chico). Los bordes se afinan con el gradiente del gris (subpíxel). True si vale."""
         c, cal = self.cfg, self.calib
-        cnt = np.asarray(res.contorno, np.float32).reshape(-1, 2)
+        # pestañas finas pegadas a la tapa (la sombra entre la caja y el pistón agrandaba el rectángulo 5 mm): fuera
+        lleno = np.zeros(crudo.shape[:2], np.uint8)
+        cv2.fillPoly(lleno, [np.asarray(res.contorno, np.int32).reshape(-1, 1, 2)], 1)
+        lleno = cv2.morphologyEx(lleno, cv2.MORPH_OPEN, np.ones((25, 25), np.uint8))
+        cs = cv2.findContours(lleno, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
+        if not cs:
+            return False
+        cnt = max(cs, key=cv2.contourArea).reshape(-1, 2).astype(np.float32)
         hull = cv2.convexHull(cnt).reshape(-1, 2)
         if len(hull) < 4 or cv2.contourArea(cnt.reshape(-1, 1, 2)) < 0.94 * cv2.contourArea(hull.reshape(-1, 1, 2)):
             return False
