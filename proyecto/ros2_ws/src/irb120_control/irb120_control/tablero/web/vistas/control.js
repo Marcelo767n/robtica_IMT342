@@ -419,7 +419,9 @@
       g.append(el('span'), paso(1, 0, '▲ lejos 1'), el('span'),
         paso(0, -1, '◀ 1'), R.corrTxt, paso(0, 1, '1 ▶'),
         el('span'), paso(-1, 0, '▼ cerca 1'), boton('poner en 0', () => { if (window.confirm('¿Borrar la corrección?')) corregir({ cero: true }); }));
-      d.append(g, aa, R.ajEstado);
+      const g5 = el('div', 'ct-acciones');      // 16/12: pasos de 5 mm (la cámara movida pedía más de 15 mm)
+      g5.append(paso(0, -5, '◀◀ 5 mm'), paso(0, 5, '5 mm ▶▶'), paso(5, 0, '▲▲ lejos 5'), paso(-5, 0, '▼▼ cerca 5'));
+      d.append(g, g5, aa, R.ajEstado);
       leer('celda/correccion').then(pintarCorreccion).catch(() => {});
       return d;
     }

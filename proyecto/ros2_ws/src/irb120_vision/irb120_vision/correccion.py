@@ -10,8 +10,8 @@ from pathlib import Path
 import yaml
 
 NOMBRE = 'correccion_agarre.yaml'
-MAX_MM = 15.          # más que esto es un problema de calibración: recalibrar, no corregir a mano
-PASO_MAX_MM = 5.
+MAX_MM = 80.          # 16/12: con la cámara movida hizo falta más de 15 (se ve en el ajuste en alto, sin riesgo)
+PASO_MAX_MM = 10.
 
 
 def leer(carpeta):

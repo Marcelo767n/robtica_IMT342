@@ -23,8 +23,8 @@ class Correccion(unittest.TestCase):
 
     def test_limites(self):
         with self.assertRaises(ValueError):
-            K.ajustar(self.d, dy=9)
-        for _ in range(10):
+            K.ajustar(self.d, dy=K.PASO_MAX_MM + 1)
+        for _ in range(20):
             K.ajustar(self.d, dx=5)
         self.assertEqual(K.leer(self.d)[0], K.MAX_MM)
 

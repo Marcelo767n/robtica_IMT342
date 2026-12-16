@@ -197,9 +197,10 @@ def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=
             if r != 'ok':
                 imprimir('[presentación] el ajuste de la herramienta no terminó: no se sigue.')
                 return r
-            if plc:
-                imprimir('[presentación] saca la caja del ajuste de la CW: el PLC traerá las siguientes.')
-                esperar_cw_vacia(base, imprimir, parar=parar, max_s=600.)
+            # 16/12: con o sin PLC, la caja del ajuste se saca (no se agarra apenas termina el ajuste)
+            imprimir('[presentación] saca la caja del ajuste de la CW' + (': el PLC traerá las siguientes.' if plc else
+                                                                       '; luego pon las cajas una por una.'))
+            esperar_cw_vacia(base, imprimir, parar=parar, max_s=600.)
     if plc:
         # 16/12: el PLC avisa «caja detenida», la cámara decide el color y, si es negra, el robot la retira
         from irb120_vision import puente_plc

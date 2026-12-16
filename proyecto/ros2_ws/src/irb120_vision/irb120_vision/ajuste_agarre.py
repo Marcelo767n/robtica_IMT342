@@ -66,8 +66,15 @@ def _a_la_espera(carpeta, dormir, parar):
     from irb120_vision import ruta_recipiente as RR
     from irb120_vision.proponer_retiro import ultima_postura
     q = ultima_postura(Path(carpeta) / M.RESULTADOS)[2]
-    alza = RR.subir_a(q, 560., 168., RR.PASO_RECIPIENTE_MM)   # primero sube recto (no barre la CW), luego a la espera
+    # primero sube recto con la MUÑECA FIJA (16/12 00:47: la subida con la misma orientación eligió otra rama de la IK y giraba la
+    # muñeca 172°; la cola lo rechazó por el salto), luego a la espera
+    alza = RR.vertical_muneca_fija(q, 560., 168., RR.PASO_RECIPIENTE_MM)
     qs = alza + RR.tramos(alza[-1] if alza else q, RR.Q_ESPERA)
+    previo = q
+    for v in qs:
+        if max(abs(a - b) for a, b in zip(v, previo)) > RR.SALTO_TRAMO_DEG + 1.:
+            return False
+        previo = v
     ident = f'ajuste{time.strftime("%H%M%S")}_espera'
     C._escribir(carpeta, [{'id': ident, 'z_min': 400, 'nota': 'AJUSTE terminado: subir y a la espera', 'secuencia': [{'q': v} for v in qs]}])
     return C.esperar(carpeta, [ident], dormir, parar)[0]
