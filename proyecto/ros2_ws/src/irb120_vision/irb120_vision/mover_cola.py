@@ -681,6 +681,22 @@ def _bucle(robot, carpeta, punta_mm, entrada, periodo, marca):
         responder(res, fila)
 
 
+def otras_colas(raiz='/proc'):
+    """PID de otras colas con robot real abiertas en esta PC. Dos a la vez leen el MISMO archivo de órdenes: el robot haría todo dos veces."""
+    import os
+    pids = []
+    for d in Path(raiz).iterdir():
+        if not d.name.isdigit() or int(d.name) == os.getpid():
+            continue
+        try:
+            args = (d / 'cmdline').read_bytes().split(b'\0')
+        except OSError:
+            continue
+        if b'irb120_vision.mover_cola' in args and b'--simulado' not in args and b'python' in args[0]:
+            pids.append(int(d.name))
+    return sorted(pids)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--perfil', type=Path, required=True)
@@ -730,6 +746,12 @@ def main(argv=None):
         finally:
             parar.set()
         return 0
+    otras = otras_colas()
+    if otras:
+        print(f'NO EMPIEZA: ya hay otra cola del robot abierta (proceso {", ".join(map(str, otras))}). Ciérrala con Ctrl-C en su terminal y '
+              'vuelve a lanzar: con dos a la vez el robot repetiría las órdenes.')
+        parar.set()
+        return 1
     import requests
     from requests.auth import HTTPDigestAuth
     if args.clave_stdin:
