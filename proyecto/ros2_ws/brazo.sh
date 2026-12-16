@@ -32,6 +32,7 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh limpiar         vacía un objetivo pendiente     (llave AUTO, motores OFF)
     ./brazo.sh instalar        instala LabJointRws v5 (manual) (llave AUTO, motores OFF)
     ./brazo.sh instalar-auto   v5 que acepta modo AUTO         (llave AUTO, motores OFF, con autorización)
+    ./brazo.sh cargar-robot    carga la v4 si LabJointRws YA NO ESTÁ en el robot (llave AUTO, motores OFF)
     ./brazo.sh instalar-v6     v4 + rutas SIN paradas (celda-ros la usa sola); volver: instalar-auto --modulo v4
 
   TODO EN UNO (jueves)
@@ -248,6 +249,10 @@ case "$cmd" in
     read -r -p 'Escribir AUTO para continuar: ' answer
     [[ "$answer" == AUTO ]] || { echo "Cancelado."; exit 1; }
     run rws_mover instalar --auto --host "$host" "$@" ;;
+  cargar-robot)
+    # 16/12: LabJointRws ya no está en el robot: cargarlo por la red (llave AUTO, motores APAGADOS, RAPID detenido). No mueve nada.
+    export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_control.cargar_modulo --host "$host" "$@" ;;
   instalar-v6)
     # 16/12: la v4 más rutas sin paradas intermedias (movimiento continuo). Volver atrás: ./brazo.sh instalar-auto --modulo v4
     echo "Instala LabJointRws v6 (movimiento continuo) para AUTO, SIN habilitador. Cierra antes la celda."
