@@ -610,3 +610,4 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   (30 %) en los tramos por el aire. Estimado con los tiempos de la calibración (~1,5 s fijos por orden): 180 → 69 s por caja, 59 s hasta salir del
   recipiente (T_Retiro del PLC 99,999 s). El automático lee la pinza real (DO7) y **no empieza si el brazo no está en cero**. Con el PLC simulado: negras
   retiradas y blancas sin mover, 0 fallas. La ubicación por ArUco coincide a 0,2 mm con la calibración de las 19:33. PENDIENTE: mesa.
+- **15/12 20:30, viaje más alto (usuario: «a 20 cm»):** `z_viaje_mm` 560 → **620**; el fondo de la caja pasa a >= 258 mm sobre la cinta (cálculo, caja rígida). Si el brazo no llega a 600 se rechaza. `--pinza-vacia` abre la pinza al empezar.

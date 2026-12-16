@@ -67,6 +67,16 @@ class Inicio(unittest.TestCase):
         self.assertTrue(any('NO está en el reposo' in t for t in dichos))
         self.assertEqual(len((d / M.COLA).read_text().splitlines()), 1)      # solo la lectura: ningún movimiento propuesto
 
+    def test_pinza_cerrada_al_empezar(self):
+        from unittest.mock import patch
+        from irb120_vision import presentacion as P
+        for vacia, llega in ((False, False), (True, True)):
+            d, pasos = self._cola([0.] * 6, do7=1), []
+            with patch.object(C, 'ciclo', lambda *a, **k: pasos.append('ciclo') or 'parado'):
+                P.orquestar(d, d / 'perfil.yaml', simulado=True, pinza_vacia=vacia, imprimir=lambda _: None)
+            self.assertEqual(pasos, ['ciclo'] if llega else [])
+            self.assertEqual(C.pinza_cerrada(d), not llega)
+
     def test_vale_la_pinza_leida_aunque_el_registro_diga_otra_cosa(self):
         d = self._cola([0.] * 6, do7=0)
         with open(d / M.RESULTADOS, 'a') as f:

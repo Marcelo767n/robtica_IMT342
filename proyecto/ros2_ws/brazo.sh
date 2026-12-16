@@ -589,7 +589,7 @@ case "$cmd" in
     perfil_p="$here/../salidas/vision/sesion_cw/perfil.yaml"; vel=15; viaje=""; ensayo=0; plc=(); prev=""
     for a in "$@"; do
       [[ "$prev" == --perfil ]] && perfil_p="$a"; [[ "$prev" == --velocidad ]] && vel="$a"; [[ "$prev" == --velocidad-viaje ]] && viaje="$a"
-      [[ "$a" == --ensayo ]] && ensayo=1; [[ "$a" == --plc ]] && plc=(--plc); prev="$a"
+      [[ "$a" == --ensayo ]] && ensayo=1; [[ "$a" == --plc ]] && plc+=(--plc); [[ "$a" == --pinza-vacia ]] && plc+=(--pinza-vacia); prev="$a"
     done
     [[ -n "$viaje" ]] || viaje=$(( vel * 2 > 30 ? 30 : vel * 2 ))      # por el aire, el doble (máximo 30)
     export PYTHONDONTWRITEBYTECODE=1

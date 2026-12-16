@@ -20,7 +20,7 @@ COLGANDO_MM = 75.      # fondo de la caja bajo las puntas (caja de 90 mm agarrad
 MARGEN_MM = 20.
 PASO_VERTICAL_MM = 10.
 PASO_RECIPIENTE_MM = 20.   # 16/12: bajada/subida en el recipiente (vacío alrededor): la mitad de paradas; el PLC espera T_Retiro
-Z_VIAJE_MIN_MM = 500.      # viaje alto: por debajo se rechaza (el fondo de la caja va ~75 mm más abajo; hay un motor en el camino)
+Z_VIAJE_HOLGURA_MM = 20.   # si el brazo no llega a z_viaje_mm se acepta hasta esto menos; más abajo se RECHAZA (hay un motor en el camino)
 SALTO_TRAMO_DEG = 24.
 Q_REPOSO = [0., 0., 0., 0., 0., 0.]
 TOL_FIN_DEG = 0.5
@@ -131,13 +131,14 @@ def proponer_punto(q_previa, recipiente, *, z_cinta, pinza_abrir, prefijo, punta
     if z_viaje is None:
         alza = subir_a(q_previa, piso_caja + MARGEN_MM, punta_mm)
     else:
-        while True:                      # si el brazo no llega tan alto ahí, lo más alto que alcance (nunca menos de Z_VIAJE_MIN_MM)
+        z_min_viaje = z_viaje - Z_VIAJE_HOLGURA_MM
+        while True:                      # si el brazo no llega tan alto ahí, lo más alto que alcance (nunca menos de z_min_viaje)
             try:
                 # muñeca quieta también al subir (J1..J3): girarla para guardar la inclinación movía J4 ~80° y era lo más lento
                 alza = vertical_muneca_fija(q_previa, z_viaje, punta_mm, PASO_RECIPIENTE_MM)
                 break
             except ErrorRuta:
-                if z_viaje - 10. < Z_VIAJE_MIN_MM:
+                if z_viaje - 10. < z_min_viaje:
                     raise
                 z_viaje -= 10.
     desde = alza[-1] if alza else [float(v) for v in q_previa]

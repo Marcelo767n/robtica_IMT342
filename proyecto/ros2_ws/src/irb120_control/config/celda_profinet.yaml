@@ -48,7 +48,8 @@ celda_profinet:
                                  # agarrar y J1..J3 se calculan para llevar las puntas aquí (bajada vertical desde alto_sobre_mm).
     punta_mm: [143.3, -494.2, 251.8]   # X, Y del recipiente medidos el 15/12 (dejar); Z 15 mm más abajo que entonces (usuario)
     alto_sobre_mm: 180
-    z_viaje_mm: 560                    # 15/12 (mesa): sube recta hasta aquí antes de ir al recipiente; a Z 425 casi choca con un motor
+    z_viaje_mm: 620                    # 15/12 (mesa): sube recta hasta aquí antes de ir al recipiente; a Z 425 casi choca con un motor.
+                                       # 620 por el usuario («a 20 cm»): el fondo de la caja pasa ~25 cm sobre la cinta
 
   lectura: []                    # pasos antes de pedir el color (p. ej. ir a la cámara); vacío = sin movimiento
 

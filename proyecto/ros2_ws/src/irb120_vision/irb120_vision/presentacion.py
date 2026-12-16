@@ -108,13 +108,24 @@ def tomar_fondo(imprimir=print, intentos=30, espera_s=0.5):
     return False
 
 
-def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=False, pose_fija=None, plc=False):
+def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=False, pose_fija=None, plc=False, pinza_vacia=False):
     perfil, base = Path(perfil), Path(carpeta)
     motivo = ciclo_demo.revisar_inicio(base, parar=parar)      # 15/12: antes que nada (la calibración rápida también mueve el brazo)
     if motivo:
         imprimir(f'[presentación] NO EMPIEZA: {motivo}')
         return 'fallo'
     imprimir('[presentación] brazo en el reposo ✔')
+    if ciclo_demo.pinza_cerrada(base):
+        if not pinza_vacia:
+            imprimir('[presentación] NO EMPIEZA: la pinza está CERRADA. Si está vacía, vuelve a lanzar con --pinza-vacia (la abre sola).')
+            return 'fallo'
+        ident = f'abrir{time.strftime("%H%M%S")}'
+        ciclo_demo._escribir(base, [{'id': ident, 'pinza': {'senal': 'DO7', 'valor': 0}, 'nota': 'abrir la pinza VACÍA al empezar'}])
+        ok, fila = ciclo_demo.esperar(base, [ident], parar=parar)
+        if not ok:
+            imprimir(f'[presentación] NO EMPIEZA: la pinza no abrió ({fila and fila.get("motivo")})')
+            return 'fallo'
+        imprimir('[presentación] pinza abierta ✔')
     if simulado:
         imprimir('[presentación] ENSAYO: sin cámara; caja fija.')
         leer = lambda: (tuple(pose_fija or (531., 107.6, 2.7)), 'pose fija (ensayo)')

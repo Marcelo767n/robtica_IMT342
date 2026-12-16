@@ -7,10 +7,10 @@ final (o pegármelo y lo paso a `MEDICIONES_CELDA.md`).
 ## Próxima sesión en la mesa (actualizado el 15/12 noche)
 
 Estado: agarre real logrado el 15/12 a las 19:52 (caja levantada); el viaje al recipiente se cortó porque casi choca con un motor. Corregido
-**solo en simulación**: sube recta y viaja a Z 560, agarra 40 mm bajo la tapa, ~22 órdenes por caja (antes ~62), ~70 s estimados (antes ~180).
+**solo en simulación**: sube recta y viaja a Z 620 (fondo de la caja ~25 cm sobre la cinta), agarra 40 mm bajo la tapa, ~22 órdenes por caja (antes ~62), ~70 s estimados (antes ~180).
 
 1. **Antes:** confirmar que nadie más usa el robot. Brazo en **cero** (si no, el programa no empieza), pinza **vacía y abierta**, CW vacía,
-   llave AUTO, Motors ON. Medir con regla la **altura del motor** sobre la cinta: el fondo de la caja pasa ~19 cm por encima de la cinta.
+   llave AUTO, Motors ON. El motor no debe sobresalir más de ~20 cm sobre la cinta. Pinza cerrada y vacía: agregar `--pinza-vacia`.
 2. **Primera caja, lenta:** `./brazo.sh presentacion --velocidad 10 --velocidad-viaje 10`. Automática, sin «si»: mano en el Stop. Mirar la bajada
    junto a la pieza verde y el viaje alto.
 3. **Tres cajas a ritmo normal:** `./brazo.sh presentacion` (15 % cerca de la caja, 30 % por el aire). Anotar el tiempo de cada una.

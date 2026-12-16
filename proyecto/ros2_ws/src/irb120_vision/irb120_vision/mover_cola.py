@@ -680,6 +680,7 @@ def main(argv=None):
     ap.add_argument('--automatico', action='store_true', help='responde «si» sola (presentación); las comprobaciones siguen')
     ap.add_argument('--clave-stdin', action='store_true', help='lee la contraseña RWS de la entrada estándar (tablero web)')
     ap.add_argument('--plc', action='store_true', help='con --presentacion: el PLC avisa la caja detenida (puerto 2000) y el robot actúa')
+    ap.add_argument('--pinza-vacia', action='store_true', help='con --presentacion: si la pinza está cerrada, está VACÍA: abrirla al empezar')
     ap.add_argument('--presentacion', action='store_true', help='automático + cámara (ArUco o calibración rápida) + vista CW + ciclo')
     args = ap.parse_args(argv)
     carpeta = args.perfil.resolve().parent
@@ -692,7 +693,8 @@ def main(argv=None):
         if args.presentacion:
             from irb120_vision import presentacion
             threading.Thread(target=presentacion.orquestar, args=(carpeta, args.perfil.resolve()),
-                             kwargs={'parar': parar.is_set, 'simulado': args.simulado, 'pose_fija': args.pose_fija, 'plc': args.plc},
+                             kwargs={'parar': parar.is_set, 'simulado': args.simulado, 'pose_fija': args.pose_fija, 'plc': args.plc,
+                                     'pinza_vacia': args.pinza_vacia},
                              daemon=True).start()
         elif args.ciclo:
             from irb120_vision import ciclo_demo
