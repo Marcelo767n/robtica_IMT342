@@ -38,6 +38,29 @@ LIMITES = [(-165, 165), (-110, 110), (-110, 70), (-160, 160), (-120, 120), (-400
 
 
 RUTINAS_SERVIDOR = ('ServidorPC',)
+# 16/12 (módulo v6): curva con la que se pasa por un punto intermedio sin parar (mm alrededor del punto): por el aire, normal, junto a la caja
+ZONA_LIBRE_MM, ZONA_NORMAL_MM, ZONA_LENTA_MM = 20, 8, 2
+
+
+def velocidad_de(robot, paso):
+    v = robot.velocidad
+    return getattr(robot, 'velocidad_agarre', v) if paso.get('lento') is True else getattr(robot, 'velocidad_libre', v) if paso.get('libre') is True else v
+
+
+def zona_de(paso):
+    return int(paso.get('zona', ZONA_LENTA_MM if paso.get('lento') is True else ZONA_LIBRE_MM if paso.get('libre') is True else ZONA_NORMAL_MM))
+
+
+def juntar(pasos, maximo):
+    """Índices de los pasos agrupados: movimientos seguidos (sin pinza, registro ni pausa entre ellos) van en una ruta de hasta `maximo` puntos."""
+    grupos = []
+    for i, p in enumerate(pasos):
+        previo = pasos[i - 1] if i else {}
+        if grupos and 'q' in p and 'q' in previo and not previo.get('pausa_s') and not previo.get('registrar') and len(grupos[-1]) < maximo:
+            grupos[-1].append(i)
+        else:
+            grupos.append([i])
+    return grupos
 
 
 def rutina_ajena(texto_pp):
@@ -151,6 +174,7 @@ class Simulado:
     velocidad = 10
     velocidad_libre = 10
     velocidad_agarre = 10
+    ruta_max = 1            # como la v4; 12 = como la v6
     do7 = 0
 
     def pinza(self, senal, valor):
@@ -167,12 +191,19 @@ class Simulado:
         self.q = list(q)
         return {'max_error_deg': 0.}
 
+    def mover_ruta(self, puntos):
+        for q, _, _ in puntos:
+            r = self.mover(q)
+        return r
+
     def leer_punta(self, punta_mm):
         p, inc = fk_punta(self.q, punta_mm)
         return p, inc, p, [1., 0., 0., 0.], list(self.q)
 
 
 class Real:
+    ruta_max = 1            # puntos por orden
+
     def __init__(self, sesion, base, modulo, velocidad=10, velocidad_libre=None, velocidad_agarre=None):
         from irb120_control.rws_mover import Mover
         import requests
@@ -183,6 +214,10 @@ class Real:
         ident = self.m.connect()
         self.module_version = self.m.module_version
         print(f"Controlador {ident['name']} | RobotWare {ident['rwversionname']} | módulo {self.m.module_version}")
+        if self.m.is_v6():               # 16/12: la v6 hace lo de la v4 y además rutas sin paradas
+            self.m.modulo = 'v6'
+            self.ruta_max = 12
+        print('Movimiento: ' + ('continuo, sin paradas en los puntos intermedios (v6)' if self.ruta_max > 1 else 'con una parada por punto (v4)'))
         self.m.sondeo_s = 0.08           # 16/12: preguntar más seguido si llegó (antes cada 0,25 s)
         self.parar_keeper = self.m.start_keeper()
         from irb120_control.celda_profinet.rws_io import RwsIo
@@ -248,10 +283,18 @@ class Real:
     def mover(self, q, libre=False, lento=False):
         vel = self.velocidad_agarre if lento else self.velocidad_libre if libre else self.velocidad
         with self.m.lock:
-            if int(round(self.m.num('pcVelPct'))) != vel and self.m.set_speed(vel) != vel:      # set_speed relee y falla si no quedó
-                raise RuntimeError('no se pudo fijar la velocidad baja; no se mueve')
+            if int(round(self.m.num('pcVelPct'))) != vel:
+                # 16/12: sin las ~12 lecturas de set_speed (move_to comprueba el estado igual antes de mover); la de vuelta se mantiene
+                self.m.write('pcVelPct', str(int(vel)))
+                if int(round(self.m.num('pcVelPct'))) != vel:
+                    raise RuntimeError('no se pudo fijar la velocidad; no se mueve')
             goal = [list(q), [9e9] * 6]
             return self.m.move_to(goal, self.m.step_limit() if hasattr(self.m, 'step_limit') else 40., 120.)
+
+    def mover_ruta(self, puntos):
+        """[(q, velocidad %, zona mm)] en una sola orden, sin parar en los intermedios (v6)."""
+        with self.m.lock:
+            return self.m.send_ruta(puntos, 180.)
 
     def leer_punta(self, punta_mm):
         from irb120_vision.toque_robot import leer
@@ -434,15 +477,17 @@ def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada, al_paso=lambda 
         print(f'  {motivo}')
         return {'id': ident, 'resultado': 'error', 'paso': 0, 'motivo': motivo, 'hechos': []}
     hechos = []
-    for i, paso in enumerate(pasos, 1):
+    for grupo in juntar(pasos, getattr(robot, 'ruta_max', 1)):
+        i, paso = grupo[-1] + 1, pasos[grupo[-1]]             # con ruta (v6) se comprueba la llegada al último punto del grupo
         # 16/12 02:40: `mover` ya comprueba el estado del controlador antes de cada orden; repetirlo aquí (~12 lecturas RWS) costaba ~0,4 s por paso
-        problemas = robot.problemas() if hasattr(robot, 'problemas') and (i == 1 or 'pinza' in paso) else []
+        problemas = robot.problemas() if hasattr(robot, 'problemas') and (grupo[0] == 0 or 'pinza' in paso) else []
         if problemas:
             print(f'  paso {i}: NO LISTO: ' + '; '.join(problemas))
             return {'id': ident, 'resultado': 'error', 'paso': i, 'motivo': problemas, 'hechos': hechos}
         al_paso(i, len(pasos), 'pinza' if 'pinza' in paso else 'mover')
         if 'pinza' in paso:
             try:
+                antes = robot.leer_pinza() if hasattr(robot, 'leer_pinza') else None
                 leido = robot.pinza(paso['pinza']['senal'], paso['pinza']['valor'])
             except Exception as exc:
                 print(f'  paso {i}: PINZA DETENIDO: {exc}')
@@ -451,12 +496,16 @@ def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada, al_paso=lambda 
             hechos.append({'paso': i, 'pinza': paso['pinza'], 'leido': leido})
             if getattr(robot, 'aviso', None):
                 hechos[-1]['aviso'] = robot.aviso
-            if paso.get('pausa_s'):
+            # 16/12: «abrir» una pinza que ya estaba abierta no necesita esperar a los dedos (~1 s, tres veces por caja)
+            if paso.get('pausa_s') and not (antes and antes['valor'] == leido == 0):
                 time.sleep(min(float(paso['pausa_s']), 30.))
             continue
         try:
-            robot.mover(paso['q'], **({'lento': True} if paso.get('lento') is True else
-                                      {'libre': True} if paso.get('libre') is True else {}))
+            if len(grupo) > 1:
+                robot.mover_ruta([(pasos[k]['q'], velocidad_de(robot, pasos[k]), zona_de(pasos[k])) for k in grupo])
+            else:
+                robot.mover(paso['q'], **({'lento': True} if paso.get('lento') is True else
+                                          {'libre': True} if paso.get('libre') is True else {}))
             motivo, reales = error_llegada(robot, paso['q'])
             if motivo:
                 print(f'  paso {i}: DETENIDO: {motivo}')
@@ -733,7 +782,7 @@ def main(argv=None):
     ap.add_argument('--punta-mm', type=float, default=168.)
     ap.add_argument('--velocidad', type=int, default=10, choices=range(1, 31), metavar='1-30',
                     help='%% de vMax (250 mm/s) que se fija antes de cada orden; por defecto 10')
-    ap.add_argument('--velocidad-viaje', type=int, default=None, choices=range(1, 31), metavar='1-30',
+    ap.add_argument('--velocidad-viaje', type=int, default=None, choices=range(1, 101), metavar='1-100',
                     help='%% de vMax en los tramos por el aire (lejos de la caja y del recipiente); por defecto, la misma')
     ap.add_argument('--velocidad-agarre', type=int, default=None, choices=range(1, 31), metavar='1-30',
                     help='16/12: %% de vMax al bajar a la caja y agarrarla (nunca más que --velocidad); por defecto, la misma')

@@ -60,11 +60,13 @@ celda_profinet:
       y: [175, 290]
       z: [300, 345]
       margen_mm: 5
+      margen_arriba_mm: 1.5      # 16/12 (usuario): primera bajada medio centímetro más abajo; el dedo pasa ~2 mm por encima
     - nombre: varilla            # cruza la cinta en X ~ 466; Z 328 ESTIMADA, sin medir con regla
       x: [455, 476]              # 16/12: ±5 mm por el giro de las coordenadas de hoy
       y: [-200, 200]
       z: [0, 330]
       margen_mm: 8
+      margen_arriba_mm: 6
 
   lectura: []                    # pasos antes de pedir el color (p. ej. ir a la cámara); vacío = sin movimiento
 

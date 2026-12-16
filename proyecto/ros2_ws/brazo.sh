@@ -32,6 +32,7 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh limpiar         vacía un objetivo pendiente     (llave AUTO, motores OFF)
     ./brazo.sh instalar        instala LabJointRws v5 (manual) (llave AUTO, motores OFF)
     ./brazo.sh instalar-auto   v5 que acepta modo AUTO         (llave AUTO, motores OFF, con autorización)
+    ./brazo.sh instalar-v6     v4 + rutas SIN paradas (celda-ros la usa sola); volver: instalar-auto --modulo v4
 
   TODO EN UNO (jueves)
     ./brazo.sh sistema         CELDA CON VISIÓN COMPLETA, SIMULADA: ventana de calibración ArUco, RViz + panel,
@@ -41,6 +42,7 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh vision-transformadas --perfil P   matrices homogéneas cámara→base→caja→TCP, IK y verificación FK
     ./brazo.sh vision-evaluar-cw --perfil P --rafagas DIR   evalúa offline el detector CW + voto sobre ráfagas
     ./brazo.sh celda-ros --plc                   CELDA EN NODOS ROS 2 (visión, robot, PLC, ciclo) con el equipo real
+                                                 (--lento | --rapido · --baile: baila con la caja de camino al recipiente)
     ./brazo.sh celda-ros --ensayo --plc          la misma celda ROS 2 toda simulada (--launch: con ros2 launch)
     ./brazo.sh compilar-celda                    compila la acción /celda/mover (una vez)
     ./brazo.sh presentacion [--velocidad N]      PRESENTACIÓN AUTOMÁTICA: cámara, vista CW, fondo y ciclo sin «si» (escribir AUTO)
@@ -245,6 +247,13 @@ case "$cmd" in
     read -r -p 'Escribir AUTO para continuar: ' answer
     [[ "$answer" == AUTO ]] || { echo "Cancelado."; exit 1; }
     run rws_mover instalar --auto --host "$host" "$@" ;;
+  instalar-v6)
+    # 16/12: la v4 más rutas sin paradas intermedias (movimiento continuo). Volver atrás: ./brazo.sh instalar-auto --modulo v4
+    echo "Instala LabJointRws v6 (movimiento continuo) para AUTO, SIN habilitador. Cierra antes la celda."
+    echo "Llave AUTO, motores APAGADOS y RAPID detenido (Stop). Después: Verificar programa en el FlexPendant."
+    read -r -p 'Escribir AUTO para continuar: ' answer
+    [[ "$answer" == AUTO ]] || { echo "Cancelado."; exit 1; }
+    run rws_mover instalar --auto --modulo v6 --host "$host" "$@" ;;
   panel)    run panel --host "$host" "$@" ;;
   sesion)
     # --simulado: la misma sesión (RViz + panel + Estudio) con un robot ficticio, sin cable ni FlexPendant.

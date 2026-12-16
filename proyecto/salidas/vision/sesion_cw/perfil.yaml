@@ -63,6 +63,11 @@ agarre:
   profundidad_mm: 60
   # 12/12: con la caja girada, inclinar alrededor de la línea de los dedos (quedan horizontales y paralelos a las caras)
   inclinar_sobre_dedos: true
+ciclo:
+  # 16/12 (usuario, tras tres agarres buenos): caja contra el pistón → primera bajada (sujetar y apartar) medio cm más (32 → 37) y segunda
+  # (la que se la lleva) 1 cm más (47 → 57). Si no caben, el ciclo vuelve solo a las de antes
+  profundidad_sujetar_mm: 37
+  profundidad_agarre_mm: 57
 cw:
   # 16/12 02:20: las cajas salen hacia la derecha de la imagen (hacia la varilla, X menor en base_link): con varias cajas iguales en la CW se
   # trabaja con la primera de la fila y las de detrás no cuentan (fila_cajas.py)

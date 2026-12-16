@@ -376,13 +376,14 @@
       p1.append(l);
       // Paso 2: opciones
       const p2 = el('div', 'ct-paso'); p2.append(el('h4')); p2.firstChild.innerHTML = '<b>2</b>Elegir cómo';
-      R.vel = document.createElement('select'); for (const v of [10, 15, 20]) { const o = el('option', '', { 10: 'Lenta', 15: 'Normal', 20: 'Rápida' }[v] + ' (' + v + ' % cerca, ' + { 10: 20, 15: 30, 20: 45 }[v] + ' % por el aire)'); o.value = v; R.vel.append(o); }
-      R.vel.value = '15';            // 15/12 22:45: 15 % cerca, 30 % por el aire; la llegada a la caja va igual al 5 %
+      R.vel = document.createElement('select'); for (const v of [15, 30, 40]) { const o = el('option', '', { 15: 'Lenta, la de los primeros agarres', 30: 'Normal', 40: 'Rápida' }[v] + ' (' + v + ' % cerca, ' + { 15: 30, 30: 70, 40: 100 }[v] + ' % por el aire)'); o.value = v; R.vel.append(o); }
+      R.vel.value = '30';            // 16/12: llegando a la caja baja sola al 5 / 10 / 12 %
       R.cal = document.createElement('select');
       for (const [v, t] of [['aruco', 'Cámara: automática (segundos)'], ['robot', 'Cámara: calibrar con el brazo (solo si no ve los ArUco)']]) { const o = el('option', '', t); o.value = v; R.cal.append(o); }
       const lp = el('label', 'op'); R.plc = document.createElement('input'); R.plc.type = 'checkbox'; lp.append(R.plc, document.createTextNode('Conectar con el PLC (el PLC avisa la caja detenida)'));
+      const lb = el('label', 'op'); R.baile = document.createElement('input'); R.baile.type = 'checkbox'; lb.append(R.baile, document.createTextNode('Bailar con la caja de camino al recipiente'));
       for (const x of [R.vel, R.cal]) { x.style.width = '100%'; x.style.boxSizing = 'border-box'; }
-      p2.append(R.vel, R.cal, lp, el('p', '', 'Con PLC: HMI en AUTO, modo NORMAL (Modo_Ciclico = FALSE) y selector del FlexPendant al 100 %.'));
+      p2.append(R.vel, R.cal, lp, lb, el('p', '', 'Con PLC: HMI en AUTO, modo NORMAL (Modo_Ciclico = FALSE) y selector del FlexPendant al 100 %.'));
       // Paso 3: contraseña e INICIAR
       const p3 = el('div', 'ct-paso'); p3.append(el('h4')); p3.firstChild.innerHTML = '<b>3</b>Iniciar';
       R.clave = document.createElement('input'); R.clave.type = 'password'; R.clave.placeholder = 'contraseña RWS (no se guarda)'; R.clave.autocomplete = 'off';
@@ -466,7 +467,7 @@
       }
     }
     async function presentacion(acc) {
-      const cuerpo = { clave: R.clave.value, velocidad: Number(R.vel.value), confirmo: R.conf.checked, plc: R.plc.checked, calibrar: R.cal.value === 'robot' };
+      const cuerpo = { clave: R.clave.value, velocidad: Number(R.vel.value), confirmo: R.conf.checked, plc: R.plc.checked, baile: R.baile.checked, calibrar: R.cal.value === 'robot' };
       let conf = null;
       if (acc === 'iniciar') conf = '¿INICIAR la celda automática?\n\nEl robot se moverá SOLO, caja tras caja, a ' + R.vel.value + ' %.\nTen la mano en el Stop.';
       if (acc === 'detener') conf = '¿Detener el programa? (El tramo en curso termina; para el robot al instante: Stop.)';

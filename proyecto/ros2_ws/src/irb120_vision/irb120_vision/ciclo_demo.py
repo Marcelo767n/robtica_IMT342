@@ -195,6 +195,7 @@ def preparar_rapido(etapas, q0):
         for s in e['secuencia']:
             if 'q' not in s:
                 continue
+            s.pop('registrar', None)                        # era para mirar cada paso a mano: con la v6 obligaría a parar
             z = M.fk_punta(s['q'], PUNTA_MM)[0][2]
             if nombre == 'recipiente':                      # viaje y bajada: lento al entrar en el recipiente
                 z_fin = M.fk_punta(e['secuencia'][-1]['q'], PUNTA_MM)[0][2]
@@ -214,15 +215,15 @@ def preparar_rapido(etapas, q0):
     return etapas
 
 
-def duracion_s(etapas, q0, velocidad, libre, orden_s=1.5):
-    """Tiempo estimado de las etapas (vMax 250 mm/s y 60°/s; ~1,5 s fijos por orden, medido el 15/12)."""
+def duracion_s(etapas, q0, velocidad, libre, orden_s=1.5, lento=None):
+    """Tiempo estimado de las etapas (vMax 250 mm/s y 60°/s; ~1,5 s fijos por orden el 15/12; 16/12 con los nodos ROS 2, ~0,3 s)."""
     from irb120_control.panel.verificacion import fk_matriz
     t, a = 0., list(q0)
     for e in etapas:
         for s in e['secuencia']:
             t += float(s.get('pausa_s') or 0.)
             if 'q' in s:
-                A, B, v = fk_matriz(list(a), 'brida'), fk_matriz(list(s['q']), 'brida'), libre if s.get('libre') else velocidad
+                A, B, v = fk_matriz(list(a), 'brida'), fk_matriz(list(s['q']), 'brida'), (lento or velocidad) if s.get('lento') else libre if s.get('libre') else velocidad
                 d = float(np.linalg.norm(A[:3, 3] - B[:3, 3])) * 1000.
                 w = max(abs(x - y) for x, y in zip(a, s['q']))
                 t += orden_s + max(d / (2.5 * v), w / (.6 * v))
@@ -407,11 +408,13 @@ def _varilla(props):
     """Motivo si la pinza entera (no solo los dedos) pasa a menos de HOLGURA_ESTIMADA_MM de la varilla metálica, o ''. Su altura está estimada."""
     from irb120_vision import varilla as V
     h, _ = V.holgura_recorrido(V.qs_de_propuestas(props), V.VARILLA_Z_ESTIMADA_MM)
-    return '' if h >= V.HOLGURA_ESTIMADA_MM else f'la pinza pasaría a {h:.0f} mm de la varilla (mínimo {V.HOLGURA_ESTIMADA_MM:g})'
+    return '' if h >= V.HOLGURA_CICLO_MM else f'la pinza pasaría a {h:.0f} mm de la varilla (mínimo {V.HOLGURA_CICLO_MM:g})'
 
 
-PROFUNDIDAD_JUNTO_PISTON = 32.   # mm bajo la tapa con la caja pegada al pistón: el dedo pasa 8 mm por encima de la cabeza verde (Z 345)
-PROFUNDIDADES_ALTERNATIVAS = (44., PROFUNDIDAD_JUNTO_PISTON)      # ~0,9 s de cálculo cada una
+# mm bajo la tapa; gana la primera que no toca nada (~0,9 s de cálculo cada una). Se cambian en perfil.yaml → ciclo.
+# SUJETAR = primera bajada, con la caja pegada al pistón: el dedo pasa por encima de la cabeza verde (Z 345). 16/12: 32 → 37
+# AGARRE = segunda bajada, la que se la lleva. 16/12: 47 → 57
+SUJETAR_MM, AGARRE_MM = (37., 32.), (57., 52., 47.)
 APERTURA_CADA = 10        # cajas entre pruebas de apertura con fotos
 _APERTURA = {'ok': False, 'cajas': 0}
 Y_MAX_PISTON_MM = 100.   # 15/12: calculado con las zonas de celda_profinet.yaml (X 520–545, yaw 0): Y 99 pasa, Y 102 no
@@ -434,9 +437,19 @@ def sigue_en_la_cw(xy, dormir=time.sleep, lecturas=3):
 
 
 CENTRADO_VUELTAS = 3
-PROFUNDIDAD_BUENA = 47.      # 16/12 03:45 (mesa: «casi la agarraste, baja 1 o 1,5 cm más»): con 32 la pinza se la lleva floja
 Y_APARTADA_MM = (128., 122.) # dónde se deja la caja para poder bajar al lado de la cabeza verde. A Y 130 la pinza ya bajó a 50 mm (01:27)
 APARTAR_MAX_MM = 35.
+
+
+def profundidades(perfil):
+    """→ (sujetar, agarre): profundidades a probar, de la pedida en el perfil a las de respaldo (ya usadas en la mesa)."""
+    from irb120_vision.perfil import cargar
+    ag = cargar(perfil)[0].get('ciclo') or {}
+
+    def lista(clave, base):
+        v = float(ag.get(clave) or base[0])
+        return (v, *(b for b in base if b < v))
+    return lista('profundidad_sujetar_mm', SUJETAR_MM), lista('profundidad_agarre_mm', AGARRE_MM)
 
 
 def plan_apartar(args, q_alto, caja_y, perfil, carpeta):
@@ -445,19 +458,19 @@ def plan_apartar(args, q_alto, caja_y, perfil, carpeta):
     → (secuencia, postura final, argumentos nuevos, dy) o (None, motivo). Todo se comprueba antes de mover."""
     from irb120_vision import ruta_recipiente as RR
     motivo = ''
-    arriba = args[:6] + args[6:8] + ['--desde-ultima', '--profundidad-mm', f'{PROFUNDIDAD_JUNTO_PISTON:g}']
+    arriba, hondas = list(args), profundidades(perfil)[1]       # `args` ya trae la profundidad de la primera bajada
     x, y = float(args[1]), float(args[3])
     previsto = _agarre_desde(arriba, q_alto, carpeta)
     corte = next(i for i, p in enumerate(previsto) if p['id'].endswith('_cerrar'))
     baja = [s for p in previsto[:corte] for s in p['secuencia'] if 'q' in s]
     cerrar = previsto[corte]['secuencia'][0]
     abrir = {'pinza': {'senal': cerrar['pinza']['senal'], 'valor': 1 - cerrar['pinza']['valor']}, 'pausa_s': 1.}
-    for y_meta in Y_APARTADA_MM:
+    for y_meta, prof in [(y_m, p) for p in hondas for y_m in Y_APARTADA_MM]:
         dy = y_meta - caja_y
         if not -APARTAR_MAX_MM <= dy < 0:
             motivo = f'habría que correrla {-dy:.0f} mm'
             continue
-        nuevos = ['--x', f'{x:.1f}', '--y', f'{y + dy:.1f}', *args[4:8], '--desde-ultima', '--profundidad-mm', f'{PROFUNDIDAD_BUENA:g}']
+        nuevos = ['--x', f'{x:.1f}', '--y', f'{y + dy:.1f}', *args[4:8], '--desde-ultima', '--profundidad-mm', f'{prof:g}']
         try:
             arrastre = RR.horizontal_ik(baja[-1]['q'], 0., dy)
             sube = RR.vertical_ik(arrastre[-1], M.fk_punta(q_alto, PUNTA_MM)[0][2], PUNTA_MM, 15.)
@@ -485,7 +498,7 @@ def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep,
     sec, _, nuevos, dy = plan
     z = min(M.fk_punta(s['q'], PUNTA_MM)[0][2] for s in sec if 'q' in s)
     ident = f'apartar{datetime.now().strftime("%H%M%S%f")[:8]}_caja'
-    imprimir(f'[ciclo] caja contra el pistón: se sujeta arriba, se corre {-dy:.0f} mm, y se agarra {PROFUNDIDAD_BUENA:g} mm bajo la tapa')
+    imprimir(f'[ciclo] caja contra el pistón: se sujeta arriba, se corre {-dy:.0f} mm, y se agarra {nuevos[-1]} mm bajo la tapa')
     _escribir(carpeta, [{'id': ident, 'z_min': int(z) - 3, 'partida': list(q), 'nota': 'APARTAR la caja del pistón', 'secuencia': sec}])
     ok, fila = esperar(carpeta, [ident], dormir, parar)
     if not ok:
@@ -547,11 +560,58 @@ def centrar(carpeta, perfil, base, pose, antes, *, imprimir=print, dormir=time.s
     return 'ok', '', base
 
 
+def _elegir_profundidad(base0, opciones, encima_mm, q_alto, carpeta, perfil):
+    """La primera de `opciones` (argumentos de profundidad, de la más honda a la menos) con la que el agarre entero, desde q_alto, no toca ninguna
+    zona prohibida. → (opción, '') o (la última, motivo)."""
+    motivo = ''
+    for extra in opciones:
+        if 'pistón' in motivo and extra and float(extra[1]) > encima_mm:
+            continue                      # contra la cabeza verde da igual cuánto más abajo: solo vale pasar por encima
+        try:
+            cerca = [p for p in _agarre_desde(base0 + extra, q_alto, carpeta) if not p['id'].endswith(FUERA_DE_CW)]
+            motivo = _zonas(cerca, q_alto, perfil) or _varilla(cerca)
+        except Exception as exc:
+            motivo = f'no se pudo comprobar el agarre antes de mover: {exc}'
+        if not motivo:
+            return extra, ''
+    return extra, motivo
+
+
+BAILE = {'activo': False}     # 16/12: de camino al recipiente el brazo baila con la caja (baile.py). Lo activa nodo_ciclo --baile
+
+
+def _baile(etapas, q0, transcurrido_s, carpeta, perfil, velocidades):
+    """Las etapas con una o dos rutinas de baile en el viaje al recipiente, si caben en el espacio y en el tiempo del PLC.
+    → (etapas, texto). Sin hueco devuelve las mismas etapas. `velocidades`: (normal, libre, lenta) en % ya con el selector."""
+    from irb120_vision import baile as B
+    from irb120_vision.perfil import cargar
+    from irb120_vision.proponer_retiro import cargar_celda
+    v, libre, lento = velocidades
+    k = next((i for i, e in enumerate(etapas) if e['id'].endswith('recipiente')), None)
+    baja = next((e for e in etapas if e['id'].endswith('_bajar')), None)
+    z_viaje = (cargar_celda().get('recipiente') or {}).get('z_viaje_mm')
+    if k is None or baja is None or z_viaje is None:
+        return etapas, 'sin baile: el viaje no es el normal'
+    q_agarre, motivo = [s['q'] for s in baja['secuencia'] if 'q' in s][-1], ''
+    corte = next((i + 1 for i, e in enumerate(etapas) if e['id'].endswith('_salir')), len(etapas))
+    for cuantas in (2, 1):
+        sec, quien = B.insertar(etapas[k]['secuencia'], q_agarre, z_cinta=float(cargar(perfil)[0].get('cinta_z_mm') or 295.), z_viaje=float(z_viaje),
+                                camara=B.posicion_camara(Path(carpeta) / 'camara_robot.yaml'), cuantas=cuantas)
+        if sec is None:
+            return etapas, f'sin baile: {quien}'
+        nuevas = [*etapas[:k], {**etapas[k], 'secuencia': sec}, *etapas[k + 1:]]
+        total = transcurrido_s + 1.15 * duracion_s(nuevas[:corte], q0, v, libre, 0.4, lento)
+        if total <= B.T_LIMITE_S:
+            return nuevas, f'de camino al recipiente el brazo baila: {quien} (caja soltada a los ~{total:.0f} s)'
+        motivo = f'sin baile: la caja se soltaría a los ~{total:.0f} s y el PLC espera 100'
+    return etapas, motivo
+
+
 def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True, al_salir=None, apertura=None,
             reintentos=1):
     """Una caja: lee la postura, verificación en alto, agarre y recipiente (etapas agrupadas). Lo usan el ciclo con cámara y el
     puente con el PLC. → ('ok' | 'fallo' | 'pinza_cerrada' | 'parado', detalle)."""
-    carpeta = Path(carpeta)
+    carpeta, t0 = Path(carpeta), time.monotonic()
     ok, fila = leer_brazo(carpeta, dormir=dormir, parar=parar)      # también lee la pinza de verdad
     if not ok:
         return ('parado' if parar() else 'fallo'), f'no se pudo leer la postura: {fila and fila.get("motivo")}'
@@ -573,7 +633,7 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     ruta_res = carpeta / M.RESULTADOS
     q_ini = ultima_postura(ruta_res)[2]
     # 15/12 22:55: pistón medido (cabeza Z 305–345). Si a la profundidad del perfil el dedo de ese lado baja junto a la cabeza,
-    # se agarra más arriba (PROFUNDIDAD_JUNTO_PISTON): el dedo pasa por encima. Todo ANTES de mover nada.
+    # se agarra más arriba (SUJETAR_MM): el dedo pasa por encima. Todo ANTES de mover nada.
     prof = K.leer_profundidad(carpeta)          # 16/12 01:10: la del panel (si se guardó), si no la del perfil
     primera = [] if prof is None else ['--profundidad-mm', f'{prof:g}']
     if prof is not None:
@@ -583,17 +643,11 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
         verif, _ = generar(base0 + primera + ['--aprox-mm', '60', '--solo-aprox'])
     except Exception as exc:
         return 'fallo', f'la verificación no se puede proponer: {exc}'
-    for extra in (primera, *(['--profundidad-mm', f'{min(v, prof or 99):g}'] for v in PROFUNDIDADES_ALTERNATIVAS)):
-        base = base0 + extra
-        q_alto = [s['q'] for p in verif for s in p['secuencia'] if 'q' in s][-1]
-        try:                              # ANTES de mover nada: el agarre entero contra las zonas prohibidas
-            previsto = _agarre_desde(base, q_alto, carpeta)
-            cerca = [p for p in previsto if not p['id'].endswith(FUERA_DE_CW)]
-            motivo = _zonas(verif, q_ini, perfil) or _zonas(cerca, q_alto, perfil) or _varilla(cerca)
-        except Exception as exc:
-            motivo = f'no se pudo comprobar el agarre antes de mover: {exc}'
-        if not motivo:
-            break
+    sujetar, hondas = profundidades(perfil)
+    opciones = [primera, *(['--profundidad-mm', f'{min(v, prof or 99):g}'] for v in (*hondas, *sujetar))]
+    q_alto = [s['q'] for p in verif for s in p['secuencia'] if 'q' in s][-1]
+    extra, motivo = _elegir_profundidad(base0, opciones, sujetar[0], q_alto, carpeta, perfil)        # ANTES de mover nada
+    motivo, base = _zonas(verif, q_ini, perfil) or motivo, base0 + extra
     if extra is not primera and not motivo:
         imprimir(f'[ciclo] caja junto al pistón o la varilla (X {x:.1f} Y {y:.1f}): se agarra a {extra[1]} mm bajo la tapa')
     antes = None if M.ROBOT_ACTUAL.get('simulado') else foto_vista()       # la mesa sin el brazo, con la caja: referencia del autocentrado
@@ -601,7 +655,7 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     if motivo and 'pistón' in motivo:
         # 15/12 22:15: con la pinza a 75° los dedos quedan a los costados de la caja (±Y): el frente del pistón está en Y 143 y el dedo
         # de ese lado no cabe si la caja pasa de Y ≈ 100. La entrada de costado agarra, pero el brazo no sube la caja a la altura de viaje.
-        motivo += (f'. La caja está en Y {y:.1f}: ni agarrando a {PROFUNDIDAD_JUNTO_PISTON:g} mm bajo la tapa libra el pistón. '
+        motivo += (f'. La caja está en Y {y:.1f}: ni agarrando a {sujetar[-1]:g} mm bajo la tapa libra el pistón. '
                    'Empújala hacia el lado contrario al pistón verde')
     if not motivo and not M.ROBOT_ACTUAL.get('simulado'):
         motivo = revisar_piston(carpeta)
@@ -643,7 +697,14 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     if r != 'ok':
         v = '' if r == 'parado' else volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
         return r, detalle + (f' (el brazo queda en alto: {v})' if v else '')
-    if extra[1:] and float(extra[1]) < PROFUNDIDAD_BUENA - 6.:
+    n = len(extra)
+    sin = base[:len(base) - n] if n else base        # ya centrada (unos mm corrida): la profundidad elegida antes puede no caber en el sitio final
+    extra, motivo = _elegir_profundidad(sin, opciones[opciones.index(extra):], sujetar[0], ultima_postura(ruta_res)[2], carpeta, perfil)
+    if motivo:
+        v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
+        return 'fallo', f'NO se baja: {motivo}. ' + ('El brazo volvió a cero' if not v else f'El brazo queda en alto: {v}')
+    base = sin + extra
+    if extra[1:] and float(extra[1]) <= sujetar[0]:
         r, detalle, base = apartar(carpeta, perfil, base, float(y), imprimir=imprimir, dormir=dormir, parar=parar)
         if r != 'ok':
             return r, detalle
@@ -656,7 +717,14 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
         return 'fallo', f'NO se baja: {motivo}'
     etapas = agrupar(agarre)
     if automatico:
-        etapas = preparar_rapido(etapas, ultima_postura(ruta_res)[2])
+        q_ahora = ultima_postura(ruta_res)[2]
+        etapas = preparar_rapido(etapas, q_ahora)
+        if BAILE['activo']:
+            try:
+                etapas, texto = _baile(etapas, q_ahora, time.monotonic() - t0, str(carpeta), str(perfil), M.ROBOT_ACTUAL.get('velocidades') or (30., 70., 10.))
+            except Exception as exc:              # un adorno no detiene la celda
+                texto = f'sin baile: {exc}'
+            imprimir('[ciclo] ' + texto)
     _escribir(carpeta, etapas)
     imprimir('[ciclo] agarre y recipiente en ' + str(len(etapas)) + ' etapas: '
              + ' → '.join(p['id'].rsplit('_', 1)[-1] for p in etapas)

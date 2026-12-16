@@ -723,3 +723,10 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **03:50–03:52, CICLO COMPLETO al primer intento:** caja contra el pistón (X 537,9 · Y 144,4 · giro 7,8°) → centrado 0,1 mm → apartada 16 mm → agarre a Z 348
   (47 mm bajo la tapa) → recipiente → soltada a los **82 s** → `RB_RetiroCompleto` → cero en 6 s. La cámara ya no vio la caja en la CW al terminar.
   PENDIENTE: que el operador confirme que cayó dentro del recipiente; repetir con tres cajas seguidas; medir la altura de la varilla.
+- **16/12 03:50–03:55, TRES CAJAS NEGRAS SEGUIDAS al primer intento** (registro y usuario: «éxito total todos los agarres»), todas contra el pistón:
+  agarradas a Z 348 tras apartarlas. Recipiente en su sitio.
+- **16/12 tarde (solo cálculo y simulación; pedido del usuario):** primera bajada 32 → 37 mm y segunda 47 → 57 mm. En 45 posiciones (X 515–565 · Y 135–148 ·
+  giro 0/8/−30°) la primera siempre cabe a 37 (el dedo pasa ~2 mm sobre la cabeza verde) y la segunda a 57, salvo giro −30° con X ≤ 525 (52). La pinza pasa a
+  11–17 mm de la varilla, cuya altura (328) sigue ESTIMADA. Tiempos del modelo contra el registro: recipiente 16,0/16 s, salir 5,0/5, volver 6,8/7.
+  Velocidades nuevas, módulo v6 y baile en `docs/CELDA_ROS2.md`. PENDIENTE: todo en la mesa.
+

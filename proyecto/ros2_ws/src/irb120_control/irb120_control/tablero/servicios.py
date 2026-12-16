@@ -137,9 +137,10 @@ def catalogo(ws=None, sesion=None, vision_url='http://127.0.0.1:8091'):
         'Se lanza con el botón INICIAR (verifica todo antes).',
         [brazo, 'celda-ros', '--clave-stdin'],
         grupos=('camara', 'vision', 'celda', 'robot'), robot=True, stdin=True, requisito=req_camara,
-        opciones={'v10': ('lenta: 10 %, 20 % por el aire', ['--velocidad', '10', '--velocidad-viaje', '20', '--velocidad-agarre', '5']),
-                  'v15': ('normal: 15 %, 30 % por el aire', ['--velocidad', '15', '--velocidad-viaje', '30', '--velocidad-agarre', '5']),
-                  'v20': ('rápida: 20 %, 45 % por el aire, 8 % al agarrar', ['--rapido']),
+        opciones={'v15': ('lenta: 15 %, 30 % por el aire, 5 % al agarrar', ['--lento']),
+                  'v30': ('normal: 30 %, 70 % por el aire, 10 % al agarrar', []),
+                  'v40': ('rápida: 40 %, 100 % por el aire, 12 % al agarrar', ['--rapido']),
+                  'baile': ('baila con la caja de camino al recipiente', ['--baile']),
                   'plc': ('con PLC (avisa la caja detenida)', ['--plc']),
                   'calibrar': ('calibrar la cámara con el brazo', ['--calibrar-robot'])},
         aviso='MUEVE EL ROBOT SOLO: usa el botón INICIAR de arriba.')

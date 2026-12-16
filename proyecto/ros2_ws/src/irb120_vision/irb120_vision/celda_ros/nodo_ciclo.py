@@ -189,6 +189,10 @@ def preparar(n, perfil, a):
     sel = n.datos['robot'].get('selector')
     if a.plc and not simulado and sel is not None and sel < P.SELECTOR_MIN_PLC:
         return f'el selector de velocidad del FlexPendant está al {sel} %: súbelo al 100 % (mínimo {P.SELECTOR_MIN_PLC} %)'
+    r = n.datos['robot']
+    M.ROBOT_ACTUAL['velocidades'] = tuple(float(r.get(k) or v) * (sel or 100) / 100 for k, v in
+                                          (('velocidad', 30), ('velocidad_viaje', 70), ('velocidad_agarre', 10)))
+    ciclo_demo.BAILE['activo'] = a.baile
     if ciclo_demo.pinza_cerrada(base):
         if not a.pinza_vacia:
             return 'la pinza está CERRADA. Si está vacía, vuelve a lanzar con --pinza-vacia (la abre sola)'
@@ -256,6 +260,7 @@ def main(argv=None):
     ap.add_argument('--plc', action='store_true')
     ap.add_argument('--pinza-vacia', action='store_true')
     ap.add_argument('--calibrar-robot', action='store_true')
+    ap.add_argument('--baile', action='store_true', help='de camino al recipiente el brazo baila con la caja (baile.py)')
     ap.add_argument('--una-vez', action='store_true', help='sin PLC: termina tras una caja')
     a, resto = ap.parse_known_args(argv)
     perfil = a.perfil.resolve()

@@ -18,12 +18,12 @@ def ordenes(a):
     """{nombre: argumentos de python} de cada nodo."""
     per, sim = ['--perfil', str(a.perfil)], ['--simulado'] if a.simulado else []
     vel = ['--velocidad', str(a.velocidad), '--velocidad-viaje', str(a.velocidad_viaje), '--velocidad-agarre', str(a.velocidad_agarre)]
-    d = {'robot': ['nodo_robot', *per, *vel, *sim, *([] if a.simulado else ['--clave-stdin'])],
+    d = {'robot': ['nodo_robot', *per, *vel, *sim, *(['--continuo'] if a.continuo else []), *([] if a.simulado else ['--clave-stdin'])],
          'vision': ['nodo_vision', *per, *sim]}
     if a.plc:
         d['plc'] = ['nodo_plc', *sim]
     d['ciclo'] = ['nodo_ciclo', *per, *(['--plc'] if a.plc else []), *(['--pinza-vacia'] if a.pinza_vacia else []),
-                  *(['--calibrar-robot'] if a.calibrar_robot else []), *(['--una-vez'] if a.una_vez else [])]
+                  *(['--calibrar-robot'] if a.calibrar_robot else []), *(['--una-vez'] if a.una_vez else []), *(['--baile'] if a.baile else [])]
     return {k: [sys.executable, '-u', '-m', PAQUETE + v[0], *v[1:]] for k, v in d.items()}
 
 
@@ -35,14 +35,17 @@ def _leer(nombre, proc):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--perfil', type=Path, required=True)
-    for n, v in (('--velocidad', 15), ('--velocidad-viaje', 30), ('--velocidad-agarre', 5)):
+    for n, v in (('--velocidad', 30), ('--velocidad-viaje', 70), ('--velocidad-agarre', 10)):
         ap.add_argument(n, type=int, default=v)
-    for n in ('--plc', '--simulado', '--pinza-vacia', '--calibrar-robot', '--una-vez', '--clave-stdin'):
+    for n in ('--plc', '--simulado', '--pinza-vacia', '--calibrar-robot', '--una-vez', '--baile', '--continuo', '--clave-stdin'):
         ap.add_argument(n, action='store_true')
-    ap.add_argument('--rapido', action='store_true', help='20 / 45 / 8 %% (normal / por el aire / llegando a la caja) en vez de 15 / 30 / 5')
+    ap.add_argument('--rapido', action='store_true', help='40 / 100 / 12 %% (normal / por el aire / llegando a la caja) en vez de 30 / 70 / 10')
+    ap.add_argument('--lento', action='store_true', help='15 / 30 / 5 %%, las de los primeros agarres reales (16/12)')
     a = ap.parse_args(argv)
     if a.rapido:
-        a.velocidad, a.velocidad_viaje, a.velocidad_agarre = 20, 45, 8
+        a.velocidad, a.velocidad_viaje, a.velocidad_agarre = 40, 100, 12
+    if a.lento:
+        a.velocidad, a.velocidad_viaje, a.velocidad_agarre = 15, 30, 5
     clave = None
     if not a.simulado:
         clave = sys.stdin.readline() if a.clave_stdin else getpass.getpass('Contraseña RWS de "Default User" (no se guarda; NO se ve al escribir): ') + '\n'

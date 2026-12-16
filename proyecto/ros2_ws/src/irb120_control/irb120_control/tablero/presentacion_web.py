@@ -28,6 +28,8 @@ def estado_robot(clave, usuario='Default User', host=IP_ROBOT):
         try:
             m = Mover(s, f'http://{host}', session_factory=requests.Session, modulo='v4')
             ident = m.connect()
+            if m.is_v6():
+                m.modulo = 'v6'
             st = m.status()
         except Exception as exc:
             texto = str(exc)
@@ -37,8 +39,9 @@ def estado_robot(clave, usuario='Default User', host=IP_ROBOT):
                           else texto[:120]), 'Revisa la contraseña de «Default User»' if mal else 'Revisa el cable y la IP de la PC (arriba).')]
         items.append(_item('rws', 'Conexión RWS', 'ok', f"{ident.get('name', '?')} · RobotWare {ident.get('rwversionname', '?')}"))
         mod = st.get('module')
-        items.append(_item('modulo', 'Módulo RAPID', 'ok' if mod == 'servidor_v4_auto' else 'error', str(mod),
-                           '' if mod == 'servidor_v4_auto' else 'Cargar la v4: ./brazo.sh instalar-auto --modulo v4 (llave AUTO, motores OFF).'))
+        items.append(_item('modulo', 'Módulo RAPID', 'ok' if mod in ('servidor_v4_auto', 'servidor_v6_auto') else 'error',
+                           str(mod) + {'servidor_v4_auto': ' · con paradas', 'servidor_v6_auto': ' · movimiento continuo'}.get(mod, ''),
+                           '' if mod in ('servidor_v4_auto', 'servidor_v6_auto') else 'Cargar la v4: ./brazo.sh instalar-auto --modulo v4 (llave AUTO, motores OFF).'))
         items.append(_item('modo', 'Llave del controlador', 'ok' if st.get('opmode') == 'AUTO' else 'error', str(st.get('opmode')),
                            '' if st.get('opmode') == 'AUTO' else 'Girar la llave a AUTO y confirmar en el FlexPendant.'))
         items.append(_item('motores', 'Motores', 'ok' if st.get('ctrlstate') == 'motoron' else 'error', str(st.get('ctrlstate')),

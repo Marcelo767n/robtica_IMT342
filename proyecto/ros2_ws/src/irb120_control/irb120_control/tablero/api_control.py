@@ -456,9 +456,9 @@ class Control:
             return _ok(self.servicios.parar('presentacion') + ' — el robot se detiene con Stop en el FlexPendant.')
         clave = cuerpo.get('clave') if isinstance(cuerpo.get('clave'), str) else ''
         confirmo = cuerpo.get('confirmo') is True
-        vel = cuerpo.get('velocidad', 10)
-        if vel not in (10, 15, 20):
-            raise ErrorServicio('velocidad: 10, 15 o 20 %')
+        vel = cuerpo.get('velocidad', 15)
+        if vel not in (15, 30, 40):
+            raise ErrorServicio('velocidad: 15, 30 o 40 %')
         plc = cuerpo.get('plc') is True
         calibrar = cuerpo.get('calibrar') is True
         items, puede = PW.verificar(self, clave, confirmo, plc)
@@ -468,7 +468,7 @@ class Control:
             if not puede:
                 return _json(409, {'ok': False, 'mensaje': 'No se inicia: resuelve los puntos en rojo.', 'items': items, 'puede': False})
             msg = self.servicios.iniciar('presentacion', [f'v{vel}'] + (['plc'] if plc else []) + (['calibrar'] if calibrar else [])
-                                         , entrada=clave)
+                                         + (['baile'] if cuerpo.get('baile') is True else []), entrada=clave)
             return _ok('INICIADO: ' + msg, items=items, puede=True)
         return _err(404, 'acción desconocida')
 

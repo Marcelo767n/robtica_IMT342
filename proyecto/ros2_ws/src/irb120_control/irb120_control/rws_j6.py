@@ -49,6 +49,10 @@ SERVER_V3_AUTO_SHA256 = 'ce83b233f8bfad39305f8118e33663b32a40dde04a428bd44a74a36
 SERVER_V2_SHA256 = '1a7ab00bf5d43fe285d4b2b0c333d04e8d07a7c5bb322b919eb68aff95f77789'
 SERVER_V2_AUTO_SHA256 = '4f387764e894dcfe3aa94fcffcb6c22a5abf70bf9c438b7c797f9b8fb5ddbc26'
 SERVER_LABELS = ('servidor_v5', 'servidor_v5_auto')
+# Versión 6 (16/12/2026): la v4 más una ruta de hasta 12 puntos SIN paradas intermedias. Sin probar en el IRC5.
+SERVER_V6_CANDIDATE = Path(__file__).resolve().parents[1] / 'rapid/rws_mover/LabJointRws_v6.mod'
+SERVER_V6_SHA256 = '76076ad818c8cc07f8b5f41bba06efbf82169aed9ef66d65fdf0a2ee7d8b4ddb'
+SERVER_V6_AUTO_SHA256 = '3270ee13cb7430557a58c86198ce48896071291ea06963caff70af42579063ec'
 EMPTY = [[9e9] * 6, [9e9] * 6]
 LIMITS = ((-165,165),(-110,110),(-110,70),(-160,160),(-120,120),(-400,400))
 
@@ -114,6 +118,8 @@ def literal(target):
 
 
 _PERS_VALUE=re.compile(r'^([ \t]*PERS[ \t]+(jointtarget|robtarget|num)[ \t]+\w+[ \t]*:=[ \t]*)[^;\n]*;',flags=re.M)
+# v6 (16/12/2026): listas pcRuta{12}, pcVel{12}, pcZona{12}; el controlador puede partirlas en varias líneas
+_PERS_LISTA=re.compile(r'^([ \t]*PERS[ \t]+(?:robjoint|num)[ \t]+\w+)[ \t]*(\{\d+\})[ \t]*:=[^;]*;',flags=re.M)
 _PERS_INITIAL={'jointtarget':'[[9E9,9E9,9E9,9E9,9E9,9E9],[9E9,9E9,9E9,9E9,9E9,9E9]]','num':'0',
               'robtarget':'[[9E9,9E9,9E9],[1,0,0,0],[0,0,0,0],[9E9,9E9,9E9,9E9,9E9,9E9]]'}
 
@@ -127,6 +133,7 @@ def source_fingerprint(source):
     # (pcTarget vacío, pcSeq == rbSeq, etc.).
     source=source.replace('\r\n','\n').replace('\r','\n').strip()
     source=_PERS_VALUE.sub(lambda m:m.group(1)+_PERS_INITIAL[m.group(2)]+';',source)
+    source=_PERS_LISTA.sub(lambda m:m.group(1)+m.group(2)+' := LISTA;',source)
     return hashlib.sha256(source.encode()).hexdigest()
 
 
@@ -134,6 +141,7 @@ def module_label(digest):
     return {J6_MODULE_SHA256:'J6_revisado',ORIGINAL_NORMALIZED_SHA256:'original_v5',
             SERVER_MODULE_SHA256:'servidor_v5',SERVER_AUTO_MODULE_SHA256:'servidor_v5_auto',
             SERVER_V4_SHA256:'servidor_v4',SERVER_V4_AUTO_SHA256:'servidor_v4_auto',
+            SERVER_V6_SHA256:'servidor_v6',SERVER_V6_AUTO_SHA256:'servidor_v6_auto',
             SERVER_V3_SHA256:'servidor_v3',SERVER_V3_AUTO_SHA256:'servidor_v3_auto',
             SERVER_V4_CUT_SHA256:'v4_cortado_reinstalar',
             SERVER_V4_30S_SHA256:'servidor_v4_30s',SERVER_V4_30S_AUTO_SHA256:'servidor_v4_30s_auto',
@@ -389,7 +397,7 @@ class Client:
                           'Usar actualizar_modulo y verificar el programa en el FlexPendant.')
         if digest not in (ORIGINAL_NORMALIZED_SHA256,J6_MODULE_SHA256,SERVER_MODULE_SHA256,SERVER_AUTO_MODULE_SHA256,
                           SERVER_V2_SHA256,SERVER_V2_AUTO_SHA256,SERVER_V3_SHA256,SERVER_V3_AUTO_SHA256,
-                          SERVER_V4_SHA256,SERVER_V4_AUTO_SHA256):
+                          SERVER_V4_SHA256,SERVER_V4_AUTO_SHA256,SERVER_V6_SHA256,SERVER_V6_AUTO_SHA256):
             raise Refused('El módulo cambió desde su revisión. Ejecutar inspeccionar antes de escribir.')
         return hashlib.sha256(source.encode()).hexdigest()
 

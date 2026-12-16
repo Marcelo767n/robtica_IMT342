@@ -39,10 +39,11 @@ def revisar_zonas(q0, posturas, obstaculos, desfase_mm, pasos=10):
             P = puntos_dedos([x + (y - x) * k / pasos for x, y in zip(a, b)], desfase_mm)
             for o in obstaculos or []:
                 m = float(o.get('margen_mm', 5.))
+                arriba = float(o.get('margen_arriba_mm', m))     # 16/12: por encima la altura es más segura que el costado
                 dentro = np.ones(len(P), bool)
                 for i, eje in enumerate('xyz'):
                     lo, hi = o[eje]
-                    dentro &= (P[:, i] > lo - m) & (P[:, i] < hi + m)
+                    dentro &= (P[:, i] > lo - m) & (P[:, i] < hi + (arriba if eje == 'z' else m))
                 if dentro.any():
                     p = P[dentro][0]
                     return (f'un dedo pasaría a menos de {m:g} mm de «{o["nombre"]}» (X {p[0]:.0f} Y {p[1]:.0f} Z {p[2]:.0f}): no se mueve. '
@@ -69,6 +70,7 @@ def piston_recogido(img, fondo, minimo=PISTON_MIN):
 
 
 PISTON_ZONA_X, PISTON_ZONA_Y = (470., 620.), (130., 250.)      # dónde puede estar el centro de la cabeza (mm, base_link)
+PISTON_ARRIBA_MM = 1.5         # 16/12 (usuario, mesa: «la primera bajada, medio centímetro más»): a 37 mm bajo la tapa el dedo pasa 2 mm por encima
 PISTON_Z_MM = (300., 345.)     # la cabeza va de 1 a 5 cm sobre la cinta (regla, 15/12)
 
 
@@ -89,7 +91,8 @@ def piston_visto(fondo, cam, margen_mm=5.):
     c = max(cv2.findContours((et == max(ks, key=lambda k: st[k, 4])).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
     P = pixel_a_plano(cam, c.reshape(-1, 2).astype(float), PISTON_Z_MM[1])
     (x0, y0), (x1, _) = P.min(0), P.max(0)
-    return {'nombre': 'pistón verde', 'x': [float(x0), float(x1)], 'y': [float(y0), float(y0) + 115.], 'z': list(PISTON_Z_MM), 'margen_mm': margen_mm}
+    return {'nombre': 'pistón verde', 'x': [float(x0), float(x1)], 'y': [float(y0), float(y0) + 115.], 'z': list(PISTON_Z_MM), 'margen_mm': margen_mm,
+            'margen_arriba_mm': PISTON_ARRIBA_MM}
 
 
 def obstaculos_hoy(carpeta, obstaculos):

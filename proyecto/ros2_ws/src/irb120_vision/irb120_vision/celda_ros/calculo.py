@@ -5,7 +5,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 from irb120_vision import ciclo_demo
 
-FUNCIONES = ('generar', '_agarre_desde', '_zonas', '_varilla', 'preparar_rapido', 'plan_apartar')
+FUNCIONES = ('generar', '_agarre_desde', '_zonas', '_varilla', 'preparar_rapido', 'plan_apartar', '_baile', '_elegir_profundidad')
 
 
 def _llamar(nombre, args):

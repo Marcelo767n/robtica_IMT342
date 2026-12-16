@@ -148,10 +148,11 @@ def argumentos(argv=None):
     ap.add_argument('--host', default='192.168.125.1')
     ap.add_argument('--user', default='Default User')
     ap.add_argument('--modulo', choices=('v4', 'v5'), default='v4')
-    ap.add_argument('--velocidad', type=int, default=15, choices=range(1, 31), metavar='1-30')
-    ap.add_argument('--velocidad-viaje', type=int, default=30, choices=range(1, 51), metavar='1-50')
-    ap.add_argument('--velocidad-agarre', type=int, default=5, choices=range(1, 31), metavar='1-30')
+    ap.add_argument('--velocidad', type=int, default=30, choices=range(1, 61), metavar='1-60')
+    ap.add_argument('--velocidad-viaje', type=int, default=70, choices=range(1, 101), metavar='1-100')
+    ap.add_argument('--velocidad-agarre', type=int, default=10, choices=range(1, 31), metavar='1-30')
     ap.add_argument('--simulado', action='store_true')
+    ap.add_argument('--continuo', action='store_true', help='con --simulado: rutas sin paradas, como con el módulo v6')
     ap.add_argument('--clave-stdin', action='store_true')
     return ap.parse_known_args(argv)
 
@@ -161,7 +162,10 @@ def main(argv=None):
     carpeta = a.perfil.resolve().parent
     if a.simulado:
         rclpy.init(args=resto)
-        n = NodoRobot(M.Simulado([0.] * 6), carpeta)
+        ficticio = M.Simulado([0.] * 6)
+        ficticio.ruta_max = 12 if a.continuo else 1
+        ficticio.velocidad, ficticio.velocidad_libre, ficticio.velocidad_agarre = a.velocidad, a.velocidad_viaje, a.velocidad_agarre
+        n = NodoRobot(ficticio, carpeta)
         C.girar(n)
         n.hilo_accion.join(3.)
         return 0

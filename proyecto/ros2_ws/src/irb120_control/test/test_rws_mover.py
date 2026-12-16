@@ -753,7 +753,92 @@ class ModuloV4(unittest.TestCase):
 
     def test_invalid_modulo_rejected(self):
         with self.assertRaises(Refused):
-            Mover(Abb('MANR'), 'http://127.0.0.1', modulo='v6')
+            Mover(Abb('MANR'), 'http://127.0.0.1', modulo='v9')
+
+
+V6 = (ROOT / 'rapid/rws_mover/LabJointRws_v6.mod').read_text(encoding='utf-8')
+
+
+class AbbV6(Abb):
+    """IRC5 simulado con la v6: Ruta() valida todos los puntos antes de moverse."""
+
+    def __init__(self, mode='AUTO'):
+        super().__init__(mode)
+        self.source = V6.replace('permitirAuto := FALSE', 'permitirAuto := TRUE'); self.max_step = 45
+        self.nums['pcN'] = 0.; self.listas = {'pcRuta': '[]', 'pcVel': '[]', 'pcZona': '[]'}; self.recorrido = []
+
+    def get(self, url, **kw):
+        nombre = url.rsplit('/', 1)[-1]
+        if nombre in self.listas: return Response([{'_type': 'rap-data', 'value': self.listas[nombre]}])
+        return super().get(url, **kw)
+
+    def post(self, url, params=None, data=None, headers=None, **kw):
+        nombre = url.rsplit('/', 1)[-1]
+        if nombre in self.listas:
+            self.calls.append(('POST', url, {}, dict(data))); self.listas[nombre] = data['value']; return Response(status=204)
+        if nombre == 'pcN':
+            self.calls.append(('POST', url, {}, dict(data))); self.nums['pcN'] = float(data['value']); return Response(status=204)
+        return super().post(url, params=params, data=data, headers=headers, **kw)
+
+    def robot(self, seq):
+        n = int(self.nums['pcN'])
+        if not n:
+            return super().robot(seq)
+        ruta, antes = json.loads(self.listas['pcRuta'])[:n], self.current
+        for q in ruta:
+            if any(abs(a - b) > 45 for a, b in zip(q, antes)):
+                self.nums['rbCodigo'] = -3.; self.nums['rbSeq'] = float(seq); return
+            antes = q
+        self.recorrido += ruta
+        self.nums['rbCodigo'] = 1.; self.pending = [float(seq), self.reads_until_done, ruta[-1]]
+
+
+def mover_v6(abb):
+    m = Mover(abb, 'http://127.0.0.1', session_factory=lambda: abb, sleep=lambda s: None, modulo='v6'); m.connect(); return m
+
+
+class ModuloV6(unittest.TestCase):
+    def test_huella_tamano_y_bloques(self):
+        from irb120_control.rws_j6 import MODULE_TEXT_MAX, SERVER_V6_AUTO_SHA256, SERVER_V6_SHA256
+        self.assertLessEqual(len(V6), MODULE_TEXT_MAX)
+        self.assertEqual(source_fingerprint(V6), SERVER_V6_SHA256)
+        vivo = V6.replace('permitirAuto := FALSE', 'permitirAuto := TRUE').replace('[0,0,0,0,0,0],[0,0,0,0,0,0]', '[1.5,2,3,4,5,6],\n  [0,0,0,0,0,7]', 1)
+        self.assertEqual(module_label(source_fingerprint(vivo)), 'servidor_v6_auto')      # los valores en vivo no cambian la huella
+        self.assertEqual(SERVER_V6_AUTO_SHA256, source_fingerprint(vivo))
+        code = '\n'.join(l.split('!')[0] for l in V6.splitlines())
+        for a, b in (('PROC', 'ENDPROC'), ('FUNC', 'ENDFUNC'), ('WHILE', 'ENDWHILE'), ('FOR', 'ENDFOR'), ('IF', 'ENDIF'), ('THEN', 'ENDIF')):
+            menos = len(re.findall(r'\bELSEIF\b', code)) if a == 'THEN' else 0
+            self.assertEqual(len(re.findall(rf'\b{a}\b', code)) - menos, len(re.findall(rf'\b{b}\b', code)), a)
+        ruta = code[code.index('PROC Ruta('):]
+        self.assertLess(ruta.index('Validar('), ruta.index('MoveAbsJ'))        # todo validado antes de moverse
+        self.assertLess(max(len(l) for l in V6.splitlines()), 250)
+
+    def test_ruta_en_una_sola_orden(self):
+        abb = AbbV6(); m = mover_v6(abb)
+        q0 = list(abb.current); qs = [[q0[0] + 10 * k, *q0[1:]] for k in range(1, 5)]
+        r = m.send_ruta([(q, 70, 20) for q in qs], echo=quiet)
+        self.assertEqual((r['code'], len(abb.recorrido), abb.nums['pcSeq']), (2, 4, 1.))
+        self.assertEqual(json.loads(abb.listas['pcZona'])[:5], [20, 20, 20, 20, 0])
+        m.move_to([q0, [9e9] * 6], 40., echo=quiet)                            # una orden suelta después: pcN vuelve a 0
+        self.assertEqual(abb.nums['pcN'], 0.)
+        self.assertAlmostEqual(abb.current[0], q0[0], places=2)
+
+    def test_no_mueve_si_algo_no_vale(self):
+        abb = AbbV6(); m = mover_v6(abb); q = list(abb.current)
+        lejos = [q[0] + 60, *q[1:]]
+        for mala in ([(lejos, 50, 0)], [(q, 0, 0)], [(q, 50, 99)], [(q, 50, 0)] * 13, []):
+            with self.assertRaises(Refused):
+                m.send_ruta(mala, echo=quiet)
+        original = abb.get
+        abb.get = lambda url, **kw: Response([{'_type': 'rap-data', 'value': '[[1,2,3,4,5,6]]'}]) if url.endswith('pcRuta') else original(url, **kw)
+        with self.assertRaisesRegex(Refused, 'pcRuta'):
+            m.send_ruta([(q, 50, 0)], echo=quiet)
+        self.assertEqual(abb.nums['pcSeq'], 0.)
+
+    def test_con_v4_no_hay_rutas(self):
+        abb = Abb('AUTO'); abb.source = V4.replace('permitirAuto := FALSE', 'permitirAuto := TRUE')
+        with self.assertRaisesRegex(Refused, 'instalar la v6'):
+            mover_v4(abb).send_ruta([(list(abb.current), 50, 0)], echo=quiet)
 
 
 if __name__ == '__main__':

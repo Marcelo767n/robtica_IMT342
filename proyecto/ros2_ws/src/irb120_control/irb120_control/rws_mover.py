@@ -32,7 +32,7 @@ from irb120_control.rws_j6 import MASTERSHIP
 from irb120_control.rws_j6 import (Client, Refused, EMPTY, LIMITS, SYMBOL, SERVER_CANDIDATE,
     SERVER_MODULE_SHA256, SERVER_AUTO_MODULE_SHA256, ORIGINAL_NORMALIZED_SHA256, J6_MODULE_SHA256,
     SERVER_V2_SHA256, SERVER_V2_AUTO_SHA256, SERVER_V3_SHA256, SERVER_V3_AUTO_SHA256, SERVER_LABELS,
-    SERVER_V4_SHA256, SERVER_V4_AUTO_SHA256, SERVER_V4_CANDIDATE,
+    SERVER_V4_SHA256, SERVER_V4_AUTO_SHA256, SERVER_V4_CANDIDATE, SERVER_V6_SHA256, SERVER_V6_AUTO_SHA256, SERVER_V6_CANDIDATE,
     SERVER_V4_CUT_SHA256, SERVER_V4_30S_SHA256, SERVER_V4_30S_AUTO_SHA256,
     measured_target, module_label, parse_target, literal, same_target, single, source_fingerprint)
 
@@ -43,7 +43,9 @@ RMMP = '/users/rmmp'
 RMMP_POLL = '/users/rmmp/poll'
 RAPID_MAX_STEP_DEG = 360.0  # maxPasoDeg del módulo RAPID v5 (la v3/v4 admitían 45°)
 V4_STEP_DEG = 40.0          # módulo v4 (maxPasoDeg 45): órdenes de como máximo 40° por eje
-MODULOS = ('v4', 'v5')
+MODULOS = ('v4', 'v5', 'v6')
+V6_LABELS = ('servidor_v6', 'servidor_v6_auto')
+RUTA_MAX = 12               # puntos de pcRuta en el módulo v6
 V4_LABELS = ('servidor_v4', 'servidor_v4_auto')
 MAX_STEP_DEG = 355.0        # paso máximo de la PC: 5° de margen para el error residual de llegada
 POSE_DECIMALS, QUAT_DECIMALS = 3, 6   # mm y cuaternión de pcPose
@@ -63,7 +65,7 @@ AUTO_ON = 'CONST bool permitirAuto := TRUE;'
 CODES = {0: 'listo', 1: 'moviendo', 2: 'llegada', -1: 'objetivo vacío o no válido',
          -2: 'fuera de límites con margen de 2°', -3: 'algún eje cambia más de lo que admite maxPasoDeg en una orden',
          -4: 'modo no permitido por el módulo (¿AUTO sin permitirAuto?)',
-         -5: 'pcTipo no válido (solo 0 = MoveAbsJ o 1 = MoveL)'}
+         -5: 'pcTipo no válido (solo 0 = MoveAbsJ o 1 = MoveL)', -6: 'ruta no válida (cantidad de puntos o velocidad)'}
 FORM = {'Content-Type': 'application/x-www-form-urlencoded'}
 PCP = '/rw/rapid/tasks/T_ROB1/pcp'
 SERVER_MODULE, SERVER_ROUTINE = 'LabJointRws', 'ServidorPC'
@@ -239,9 +241,9 @@ class Mover(Client):
     def __init__(self, session, base, session_factory=None, timeout=3., log=None, sleep=time.sleep, modulo='v5'):
         super().__init__(session, base, timeout)
         if modulo not in MODULOS:
-            raise Refused("modulo debe ser 'v4' o 'v5'.")
+            raise Refused("modulo debe ser 'v4', 'v5' o 'v6'.")
         self.modulo = modulo   # módulo que el operador ESPERA en el robot (v4 = respaldo)
-        self.extra_reads = {BASE_SYMBOL + name for name in NUM_SYMBOLS} | {BASE_SYMBOL + 'pcPose', RMMP_POLL, PCP}
+        self.extra_reads = {BASE_SYMBOL + name for name in NUM_SYMBOLS} | {BASE_SYMBOL + n for n in ('pcPose', 'pcN', 'pcRuta', 'pcVel', 'pcZona')} | {RMMP_POLL, PCP}
         self.rmmp = Rmmp(self, session_factory or (lambda: type(session)()))
         self.log, self.sleep = log, sleep
         self.module_version = 'no_leido'
@@ -256,12 +258,18 @@ class Mover(Client):
     def is_v4(self):
         return self.module_version.startswith('servidor_v4')
 
+    def is_v6(self):
+        return self.module_version.startswith('servidor_v6')
+
+    def auto_label(self):
+        return f'servidor_{self.modulo}_auto'
+
     def step_limit(self):
         """Paso máximo por eje y orden según el módulo instalado (la v4 solo admite 45°)."""
-        return V4_STEP_DEG if self.is_v4() else MAX_STEP_DEG
+        return V4_STEP_DEG if self.is_v4() or self.is_v6() else MAX_STEP_DEG
 
     def expected_labels(self):
-        return V4_LABELS if self.modulo == 'v4' else SERVER_LABELS
+        return {'v4': V4_LABELS, 'v6': V6_LABELS}.get(self.modulo, SERVER_LABELS)
 
     def start_keeper(self, period=2.):
         """Mantiene RMMP mientras el usuario escribe en el prompt (sin sondeo el ABB lo revoca)."""
@@ -309,7 +317,7 @@ class Mover(Client):
                  'joints_deg': self.joints()[0], 'module': self.module_version}
         if self.module_version.startswith('servidor_v'):
             for name in NUM_SYMBOLS:
-                if name == 'pcVelPct' and not self.module_version.startswith(('servidor_v4', 'servidor_v5')):
+                if name == 'pcVelPct' and not self.module_version.startswith(('servidor_v4', 'servidor_v5', 'servidor_v6')):
                     continue   # la v2/v3 no tienen velocidad desde la PC: se instala la v5 antes
                 if name == 'pcTipo' and not self.is_v5():
                     continue   # solo la v5 declara pcTipo/pcPose (leerlos en la v4 daría HTTP 400)
@@ -319,8 +327,8 @@ class Mover(Client):
     # ---------- escrituras ----------
     def write(self, name, value):
         path = SYMBOL if name == 'pcTarget' else BASE_SYMBOL + name
-        if name not in ('pcTarget', 'pcSeq', 'pcFin', 'pcVelPct', 'pcTipo', 'pcPose'):
-            raise Refused('Solo se escriben pcTarget, pcSeq, pcFin, pcVelPct, pcTipo y pcPose.')
+        if name not in ('pcTarget', 'pcSeq', 'pcFin', 'pcVelPct', 'pcTipo', 'pcPose', 'pcN', 'pcRuta', 'pcVel', 'pcZona'):
+            raise Refused('Solo se escriben pcTarget, pcSeq, pcFin, pcVelPct, pcTipo, pcPose y la ruta de la v6.')
         self.rmmp.keep()
         self.write_events.append({'at_utc': datetime.now(timezone.utc).isoformat(), 'symbol': name,
                                   'value': value, 'result': 'pending_or_unknown'})
@@ -349,11 +357,13 @@ class Mover(Client):
     # ---------- protocolo ----------
     def ready(self, state):
         problems = []
-        auto_label = 'servidor_v4_auto' if self.modulo == 'v4' else 'servidor_v5_auto'
+        auto_label = self.auto_label()
         if state.get('module') not in self.expected_labels():
             if self.modulo == 'v4':
                 problems.append(f"módulo {state.get('module')}: se espera la v4; ejecutar `brazo sesion --v4` "
                                 "(llave AUTO, motores apagados, RAPID detenido)")
+            elif self.modulo == 'v6':
+                problems.append(f"módulo {state.get('module')}: se espera la v6; ./brazo.sh instalar-v6 (llave AUTO, motores apagados, RAPID detenido)")
             else:
                 problems.append(f"módulo {state.get('module')}: instalar la v5 ('./brazo.sh instalar' o 'instalar-auto', "
                                 "llave AUTO, motores apagados, RAPID detenido)")
@@ -391,6 +401,8 @@ class Mover(Client):
         readback = self.get_target()
         if not same_target(target, readback, tolerance=READBACK_TOL_DEG):
             raise Refused('La lectura de vuelta de pcTarget no coincide; no se ordena el movimiento.')
+        if self.is_v6():          # una orden suelta: sin ruta pendiente de la anterior
+            self._escribir_num('pcN', 0)
         if self.is_v5():
             if pose is not None:
                 self.write('pcPose', format_robtarget(pose))
@@ -403,6 +415,55 @@ class Mover(Client):
         seq = int(state['pcSeq']) + 1
         self.record(event='order', seq=seq, tipo=tipo, from_deg=current[0], target_deg=target[0],
                     pose_tool0=pose)
+        return self._ordenar(seq, target, timeout, echo)
+
+    def _escribir_num(self, name, valor):
+        if int(round(self.num(name))) != valor:
+            self.write(name, str(valor))
+            if int(round(self.num(name))) != valor:
+                raise Refused(f'La lectura de vuelta de {name} no coincide; no se ordena el movimiento.')
+
+    def _lista(self, name, texto, tolerancia):
+        """Escribe una lista RAPID entera y comprueba la lectura de vuelta número a número."""
+        self.write(name, texto)
+        try:
+            leido = json.loads(single(self.read(BASE_SYMBOL + name), 'value'))
+        except ValueError as exc:
+            raise Refused(f'{name}: lectura de vuelta ilegible.') from exc
+        plano = lambda v: [x for g in v for x in (g if isinstance(g, list) else [g])]
+        a, b = plano(json.loads(texto)), plano(leido)
+        if len(a) != len(b) or any(abs(x - y) > tolerancia for x, y in zip(a, b)):
+            raise Refused(f'La lectura de vuelta de {name} no coincide; no se ordena el movimiento.')
+
+    def send_ruta(self, puntos, timeout=180., echo=print):
+        """v6: una sola orden para una ruta [(q°, velocidad %, zona mm)]. El robot pasa por los puntos intermedios sin parar (curva de `zona` mm;
+        0 = parar ahí) y para en el último. Cada tramo acelera, viaja a velocidad constante y frena (perfil trapezoidal) en el controlador."""
+        if not self.is_v6():
+            raise Refused(f'El módulo {self.module_version} no admite rutas: instalar la v6.')
+        if not 1 <= len(puntos) <= RUTA_MAX:
+            raise Refused(f'Una ruta lleva de 1 a {RUTA_MAX} puntos.')
+        state = self.status()
+        problems = self.ready(state)
+        if problems:
+            raise Refused('No listo: ' + '; '.join(problems))
+        previo, qs, vel, zona = [state['joints_deg'], [9e9] * 6], [], [], []
+        for q, v, z in puntos:
+            if not 1 <= v <= 100 or not 0 <= z <= 50:
+                raise Refused('Ruta: velocidad 1–100 % y zona 0–50 mm.')
+            previo = check_target([list(q), [9e9] * 6], previo, self.step_limit())
+            qs.append(previo[0]); vel.append(int(round(v))); zona.append(int(round(z)))
+        self.ensure_rmmp(state)
+        falta = RUTA_MAX - len(qs)
+        self._lista('pcRuta', '[' + ','.join('[' + ','.join(_num(v) for v in q) + ']' for q in qs + [qs[-1]] * falta) + ']', READBACK_TOL_DEG)
+        self._lista('pcVel', json.dumps(vel + vel[-1:] * falta, separators=(',', ':')), 1e-6)
+        self._lista('pcZona', json.dumps(zona + [0] * falta, separators=(',', ':')), 1e-6)
+        self._escribir_num('pcN', len(qs))
+        seq = int(state['pcSeq']) + 1
+        self.record(event='order', seq=seq, tipo='ruta', from_deg=state['joints_deg'], target_deg=qs, velocidad=vel, zona=zona)
+        return self._ordenar(seq, previo, timeout, echo)
+
+    def _ordenar(self, seq, target, timeout, echo):
+        """Sube pcSeq y espera la respuesta del robot."""
         self.write('pcSeq', str(seq))
         started = time.monotonic(); warned = False
         while time.monotonic() - started < timeout:
@@ -434,7 +495,7 @@ class Mover(Client):
         if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not 1 <= pct <= 100:
             raise Refused('La velocidad debe estar entre 1 y 100 %.')
         pct = int(round(pct))
-        if not self.module_version.startswith(('servidor_v4', 'servidor_v5')):
+        if not self.module_version.startswith(('servidor_v4', 'servidor_v5', 'servidor_v6')):
             raise Refused(f'El módulo {self.module_version} no admite velocidad desde la PC: instalar la v5.')
         state = self.status()
         self.ensure_rmmp(state)
@@ -469,7 +530,7 @@ class Mover(Client):
         state = self.status()
         if state['opmode'] != 'AUTO':
             raise Refused(f"Solo en AUTO (ahora {state['opmode']}). En manual: PP a rutina en el FlexPendant.")
-        auto_label = 'servidor_v4_auto' if self.modulo == 'v4' else 'servidor_v5_auto'
+        auto_label = self.auto_label()
         if state['module'] != auto_label:
             raise Refused(f"El módulo es {state['module']}: instalar con ./brazo.sh instalar-auto"
                           + (' (o `brazo sesion --v4`).' if self.modulo == 'v4' else '.'))
@@ -523,16 +584,17 @@ class Mover(Client):
         """auto=True instala la misma v5 con permitirAuto := TRUE (motores ON sin habilitador,
         solo con autorización del responsable). Se transfiere por RWS para que la huella sea
         exacta: editar la línea en el FlexPendant puede reformatearla."""
-        v4 = self.modulo == 'v4'
-        candidate = SERVER_V4_CANDIDATE if v4 else SERVER_CANDIDATE
-        path, sha = candidate, SERVER_V4_SHA256 if v4 else SERVER_MODULE_SHA256
+        candidate, sha, sha_auto = {'v4': (SERVER_V4_CANDIDATE, SERVER_V4_SHA256, SERVER_V4_AUTO_SHA256),
+                                    'v6': (SERVER_V6_CANDIDATE, SERVER_V6_SHA256, SERVER_V6_AUTO_SHA256)}.get(
+                                        self.modulo, (SERVER_CANDIDATE, SERVER_MODULE_SHA256, SERVER_AUTO_MODULE_SHA256))
+        path = candidate
         if auto:
             source = candidate.read_text(encoding='utf-8')
             if source.count(AUTO_OFF) != 1:
                 raise Refused('El candidato no contiene exactamente una línea permitirAuto := FALSE.')
             directory.mkdir(parents=True, exist_ok=True)
-            path = directory / ('LabJointRws_v4_auto.mod' if v4 else 'LabJointRws_auto.mod')
-            sha = SERVER_V4_AUTO_SHA256 if v4 else SERVER_AUTO_MODULE_SHA256
+            path = directory / ('LabJointRws_auto.mod' if self.modulo == 'v5' else f'LabJointRws_{self.modulo}_auto.mod')
+            sha = sha_auto
             path.write_text(source.replace(AUTO_OFF, AUTO_ON), encoding='utf-8')
         return self.update_module(directory, candidate_path=path, candidate_sha=sha,
                                   accepted=(ORIGINAL_NORMALIZED_SHA256, J6_MODULE_SHA256,
@@ -540,7 +602,7 @@ class Mover(Client):
                                             SERVER_V2_SHA256, SERVER_V2_AUTO_SHA256,
                                             SERVER_V3_SHA256, SERVER_V3_AUTO_SHA256, SERVER_V4_SHA256,
                                             SERVER_V4_AUTO_SHA256, SERVER_V4_CUT_SHA256,
-                                            SERVER_V4_30S_SHA256, SERVER_V4_30S_AUTO_SHA256))
+                                            SERVER_V4_30S_SHA256, SERVER_V4_30S_AUTO_SHA256, SERVER_V6_SHA256, SERVER_V6_AUTO_SHA256))
 
 
 def logout(mover):
@@ -785,7 +847,7 @@ def main(argv=None):
                                  ensure_ascii=False, indent=2))
                 print('Informe:', path)
                 if report['passed']:
-                    print(('Módulo v5 (variante AUTO) instalado. ' if args.auto else 'Módulo v5 instalado. ') +
+                    print((f'Módulo {args.modulo} (variante AUTO) instalado. ' if args.auto else f'Módulo {args.modulo} instalado. ') +
                           'En el FlexPendant: Editor de programas → Verificar programa. '
                           'El puntero pudo restablecerse: NO pulsar Start sobre main.')
                 return 0 if report['passed'] else 2
