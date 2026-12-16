@@ -52,6 +52,16 @@ class Apertura(unittest.TestCase):
         self.assertFalse(S.comparar_apertura(self.foto(26.), np.zeros((480, 640, 3), np.uint8), self.cam, Q_ALTO_CHOQUE)[0])
 
 
+class Piston(unittest.TestCase):
+    def test_recogido_extendido_y_sin_fondo(self):
+        vacia = np.full((480, 640, 3), (90, 190, 205), np.uint8)
+        casa = cv2.rectangle(vacia.copy(), (233, 316), (303, 350), (60, 150, 30), -1)
+        fuera = cv2.rectangle(vacia.copy(), (233, 60), (303, 95), (60, 150, 30), -1)
+        self.assertTrue(S.piston_recogido(casa, casa)[0])
+        self.assertFalse(S.piston_recogido(fuera, casa)[0])
+        self.assertFalse(S.piston_recogido(casa, vacia)[0])
+
+
 class Retirar(unittest.TestCase):
     """retirar() no baja si un freno salta."""
 

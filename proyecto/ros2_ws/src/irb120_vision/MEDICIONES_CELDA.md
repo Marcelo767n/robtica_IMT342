@@ -638,3 +638,8 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   del choque y también la de las 20:22, que pasó a 1–2 mm del pistón. Con la caja derecha hace falta **Y <= 100**; la cinta la viene dejando en Y 106–114.
   (2) Antes de bajar, en alto: cierra, abre y la cámara exige que los dedos se separen >= 3 mm (DO7 = 0 no prueba que abran; el usuario cree que bajó cerrada).
   Alturas de pistón y varilla SIN MEDIR; el cuerpo de la pinza y el motor no se modelan. El usuario avisa que la herramienta ya está reparada: falta medirla.
+- **15/12 21:05, pinza REPARADA, medida en alto a 75°:** caras interiores en el mismo sitio que antes del choque (±0,4 mm), abertura ~53 mm, cierra y abre 9,7 mm (repetibilidad
+  0,1 mm), dedos 160 / 163 mm. El desfase guardado (−5,4) sigue, pero el usuario ve la pinza corrida a la IZQUIERDA mirando desde atrás del brazo (+Y, lado del
+  pistón): PENDIENTE medirlo sobre la caja antes de desbloquear.
+- **Caja de 90 mm con tapa negra y costados claros:** «marco» tomaba el costado por un marco (58 × 54 mm). `pose_robusta._por_tapa` mide la tapa: ráfaga real 10/10, ±0,1 mm.
+- **21:10, pistón EXTENDIDO sobre toda la cinta** (visto en la cámara). Freno nuevo: si la cabeza verde no está en su sitio, no sale ni baja.

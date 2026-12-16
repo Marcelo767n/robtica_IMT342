@@ -11,6 +11,8 @@ import numpy as np
 DEDO_Y_MM = (26., 37.)        # cara interior y exterior de cada dedo ABIERTO desde el medio (medido en fotos el 15/12)
 DEDO_X_MM = 10.               # medio grosor
 DEDO_L_MM = (100., 173.)      # a lo largo, desde la brida (173: el dedo de abajo sobresalía 5 mm)
+PISTON_VERDE_A = 35.          # -a* (Lab, imagen cruda) de la cabeza verde del pistón
+PISTON_MIN = 0.6              # fracción de la cabeza verde del fondo que tiene que seguir en su sitio
 APERTURA_MIN_MM = 3.          # separación total mínima entre la foto cerrada y la abierta (teórico: 60 - 49 = 11)
 
 
@@ -47,6 +49,23 @@ def revisar_zonas(q0, posturas, obstaculos, desfase_mm, pasos=10):
                             'La caja tiene que quedar más lejos de ahí')
         a = list(b)
     return ''
+
+
+def piston_recogido(img, fondo, minimo=PISTON_MIN):
+    """(ok, texto): la cabeza verde del pistón está donde estaba en la foto de la CW vacía. 15/12 21:10: se lo vio EXTENDIDO sobre la cinta."""
+    import cv2
+
+    def verde(i):                        # imagen cruda: con a* < -35 queda UNA sola mancha, el pistón (mide -48..-51)
+        return cv2.cvtColor(cv2.GaussianBlur(i, (5, 5), 0), cv2.COLOR_BGR2LAB)[..., 1].astype(float) - 128 < -PISTON_VERDE_A
+    k, et, st, _ = cv2.connectedComponentsWithStats(verde(fondo).astype(np.uint8))
+    j = 1 + int(np.argmax(st[1:, 4])) if k > 1 else 0
+    n = int(st[j, 4]) if j else 0
+    if n < 300:
+        return False, 'en la foto del fondo no se ve el pistón recogido: tomar «Fondo: CW vacía» con el pistón atrás'
+    casa = et == j
+    f = int((verde(img) & casa).sum()) / n
+    return f >= minimo, (f'pistón recogido ({100 * f:.0f} %)' if f >= minimo else
+                             f'el pistón NO está recogido (se ve el {100 * f:.0f} % de su cabeza en su sitio): está sobre la cinta')
 
 
 def _rectificar(img, cam, q, l0=112., l1=158., esc=5.):

@@ -84,6 +84,7 @@ class ConfigRobusta:
     borde_lado_mm: float = 2.0
     borde_dif_xy_mm: float = 6.0
     borde_dif_yaw_deg: float = 6.0
+    tapa_tol_mm: float = 2.5       # tapa negra con costados claros: lado medido frente al catálogo
     lado_tol_mm: float = 3.0       # lado medido (ajuste de aristas y planta) frente al catálogo
     cobertura_min: float = 0.6     # fracción de muestras de arista con borde válido
     aristas_min: int = 3
@@ -563,6 +564,48 @@ class ComprobadorCuadro:
         self.previo = None
 
 
+def _afinar_tapa(crudo, cal, esq_mm, z):
+    """Esquinas (4, 2) mm de la tapa negra ajustando cada lado al borde oscuro→claro del gris. → (esquinas, rms px) o None."""
+    gris = cv2.GaussianBlur(cv2.cvtColor(crudo, cv2.COLOR_BGR2GRAY), (0, 0), 1.0).astype(np.float32)
+    px = cal.base_a_pixel(np.c_[esq_mm, np.full(4, z)])[:, :2]
+    cen, rectas, resid = px.mean(0), [], []
+    t = np.arange(-5., 5.01, 0.25)
+    for i in range(4):
+        a, b = px[i], px[(i + 1) % 4]
+        u = (b - a) / max(np.linalg.norm(b - a), 1e-6)
+        n = np.array([u[1], -u[0]])
+        n = n if n @ ((a + b) / 2. - cen) > 0 else -n
+        P = []
+        for s in np.linspace(0.12, 0.88, 25):
+            q = a + (b - a) * s
+            g = np.gradient(_bilineal(gris, q[0] + n[0] * t, q[1] + n[1] * t))
+            # el PRIMER borde hacia fuera (la tapa), no el de una sombra más lejos
+            fuertes = np.where(g > max(0.5 * g.max(), 2.))[0]
+            if not len(fuertes):
+                continue
+            k = fuertes[0]
+            while k + 1 < len(g) and g[k + 1] >= g[k]:
+                k += 1
+            P.append(q + n * t[k])
+        if len(P) < 15:
+            return None
+        P = np.array(P, np.float32)
+        vx, vy, x0, y0 = cv2.fitLine(P, cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
+        d = np.abs((P - [x0, y0]) @ np.array([-vy, vx]))
+        if np.median(d) > 1.:
+            return None
+        rectas.append((np.array([x0, y0]), np.array([vx, vy])))
+        resid.append(np.median(d) * 1.4826)
+    E = []
+    for i in range(4):
+        (p, u), (q, w) = rectas[i - 1], rectas[i]
+        M_ = np.array([u, -w]).T
+        if abs(np.linalg.det(M_)) < 0.2:
+            return None
+        E.append(p + u * np.linalg.solve(M_, q - p)[0])
+    return np.asarray(cal.pixel_a_base(np.array(E, float), z), float), float(np.max(resid))
+
+
 # --- Medida de un cuadro ----------------------------------------------------------------
 
 @dataclass
@@ -611,6 +654,13 @@ class MedidorPose:
             mot.append('cuadro repetido o cámara congelada')
         mot += self.cuadro.iluminacion(crudo)
         alto = self.cajas[0].alto
+        # la tapa primero: «marco» tomaba el costado claro de una caja de tapa negra por un marco blanco (58 x 54 mm en vez de 50)
+        if res.clase == 'negro' and self._por_tapa(m, crudo, res):
+            self._dentro(m, crudo)
+            if res.primer_plano_px and res.area_px and res.primer_plano_px > c.primer_plano_max * res.area_px:
+                mot.append(f'hay algo más que la caja (primer plano {res.primer_plano_px} px frente a {res.area_px} px de la caja)')
+            m.ms = (time.perf_counter() - t0) * 1e3
+            return m
         if self._por_marco(m, crudo, res, alto):
             if m.pose is not None:      # 15/12: marco sin dos caras paralelas → sin pose (con motivo); antes la vista CW se caía
                 self._dentro(m, crudo)
@@ -659,6 +709,40 @@ class MedidorPose:
             mot.append(f'hay algo más que la caja (primer plano {res.primer_plano_px} px frente a {res.area_px} px de la caja)')
         m.ms = (time.perf_counter() - t0) * 1e3
         return m
+
+    def _por_tapa(self, m, crudo, res):
+        """15/12: cajas con la TAPA negra y los costados claros: lo negro es solo la tapa, no la silueta entera. El contorno llevado al plano
+        de la tapa tiene que ser un rectángulo lleno con las medidas del catálogo (una caja toda negra suma sus costados y no calza; un
+        cubo más bajo sale más chico). Los bordes se afinan con el gradiente del gris (subpíxel). True si vale."""
+        c, cal = self.cfg, self.calib
+        cnt = np.asarray(res.contorno, np.float32).reshape(-1, 2)
+        hull = cv2.convexHull(cnt).reshape(-1, 2)
+        if len(hull) < 4 or cv2.contourArea(cnt.reshape(-1, 1, 2)) < 0.94 * cv2.contourArea(hull.reshape(-1, 1, 2)):
+            return False
+        for cj in self.cajas:
+            z = cal.z_cinta_mm + cj.alto
+            rect = cv2.minAreaRect(np.asarray(cal.pixel_a_base(hull.astype(float), z), np.float32))
+            esq = cv2.boxPoints(rect).astype(float)
+            if _area(np.asarray(cal.pixel_a_base(hull.astype(float), z), float)) < 0.93 * rect[1][0] * rect[1][1]:
+                continue
+            fino = _afinar_tapa(crudo, cal, esq, z)
+            if fino is None:
+                continue
+            esq, rms = fino
+            lados = [float(np.linalg.norm(esq[(i + 1) % 4] - esq[i])) for i in range(4)]
+            l, a = (lados[0] + lados[2]) / 2., (lados[1] + lados[3]) / 2.
+            d = min(max(abs(l - cj.dims[0]), abs(a - cj.dims[1])), max(abs(l - cj.dims[1]), abs(a - cj.dims[0])))
+            if d > c.tapa_tol_mm or max(abs(lados[0] - lados[2]), abs(lados[1] - lados[3])) > 2. or rms > c.rms_borde_max_px:
+                continue
+            e = esq[1] - esq[0] if (l >= a) == (cj.dims[0] >= cj.dims[1]) else esq[2] - esq[1]
+            mod = _modulo90(cj)
+            cen = esq.mean(0)
+            m.origen = 'tapa'
+            m.datos.update(origen='tapa', caja=cj.nombre, tapa=dict(largo=round(l, 1), ancho=round(a, 1), rms_px=round(rms, 2)))
+            m.pose = PoseCaja(cj.nombre, cj.dims, (float(cen[0]), float(cen[1]), z - cj.alto / 2), z,
+                              float(_envolver(math.degrees(math.atan2(e[1], e[0])), mod)), mod, 1., False, 'tapa')
+            return True
+        return False
 
     def _por_marco(self, m, crudo, res, alto):
         """Cajas con marco en la tapa (15/12): dos contornos subpíxel en el plano de la tapa. True si la medida es válida; si no

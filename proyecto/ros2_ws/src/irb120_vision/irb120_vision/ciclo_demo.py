@@ -329,6 +329,17 @@ def probar_apertura(carpeta, *, dormir=time.sleep, parar=lambda: False, foto=fot
     return '' if ok else texto
 
 
+def revisar_piston(carpeta, foto=foto_vista, minimo=0.6):
+    """Motivo si la cámara no ve el pistón recogido, o ''."""
+    import cv2
+    from irb120_vision import seguridad_pinza as S
+    img, fondo = foto(), cv2.imread(str(Path(carpeta) / 'fondo_cw.png'))
+    if img is None or fondo is None or img.shape != fondo.shape:
+        return 'sin foto para ver si el pistón está recogido'
+    ok, texto = S.piston_recogido(img, fondo, minimo)
+    return '' if ok else texto
+
+
 def _zonas(props, q0, perfil):
     """Motivo si los dedos entran en una zona prohibida hasta tener la caja levantada, o ''."""
     from irb120_vision import seguridad_pinza as S
@@ -368,6 +379,8 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
         motivo = _zonas(verif, q_ini, perfil) or _zonas([p for p in previsto if not p['id'].endswith(FUERA_DE_CW)], q_alto, perfil)
     except Exception as exc:
         motivo = f'no se pudo comprobar el agarre antes de mover: {exc}'
+    if not motivo and not M.ROBOT_ACTUAL.get('simulado'):
+        motivo = revisar_piston(carpeta)
     if motivo:
         return 'fallo', motivo
     if automatico:
@@ -384,6 +397,9 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     if apertura is None:                  # solo el robot FICTICIO se salta la comprobación (no hay pinza que mirar)
         apertura = False if M.ROBOT_ACTUAL.get('simulado') else probar_apertura
     motivo = apertura(carpeta, dormir=dormir, parar=parar) if apertura is not False else ''
+    if not motivo and apertura is not False:
+        # otra vez, justo antes de bajar. Con la pinza encima se tapa parte de la cabeza verde (queda >= 30 %); extendido da 0 %
+        motivo = revisar_piston(carpeta, minimo=0.15)
     if motivo:
         return 'fallo', f'NO se baja: {motivo}. El brazo queda en alto, sobre la caja'
     imprimir('[ciclo] la pinza abre ✔ (visto con la cámara)' if apertura is not False else '[ciclo] apertura sin comprobar (ensayo)')

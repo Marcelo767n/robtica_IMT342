@@ -1,0 +1,16 @@
+estado: medida
+resolucion_px: [640, 480]
+H:
+- [-0.6500045780663319, 0.18187021553769678, 702.9547162106868]
+- [0.10023545089687008, 0.7053158232863606, -96.08036851604624]
+- [6.521816143694805e-05, 0.0001796459015101772, 1.0]
+z_cinta_mm: 295.0
+camara_mm: [494.3604414729582, 153.40158790272199, 741.463505102242]
+camara_xy_supuesta: false
+fecha: '2026-12-15T21:06:07'
+notas: 'calib-robot: rms 0.30 px, 16 puntos, sin distorsión; discrepancia cinta vs
+  cámara completa: 0.00 mm a z_cinta, 0.00 mm a +50 mm. aruco: marcadores [0, 3, 4,
+  5], rms 0.30 px'
+errores: {ajuste_mm_medio: 0.20064272857291765, ajuste_mm_max: 0.6007361063463652,
+  reserva_mm_medio: 0.47640877790296615, reserva_mm_max: 1.4565603546001118, n_ajuste: 16,
+  n_reserva: 4}

@@ -1,0 +1,21 @@
+L_negro_max: 42
+area_contraria_px: 1500
+area_max_px: 20360
+area_min_px: 7635
+balance_bgr:
+- 1.603
+- 1.0
+- 1.136
+cinta_croma_min: 30
+croma_negro_max: 35
+margen_px: 70
+piston_verde_a: 25
+poligono_px:
+- - 125
+  - 184
+- - 428
+  - 184
+- - 435
+  - 326
+- - 136
+  - 336
