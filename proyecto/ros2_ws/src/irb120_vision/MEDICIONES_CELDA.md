@@ -616,3 +616,12 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   El registro tiene UNA caja. Tiempos: verificar 15 s, bajar 18, agarrar 9, viaje 48, soltar 1, salir 15, volver 21 = **128 s** (107 s hasta salir).
 - **Más lento que lo estimado (72 s):** los tiempos cuadran con el selector de velocidad del FlexPendant a ~40 % (deducido, no leído; otra persona usó el
   robot antes). La cola ahora lo lee (`/rw/panel/speedratio`) y lo avisa; con `--plc` no empieza por debajo de 70 %. PENDIENTE comprobar esa lectura.
+- **15/12 20:29–20:31, primera caja negra con el PLC real: el PLC la EMPUJÓ** porque el puente contestó «no_seguro» (pose sin confirmar en 10 s). El brazo no se
+  movió. Selector del FlexPendant leído: **30 %** (explica los 128 s de las 20:23). Causas y arreglos (solo en cálculo e imágenes; PENDIENTE mesa):
+  1. Protocolo: negra segura por color → se contesta «negro» y la pose se mide después (hasta 25 s, el PLC espera); si no hay pose, falla, nunca «no_seguro».
+  2. `cw.L_negro_max` 25 → **42**: la segunda caja negra mide L 25–35 (mediana 28). Con su imagen real: antes nunca confirmaba, ahora en 10 medidas.
+  3. La cinta AVANZA con el PLC y el tramo que queda tiene otro tono, más el brillo de la lámpara: salía como objeto. `cw.cinta_croma_min: 30`,
+     `cw.piston_verde_a: 25` (la pieza verde ES el pistón que empuja) y el brillo irregular junto a una negra no cuenta.
+  4. `python -m mover_cola` duplicaba el módulo: el puente nunca veía al robot real (RB_Listo siempre 1) ni el selector. Con PLC exige >= 50 %.
+- **Hay DOS cajas negras:** la de ~90 mm de alto (agarrada a las 19:52) y otra, en la foto de las 20:20, que encaja como **cubo de 50 × 50 × ~50** (bordes 51 × 47, cobertura
+  1,00; como caja de 90 daría 44 × 40). El programa supone 90 mm: con el cubo la pinza cerraría en el aire. Ahora lo avisa y no mueve el brazo.

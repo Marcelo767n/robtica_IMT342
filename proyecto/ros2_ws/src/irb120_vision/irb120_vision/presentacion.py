@@ -15,7 +15,7 @@ from pathlib import Path
 from irb120_vision import ciclo_demo
 from irb120_vision import mover_cola as M
 
-SELECTOR_MIN_PLC = 70     # 15/12: con el selector a ~40 % el retiro tardó 107 s; T_Retiro del PLC, máximo 99,999 s
+SELECTOR_MIN_PLC = 50     # 15/12: con el selector al 30 % el retiro tardó 107 s; T_Retiro del PLC, máximo 99,999 s (ideal: 100 %)
 AQUI = Path(__file__).resolve()
 BRAZO = next((p / 'brazo.sh' for p in AQUI.parents if (p / 'brazo.sh').is_file()), None)
 URL = 'http://127.0.0.1:8091'

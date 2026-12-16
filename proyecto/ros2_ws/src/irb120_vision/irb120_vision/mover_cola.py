@@ -785,4 +785,7 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    # 15/12: con `python -m` este archivo se llama __main__ y los hilos importan OTRA copia (irb120_vision.mover_cola) con su propio
+    # ROBOT_ACTUAL vacío: el puente creía al robot siempre listo y no veía el selector de velocidad. Usar siempre la copia importada.
+    from irb120_vision.mover_cola import main as _main
+    raise SystemExit(_main())

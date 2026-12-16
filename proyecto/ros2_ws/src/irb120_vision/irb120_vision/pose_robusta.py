@@ -77,6 +77,13 @@ class ConfigRobusta:
     planta_min_mm: float = 20.     # planta «propia»: lado mínimo y máximo razonables
     planta_max_mm: float = 120.
     iou_planta_min: float = 0.92   # IoU de la planta medida reproyectada contra la silueta (convexidad)
+    # 15/12: con la caja lisa la sombra deforma la planta y la medida saltaba entre catálogo y «propia» (3 mm en Y: más que la holgura de
+    # la pinza). Si los BORDES encajan así de bien con la caja del catálogo, mandan ellos aunque la planta discrepe hasta esto:
+    borde_rms_px: float = 1.0
+    borde_cobertura: float = 0.7
+    borde_lado_mm: float = 2.0
+    borde_dif_xy_mm: float = 6.0
+    borde_dif_yaw_deg: float = 6.0
     lado_tol_mm: float = 3.0       # lado medido (ajuste de aristas y planta) frente al catálogo
     cobertura_min: float = 0.6     # fracción de muestras de arista con borde válido
     aristas_min: int = 3
@@ -630,7 +637,11 @@ class MedidorPose:
                 cat = (cj, min(d1, d2))
         m.datos['planta'] = dict(forma=planta.forma, largo=round(planta.largo_mm, 1), ancho=round(planta.ancho_mm, 1),
                                  yaw=round(planta.yaw_deg, 1), iou=round(planta.iou, 3))
-        if cat is None:
+        rescate = self._por_bordes(crudo, res, planta) if cat is None and res.clase == 'negro' and planta.iou >= c.iou_planta_min else None
+        if rescate is not None:
+            m.pose, m.pose0, m.origen = rescate.pose, rescate.pose0, 'catalogo'
+            m.datos.update(rescate.datos)
+        elif cat is None:
             m.origen = 'propia'
             m.datos['origen'] = 'propia'
             if res.clase not in c.propia_colores:
@@ -735,11 +746,27 @@ class MedidorPose:
         dxy = math.hypot(planta.centro_mm[0] - r.x, planta.centro_mm[1] - r.y)
         dyaw = abs(_dif_yaw(planta.yaw_deg, yaw, mod)) if planta.modulo_yaw == mod else 0.
         m.datos['dif_ab'] = dict(xy=round(dxy, 2), yaw=round(dyaw, 2))
+        if self._bordes_mandan(r, caja, iou, dxy, dyaw):
+            return
         if dxy > c.dif_xy_mm or dyaw > c.dif_yaw_deg:
             mot.append(f'las dos medidas no concuerdan ({dxy:.1f} mm, {dyaw:.1f}°)')
         if abs(planta.largo_mm - caja.dims[0]) > c.lado_tol_mm or abs(planta.ancho_mm - caja.dims[1]) > c.lado_tol_mm:
             if abs(planta.largo_mm - caja.dims[1]) > c.lado_tol_mm or abs(planta.ancho_mm - caja.dims[0]) > c.lado_tol_mm:
                 mot.append('la planta medida no coincide con el catálogo')
+
+    def _bordes_mandan(self, r, caja, iou, dxy, dyaw):
+        c = self.cfg
+        return (r.rms_px <= c.borde_rms_px and r.cobertura >= c.borde_cobertura and r.aristas >= c.aristas_min and iou >= c.iou_min
+                and abs(r.lado_mm - caja.dims[0]) <= c.borde_lado_mm and dxy <= c.borde_dif_xy_mm and dyaw <= c.borde_dif_yaw_deg)
+
+    def _por_bordes(self, crudo, res, planta):
+        """La planta no coincide con el catálogo: ¿encajan aun así los bordes con una caja del catálogo? → MedidaRobusta o None."""
+        for cj in self.cajas:
+            m = MedidaRobusta(planta=planta)
+            self._catalogo(m, crudo, res, cj, planta)
+            if m.pose is not None and not m.motivos:
+                return m
+        return None
 
     def _verificar_propia(self, m, crudo, res, planta, alto):
         """La planta medida sin catálogo no tiene segunda medida de silueta: se exige que el gris tenga bordes donde ella los

@@ -92,6 +92,8 @@ class ParametrosCW:
     # 15/12: cajas negras con MARCO blanco en la tapa: el marco parte la mancha negra en trozos. Se unen con un cierre de
     # este diámetro (px, > ancho del marco en la imagen) y se suma el marco claro y sin color pegado a ellos. 0 = desactivado
     marco_cierre_px: float = 15
+    cinta_croma_min: float = 0         # croma mínimo de la cinta de madera: lo que tiene color de cinta donde había cinta no cuenta (0 = no usar)
+    piston_verde_a: float = 0          # cuánto verde (-a* de Lab) desde el que algo es el pistón verde de la CW y no cuenta (0 = no hay)
 
     def __post_init__(self):
         for f in fields(self):
@@ -335,7 +337,42 @@ class DetectorCW:
         ratio = (L - comp) / np.maximum(Lf, 1.)
         sombra = (ratio >= 0.55) & (ratio <= 0.97) & (dab < p.sombra_croma_max)
         self._dE = dE
-        return (dE > p.dE_umbral) & ~sombra & an
+        fg = (dE > p.dE_umbral) & ~sombra & an
+        if p.cinta_croma_min > 0:
+            # 15/12: con el PLC la cinta AVANZA y el tramo que queda en la CW tiene otro tono que el de la foto del fondo: salía como
+            # objeto (4800 px) y «hay algo más que la caja» reiniciaba la pose de la negra. Madera sobre madera no es un objeto.
+            def madera(L_, a_, b_):
+                return (b_ > p.cinta_croma_min) & (np.abs(a_) < 12) & (L_ > 65)
+            fg &= ~(madera(L, a, b) & madera(Lf, af, bf))
+            fg &= ~self._brillo(L, a, b, fg, (np.abs(af) < 12) & (Lf > 65))
+        if p.piston_verde_a > 0:
+            # 15/12: el pistón verde que empuja las cajas no vuelve exacto a su sitio y salía como objeto con la CW vacía. No cuenta lo
+            # que es verde ahora, ni lo que era verde y se destapó; una caja NEGRA que lo tapa sí cuenta (la silueta no se recorta).
+            k = np.ones((7, 7), np.uint8)
+            verde = cv2.dilate((a < -p.piston_verde_a).astype(np.uint8), k).astype(bool)
+            era = cv2.dilate((af < -p.piston_verde_a).astype(np.uint8), k).astype(bool)
+            fg &= ~((verde | era) & (L > p.L_negro_max + 5))
+        return fg
+
+    def _brillo(self, L, a, b, fg, cinta_fondo):
+        """Con una caja NEGRA en la CW: brillo de la lámpara sobre la cinta (claro, casi sin color, donde el fondo era cinta) → máscara
+        que no cuenta. Una mancha clara MACIZA y grande (otra caja, un papel) NO se quita: se sigue viendo como otro objeto."""
+        p = self.p
+        nada = np.zeros(fg.shape, bool)
+        negro = ((L < p.L_negro_max) & (np.hypot(a, b) < p.croma_negro_max) & fg).astype(np.uint8)
+        if int(cv2.morphologyEx(negro, cv2.MORPH_OPEN, K7).sum()) < 0.5 * p.area_min_px:
+            return nada
+        claro = (fg & cinta_fondo & (L > 75) & (np.abs(a) < 8)).astype(np.uint8)
+        n, et, st, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(claro, cv2.MORPH_CLOSE, K7))
+        quitar = claro.astype(bool)
+        for i in range(1, n):
+            if st[i, 4] >= 0.3 * p.area_min_px:
+                cnt = max(cv2.findContours((et == i).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
+                (_, _), lados, _ = cv2.minAreaRect(cnt)
+                solido = int((claro.astype(bool) & (et == i)).sum()) / max(lados[0] * lados[1], 1.)
+                if solido >= 0.75:
+                    quitar &= et != i
+        return quitar
 
     def _adaptar(self, L, a, b, fg_n, g):
         """Media móvil del fondo, solo con la CW vacía de forma estable y solo en píxeles que coinciden con el fondo."""

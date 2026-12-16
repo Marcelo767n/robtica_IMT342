@@ -27,14 +27,16 @@ class Maquina(unittest.TestCase):
         return c
 
     def test_negra_se_retira_y_avisa(self):
-        c = self._celda([(None, None, 'midiendo'), ('negro', (531., 107.6, 2.7), 'negro'), ('negro', (531., 107.6, 2.7), 'negro')])
+        c = self._celda([(None, None, 'midiendo')] + [('negro', (531., 107.6, 2.7), 'negro')] * 3)
         self.assertEqual(c.tick(0, {})['RB_Listo'], 1)
         c.tick(1, {'PLC_CajaEnLectura': 1}); c.tick(2, {'PLC_CajaEnLectura': 1}); c.tick(2.5, {'PLC_CajaEnLectura': 1})
         rb = c.tick(3, {'PLC_CajaEnLectura': 1})                  # la segunda lectura igual confirma
         self.assertEqual(rb['RB_ResNegro'], 1)
         self.assertEqual(c.tick(4, {'PLC_ResultadoRecibido': 1})['RB_ResNegro'], 0)
         rb = c.tick(5, {})
-        self.assertEqual((c.fase, rb['RB_FueraDeZona']), ('retiro', 0))
+        self.assertEqual((c.fase, rb['RB_FueraDeZona']), ('midiendo', 0))
+        c.tick(5.5, {})
+        self.assertEqual(c.fase, 'retiro')
         rb = c.tick(6, {})
         self.assertEqual((rb['RB_RetiroCompleto'], rb['RB_FueraDeZona'], c.fase), (1, 1, 'espera_caja'))
 
@@ -49,9 +51,9 @@ class Maquina(unittest.TestCase):
         self.assertEqual(c.tick(6, {'PLC_CajaEnLectura': 1})['RB_ResNoSeguro'], 1)
 
     def test_retiro_fallido_deja_falla_y_emergencia_no_empieza(self):
-        c = self._celda([('negro', (531., 107.6, 2.7), 'negro')] * 2, retiro='fallo')
+        c = self._celda([('negro', (531., 107.6, 2.7), 'negro')] * 3, retiro='fallo')
         c.tick(0, {'PLC_CajaEnLectura': 1}); c.tick(1, {'PLC_CajaEnLectura': 1}); c.tick(1.5, {'PLC_CajaEnLectura': 1})
-        c.tick(2, {'PLC_ResultadoRecibido': 1}); c.tick(3, {}); rb = c.tick(4, {})
+        c.tick(2, {'PLC_ResultadoRecibido': 1}); c.tick(3, {}); c.tick(3.5, {}); rb = c.tick(4, {})
         self.assertEqual((c.fase, rb['RB_Listo']), ('falla', 0))
         c = self._celda([])
         rb = c.tick(0, {'PLC_Emergencia': 1, 'PLC_CajaEnLectura': 1})
@@ -63,7 +65,7 @@ class Maquina(unittest.TestCase):
         c = PP.CeldaPlc(lambda: ('negro', (531., 107.6, 2.7), 'negro'), lambda p: estado.update(r='corriendo'), lambda: estado['r'],
                         imprimir=lambda *_: None, estable_s=0.)
         c.tick(0, {'PLC_CajaEnLectura': 1}); c.tick(1, {'PLC_CajaEnLectura': 1}); c.tick(2, {'PLC_CajaEnLectura': 1})
-        c.tick(3, {'PLC_ResultadoRecibido': 1}); c.tick(4, {})
+        c.tick(3, {'PLC_ResultadoRecibido': 1}); c.tick(4, {}); c.tick(4.5, {})
         self.assertEqual(c.fase, 'retiro')
         estado['r'] = 'soltada'
         rb = c.tick(30, {})
@@ -75,6 +77,43 @@ class Maquina(unittest.TestCase):
         self.assertEqual(c.fase, 'espera_caja')
         c.tick(51, {'PLC_CajaEnLectura': 1})
         self.assertEqual(c.fase, 'lectura')
+
+    def test_negra_sin_pose_no_se_declara_insegura(self):
+        """15/12 (mesa): la pose tardó más de 10 s, se contestó «no seguro» y el PLC empujó la negra."""
+        dato = {'v': ('negro', None, 'negro: midiendo la pose')}
+        lanzadas = []
+        c = PP.CeldaPlc(lambda: dato['v'], lanzadas.append, lambda: 'corriendo', imprimir=lambda *_: None)
+        for k in range(20):
+            rb = c.tick(k * .1, {'PLC_CajaEnLectura': 1})
+        self.assertEqual((rb['RB_ResNegro'], rb['RB_ResNoSeguro']), (1, 0))
+        c.tick(2.5, {'PLC_ResultadoRecibido': 1}); c.tick(2.7, {})
+        rb = c.tick(15, {})
+        self.assertEqual((c.fase, rb['RB_FueraDeZona'], rb['RB_RetiroCompleto'], lanzadas), ('midiendo', 0, 0, []))
+        dato['v'] = ('negro', (531., 107.6, 2.7), 'negro')
+        c.tick(16, {})
+        self.assertEqual((c.fase, lanzadas), ('retiro', [(531., 107.6, 2.7)]))
+
+    def test_negra_que_nunca_da_pose_es_falla_y_parpadeo_sigue_negra(self):
+        c = PP.CeldaPlc(lambda: ('negro', None, 'n'), lambda p: self.fail('no debe moverse'), lambda: None, imprimir=lambda *_: None, estable_s=0.)
+        c.tick(0, {'PLC_CajaEnLectura': 1}); c.tick(1, {'PLC_CajaEnLectura': 1}); c.tick(2, {'PLC_CajaEnLectura': 1})
+        c.tick(3, {'PLC_ResultadoRecibido': 1}); c.tick(4, {}); rb = c.tick(40, {})
+        self.assertEqual((c.fase, rb['RB_Listo'], rb['RB_RetiroCompleto']), ('falla', 0, 0))
+        serie = iter([('negro', None, 'n'), ('negro', None, 'n'), (None, None, 'parcial')] * 60)
+        c = PP.CeldaPlc(lambda: next(serie), lambda p: None, lambda: None, imprimir=lambda *_: None)
+        for k in range(110):
+            rb = c.tick(k * .1, {'PLC_CajaEnLectura': 1})
+        self.assertEqual((rb['RB_ResNegro'], rb['RB_ResNoSeguro']), (1, 0))
+
+    def test_negra_mas_baja_se_avisa_y_no_da_pose(self):
+        import io
+        import json
+        from unittest.mock import patch
+        d = {'decision': 'negro', 'clase': 'negro', 'robusta': {'confirmada': True, 'motivos': []}, 'agarre': {'cabe': False, 'veredicto': 'x'},
+             'pose': {'x': 537., 'y': 110., 'yaw': 1., 'dims': [44.1, 40.1, 90.]}}
+        with patch.object(PP.urllib.request, 'urlopen', lambda *a, **k: io.BytesIO(json.dumps(d).encode())):
+            res, pose, texto = PP.color_vision()
+        self.assertEqual((res, pose), ('negro', None))
+        self.assertIn('MÁS BAJA', texto)
 
     def test_decision_estable_robot_no_listo_y_modo_ciclico(self):
         avisos = []

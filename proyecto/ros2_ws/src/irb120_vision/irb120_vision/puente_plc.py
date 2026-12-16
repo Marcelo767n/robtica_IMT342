@@ -28,6 +28,7 @@ from irb120_control.celda_profinet.telegrama import LARGO, EnlacePlc, TramaPlc, 
 URL_VISION = 'http://127.0.0.1:8091/estado'
 T_LECTURA_S = 10.      # el PLC espera el resultado T_Robot (15 s en la lógica de la mesa): contestar antes
 T_ACK_S = 10.
+T_POSE_S = 25.         # caja ya declarada negra: cuánto se espera la pose confirmada antes de dejar la celda en falla
 PERIODO_S = 0.1
 ESTABLE_LECTURA_S = 1.5   # 16/12: la decisión cuenta recién con la caja DETENIDA y si se repite igual este tiempo seguido
 ROBOT_CADA_S = 2.         # cada cuánto se pregunta al robot si está listo (RWS)
@@ -49,7 +50,16 @@ def color_vision(url=URL_VISION, timeout=1.):
         rob, p, ag = d.get('robusta') or {}, d.get('pose') or {}, d.get('agarre') or {}
         if rob.get('confirmada') and ag.get('cabe') is not False:     # 16/12: el alcance lo decide el generador (todos los giros)
             return 'negro', (float(p['x']), float(p['y']), float(p['yaw'])), f'negro X {p["x"]:.1f} Y {p["y"]:.1f} yaw {p["yaw"]:.1f}'
-        return None, None, 'negro: midiendo la pose'
+        # 15/12 (mesa): el COLOR ya es seguro; se contesta «negro» y la pose se espera después. Antes se contestaba «no seguro» a los
+        # 10 s y el PLC empujaba la caja negra.
+        por = '; '.join(str(m) for m in (rob.get('motivos') or [])[:2])
+        if ag.get('cabe') is False:
+            por = f'no cabe en la pinza: {ag.get("veredicto")}'
+            dims = p.get('dims') or []
+            if len(dims) == 3 and max(dims[:2]) < 48.:     # 15/12: un cubo de 50 visto como caja de 90 sale de ~44 x 40 (está más lejos)
+                por = (f'se ve de {dims[0]:.0f} x {dims[1]:.0f} mm: parece una caja MÁS BAJA que las de {dims[2]:.0f} mm; con esta altura '
+                       'la pinza cerraría en el aire')
+        return 'negro', None, 'negro: midiendo la pose' + (f' ({por})' if por else '')
     return None, None, f'esperando decisión ({d.get("clase")}/{d.get("motivo")})'
 
 
@@ -58,7 +68,8 @@ class CeldaPlc:
     `estado_retiro()` → None | 'corriendo' | ('ok'|'fallo'|..., detalle)."""
 
     def __init__(self, color, lanzar_retiro, estado_retiro, imprimir=print, t_lectura=T_LECTURA_S, t_ack=T_ACK_S,
-                 robot_listo=lambda: (True, ''), estable_s=ESTABLE_LECTURA_S):
+                 robot_listo=lambda: (True, ''), estable_s=ESTABLE_LECTURA_S, t_pose=T_POSE_S):
+        self.t_pose, self._vistos, self._dicho = t_pose, {}, None
         self.color, self.lanzar_retiro, self.estado_retiro = color, lanzar_retiro, estado_retiro
         self.robot_listo, self.estable_s = robot_listo, estable_s
         self._cand, self._motivo_no_listo, self._avisado_ciclico = None, None, False
@@ -95,7 +106,7 @@ class CeldaPlc:
         if self.fase == 'emergencia':
             self._ir('espera_caja', t, 'emergencia liberada')
         ok_robot, motivo = self.robot_listo()
-        if self.fase in ('retiro', 'volviendo'):
+        if self.fase in ('retiro', 'volviendo', 'midiendo'):
             ok_robot = True                  # en pleno retiro la cola ya tiene el robot; RB_Listo no debe caer
         if not ok_robot and motivo != self._motivo_no_listo:
             self.imprimir(f'[plc] RB_Listo = 0: el robot no está listo ({motivo})')
@@ -111,6 +122,7 @@ class CeldaPlc:
         return dict(self.rb)
 
     def _f_espera_caja(self, t, plc):
+        self._vistos = {}
         if plc['PLC_CajaEnLectura'] and not plc['PLC_ResultadoRecibido'] and self.rb['RB_Listo']:
             self.ciclico = bool(plc['PLC_ModoCiclico'])
             self.rb['RB_RetiroCompleto'] = 0
@@ -122,6 +134,7 @@ class CeldaPlc:
             return self._ir('espera_caja', t, 'la caja salió de la lectura antes del resultado')
         res, pose, texto = self.color()
         self.ultimo_texto = texto
+        self._vistos[res] = self._vistos.get(res, 0) + 1
         # 16/12: solo cuentan las lecturas tomadas DESPUÉS del aviso del PLC y repetidas iguales estable_s seguidos
         if res is None:
             self._cand = None
@@ -131,6 +144,8 @@ class CeldaPlc:
             self.pose = pose
             return self._resultado(res, t, texto)
         if t - self.t_fase > self.t_lectura:
+            if self._vistos.get('negro', 0) > sum(self._vistos.values()) / 2:      # parpadea pero es negra: que NO la empuje
+                return self._resultado('negro', t, f'negra en la mayoría de las lecturas ({texto})')
             self._resultado('no_seguro', t, f'sin decisión estable en {self.t_lectura:g} s ({texto})')
 
     def _f_resultado(self, t, plc):
@@ -148,10 +163,23 @@ class CeldaPlc:
             return
         if self.resultado == 'negro' and not self.ciclico:
             self.rb['RB_FueraDeZona'] = 0
-            self.lanzar_retiro(self.pose)
-            self._ir('retiro', t, 'caja negra: el robot la retira (RB_FueraDeZona = 0)')
+            self._ir('midiendo', t, 'caja negra: el PLC espera; la cámara confirma la posición para el robot')
+            self._dicho = None
         else:
             self._ir('espera_caja', t, 'ciclo terminado sin mover el brazo' + (' (modo cíclico)' if self.ciclico else ''))
+
+    def _f_midiendo(self, t, plc):
+        """Negra aceptada: el PLC ya espera RB_RetiroCompleto (no mueve la caja). El robot sale cuando la pose está confirmada AHORA."""
+        res, pose, texto = self.color()
+        if res == 'negro' and pose is not None:
+            self.pose = pose
+            self.lanzar_retiro(pose)
+            return self._ir('retiro', t, f'el robot la retira ({texto}; {t - self.t_fase:.0f} s midiendo)')
+        if texto != self._dicho:
+            self._dicho = texto
+            self.imprimir(f'[plc] {texto}')
+        if t - self.t_fase > self.t_pose:
+            self._fallar(t, f'caja negra sin posición confirmada en {self.t_pose:g} s ({texto}): retírala a mano')
 
     def _f_retiro(self, t, plc):
         e = self.estado_retiro()
@@ -254,7 +282,7 @@ def correr(carpeta, perfil, *, parar=lambda: False, imprimir=print, color=color_
                 vivo_antes = vivo
             rb = celda.tick(reloj(), ultima['plc'] if vivo else vacias(PLC_SENALES), vivo)
             vida = not vida
-            tr.enviar(TramaRobot(rb, vida, codigo_fase('retiro' if celda.fase == 'volviendo' else celda.fase)).pack())
+            tr.enviar(TramaRobot(rb, vida, codigo_fase('retiro' if celda.fase in ('volviendo', 'midiendo') else celda.fase)).pack())
             dormir(PERIODO_S)
     finally:
         tr.cerrar()
