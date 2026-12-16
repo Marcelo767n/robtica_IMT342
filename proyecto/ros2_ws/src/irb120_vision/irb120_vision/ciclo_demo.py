@@ -433,7 +433,6 @@ def sigue_en_la_cw(xy, dormir=time.sleep, lecturas=3):
     return votos * 2 > lecturas
 
 
-CENTRADO = [0., 0.]    # corrimiento de la pinza ya medido en esta sesión: la caja siguiente sale corregida
 CENTRADO_VUELTAS = 3
 
 
@@ -449,7 +448,8 @@ def centrar(carpeta, perfil, base, pose, antes, *, imprimir=print, dormir=time.s
     carpeta = Path(carpeta)
     cam = cargar_camara(carpeta / 'camara_robot.yaml')
     desfase = ((cargar(perfil)[0].get('agarre') or {}).get('desfase_dedos_mm')) or (0., 0.)
-    x, y, yaw = pose
+    caja = tuple(pose)
+    x, y, yaw = caja
     for vuelta in range(CENTRADO_VUELTAS):
         dormir(0.4)                                         # que deje de vibrar
         q, ds, texto = ultima_postura(carpeta / M.RESULTADOS)[2], [], ''
@@ -461,16 +461,17 @@ def centrar(carpeta, perfil, base, pose, antes, *, imprimir=print, dormir=time.s
         if len(ds) < 2:
             imprimir(f'[centrado] la cámara no pudo medir la pinza ({texto}): se sigue con la calibración')
             return 'ok', '', base
+        # `desvio` es cámara contra cinemática: NO cambia al mover el brazo (mesa, 03:39: tres veces +3,0 / -2,0 con dos correcciones de por
+        # medio). Lo que falta para quedar centrada sobre la CAJA es eso más lo que ya se corrió la orden respecto de la caja
         dx, dy, giro = (float(v) for v in np.median(np.array(ds), axis=0))
+        dx, dy, giro = dx + (x - caja[0]), dy + (y - caja[1]), giro + (yaw - caja[2])
         final = vuelta == CENTRADO_VUELTAS - 1
         bien = math.hypot(dx, dy) <= (Z.TOLERABLE_MM if final else Z.ACEPTABLE_MM) and abs(giro) <= Z.GIRO_ACEPTABLE_DEG * (2 if final else 1)
-        imprimir(f'[centrado] pinza corrida X {dx:+.1f} Y {dy:+.1f} mm, girada {giro:+.1f}°' + (': centrada y paralela ✔' if bien else ''))
+        imprimir(f'[centrado] pinza respecto de la caja: X {dx:+.1f} Y {dy:+.1f} mm, girada {giro:+.1f}°' + (': centrada y paralela ✔' if bien else ''))
         if bien:
             return 'ok', '', base
         if final:
             return 'fallo', f'NO se baja: la pinza sigue corrida X {dx:+.1f} Y {dy:+.1f} mm tras {vuelta} correcciones', base
-        CENTRADO[0] -= dx
-        CENTRADO[1] -= dy
         x, y, yaw = x - dx, y - dy, yaw - (giro if abs(giro) > Z.GIRO_ACEPTABLE_DEG else 0.)
         base = ['--x', f'{x:.1f}', '--y', f'{y:.1f}', '--yaw', f'{yaw:.1f}'] + base[6:]
         try:
@@ -510,7 +511,6 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     x, y, (cx, cy) = K.aplicar(carpeta, x, y)       # 15/12 22:30: corrección fina guardada desde el panel
     if cx or cy:
         imprimir(f'[ciclo] corrección del agarre: {K.texto(cx, cy)} (mirando de frente al brazo) → X {x:.1f} Y {y:.1f}')
-    x, y = x + CENTRADO[0], y + CENTRADO[1]         # lo que midió el autocentrado en las cajas anteriores de esta sesión
     base0 = ['--x', f'{x:.1f}', '--y', f'{y:.1f}', '--yaw', f'{yaw:.1f}', '--perfil', str(perfil), '--desde-ultima']
     from irb120_vision.proponer_retiro import ultima_postura
     ruta_res = carpeta / M.RESULTADOS
