@@ -361,6 +361,9 @@ def _zonas(props, q0, perfil):
     return S.revisar_zonas(q0, [s['q'] for p in props for s in p['secuencia'] if 'q' in s], cargar_celda().get('obstaculos'), desfase)
 
 
+Y_MAX_PISTON_MM = 100.   # 15/12: calculado con las zonas de celda_profinet.yaml (X 520–545, yaw 0): Y 99 pasa, Y 102 no
+
+
 def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True, al_salir=None, apertura=None):
     """Una caja: lee la postura, verificación en alto, agarre y recipiente (etapas agrupadas). Lo usan el ciclo con cámara y el
     puente con el PLC. → ('ok' | 'fallo' | 'pinza_cerrada' | 'parado', detalle)."""
@@ -391,6 +394,11 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
         motivo = _zonas(verif, q_ini, perfil) or _zonas([p for p in previsto if not p['id'].endswith(FUERA_DE_CW)], q_alto, perfil)
     except Exception as exc:
         motivo = f'no se pudo comprobar el agarre antes de mover: {exc}'
+    if motivo and 'pistón' in motivo:
+        # 15/12 22:15: con la pinza a 75° los dedos quedan a los costados de la caja (±Y): el frente del pistón está en Y 143 y el dedo
+        # de ese lado no cabe si la caja pasa de Y ≈ 100. La entrada de costado agarra, pero el brazo no sube la caja a la altura de viaje.
+        motivo += (f'. La caja está en Y {y:.1f}: con la pinza a 75° solo se agarra hasta Y ≈ {Y_MAX_PISTON_MM:g} mm. '
+                   'Empújala hacia el lado contrario al pistón verde')
     if not motivo and not M.ROBOT_ACTUAL.get('simulado'):
         motivo = revisar_piston(carpeta)
     if motivo:

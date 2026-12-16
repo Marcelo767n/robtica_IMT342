@@ -654,3 +654,11 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **21:50 y 21:52, dos negras RECHAZADAS sin mover** por la zona del pistón: quedaron en Y 106,9 y Y 110,0 (un dedo pasaba a < 5 mm del frente
   del pistón, Y 143). Probado sin robot: los cuatro giros de la tapa cuadrada dan la misma entrada (el generador ya elige el mejor), así que
   girar no ayuda. Con la entrada actual hace falta **Y <= ~100**. **21:53:** una negra sin posición confirmada en 25 s (sin diagnosticar; la vista se cerró).
+- **15/12 22:00, «no seguro» con la caja negra (causa encontrada):** al relanzar, el fondo de la CW se tomó con la caja rechazada TODAVÍA en la
+  cinta: la caja pasó a ser «fondo» (no se veía) y el hueco salía como objeto claro (L 92, croma 24) → `no_seguro/color_desconocido`. Muy
+  probablemente también la «sin posición confirmada» de las 21:53. Arreglo: `presentacion.esperar_cw_vacia` no toma el fondo mientras el
+  recuadro tenga > 10 % oscuro (CW vacía 3,5 %, con una caja 22 %) y avisa «HAY ALGO EN LA CW». Fondo retomado a mano con la CW vacía → «sin objeto».
+- **15/12 22:15, cajas junto al pistón (sin robot):** con la pinza a 75° (entrada radial) los dedos quedan a los costados ±Y de la caja; el
+  límite calculado es **Y ≈ 100** (Y 99 pasa, Y 102 no, X 520–545). La entrada de costado (dedos a lo largo de la cinta) agarra, pero desde
+  esa postura (J2 54, J5 99) el brazo solo sube la caja a Z ~470–520 y el viaje exige 600: no sirve sin reconfigurar la muñeca con la caja
+  colgando (no probado). El rechazo ahora dice la Y de la caja y el límite. PENDIENTE (mesa/celda): que la caja pare en Y <= 100 (guía de la cinta).

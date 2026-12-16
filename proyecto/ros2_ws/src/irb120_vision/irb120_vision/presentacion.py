@@ -90,10 +90,50 @@ def arrancar_vista(perfil, base, imprimir=print):
     return proc
 
 
-def tomar_fondo(imprimir=print, intentos=30, espera_s=0.5):
+OSCURO_L = 42.          # como cw.L_negro_max: una caja negra
+OSCURO_FRAC_MAX = 0.10  # fracción oscura del recuadro: vacía mide 3,6 % (bordes y sombras); una caja de 50 mm, ~20 %
+
+
+def oscuro_en_cw(img, carpeta):
+    """Fracción oscura (L < OSCURO_L) dentro del recuadro de la CW, o None si no se puede medir."""
+    import cv2
+    import numpy as np
+    import yaml
+    try:
+        poli = np.array(yaml.safe_load(open(Path(carpeta) / 'recuadro_cw.yaml', encoding='utf-8'))['poligono_px'], np.int32)
+    except Exception:
+        return None
+    if img is None:
+        return None
+    m = np.zeros(img.shape[:2], np.uint8)
+    cv2.fillPoly(m, [poli.reshape(-1, 2)], 1)
+    L = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)[..., 0].astype(float) * 100. / 255.
+    return float((L[m.astype(bool)] < OSCURO_L).mean())
+
+
+def esperar_cw_vacia(carpeta, imprimir=print, foto=None, parar=lambda: False, espera_s=1., max_s=300.):
+    """15/12 22:00: el fondo se tomó con la caja negra rechazada aún en la CW → la caja pasó a ser «fondo» y la siguiente salía
+    «no seguro». Antes de tomar el fondo se espera a que no haya nada oscuro en la CW. → True si está vacía."""
+    foto = foto or ciclo_demo.foto_vista
+    avisado, t0 = False, time.monotonic()
+    while not parar() and time.monotonic() - t0 < max_s:
+        f = oscuro_en_cw(foto(), carpeta)
+        if f is None or f <= OSCURO_FRAC_MAX:
+            return True
+        if not avisado:
+            imprimir(f'[presentación] HAY ALGO EN LA CW ({100 * f:.0f} % oscuro, ¿una caja?): sácala; el fondo se toma cuando quede vacía.')
+            avisado = True
+        time.sleep(espera_s)
+    return False
+
+
+def tomar_fondo(imprimir=print, intentos=30, espera_s=0.5, carpeta=None, parar=lambda: False):
     """Fondo de la CW vacía. 16/12: la vista contesta «Aún no hay cuadro» los primeros segundos: reintentar hasta que guarde.
     → True si quedó guardado."""
     texto = ''
+    if carpeta is not None and not esperar_cw_vacia(carpeta, imprimir, parar=parar):
+        imprimir('[presentación] la CW no quedó vacía: NO se toma el fondo (se sigue con el anterior).')
+        return False
     for _ in range(intentos):
         req = urllib.request.Request(URL + '/fondo_cw', method='POST')
         try:
@@ -139,7 +179,7 @@ def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=
     else:
         if ubicar_camara(perfil, base, imprimir) is None or arrancar_vista(perfil, base, imprimir) is None:
             return 'sin_camara'
-        tomar_fondo(imprimir)
+        tomar_fondo(imprimir, carpeta=base, parar=parar)
         leer = ciclo_demo.pose_vision
     if plc:
         # 16/12: el PLC avisa «caja detenida», la cámara decide el color y, si es negra, el robot la retira
