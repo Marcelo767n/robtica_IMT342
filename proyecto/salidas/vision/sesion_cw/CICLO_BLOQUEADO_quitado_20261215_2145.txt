@@ -1,1 +1,2 @@
 15/12 ~20:52: choque con el ciclo del PLC, HERRAMIENTA ROTA. No usar hasta: reparar la pinza, probarla (abre/cierra), recalibrar (vision-recalibrar), medir de nuevo el desfase de los dedos y corregir la causa.
+Quitado el 15/12 21:45 por decisión del usuario («vamos directo con el plc»), sin medir el desfase de los dedos sobre la caja ni las alturas de pistón y varilla. Bajada y agarre al 5 %.

@@ -646,3 +646,11 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **15/12 21:40, bajada y agarre lentos (usuario: «cuando esté llegando a la caja y quiera agarrar, lento»):** tercera velocidad. Las etapas `bajar` y
   `agarrar` van marcadas `lento` y la cola usa `--velocidad-agarre` (presentación y tablero: **5 %**, nunca más que `--velocidad`). Ensayo con PLC
   simulado: negras retiradas, blanca sin mover, 0 fallas. Hace más largo el retiro: vigilar «Falla: sin retiro» (99 999 ms). PENDIENTE: mesa.
+- **15/12 21:45, bloqueo quitado por decisión del usuario** («vamos directo con el plc»), sin medir el desfase de los dedos sobre la caja
+  (`sesion_cw/CICLO_BLOQUEADO_quitado_20261215_2145.txt`).
+- **15/12 21:47–21:48, PRIMER CICLO COMPLETO CON EL PLC REAL:** caja negra detenida por el PLC → «negro» → X 541,3 · Y 92,6 · yaw −4,4° → prueba
+  de apertura en alto ✔ → bajada al 5 % → agarre a Z 354,6 → recipiente con la muñeca quieta → soltada a los **76 s** → `RB_RetiroCompleto`
+  → reposo en 10 s → el PLC siguió con la siguiente. Selector del FlexPendant 100 %.
+- **21:50 y 21:52, dos negras RECHAZADAS sin mover** por la zona del pistón: quedaron en Y 106,9 y Y 110,0 (un dedo pasaba a < 5 mm del frente
+  del pistón, Y 143). Probado sin robot: los cuatro giros de la tapa cuadrada dan la misma entrada (el generador ya elige el mejor), así que
+  girar no ayuda. Con la entrada actual hace falta **Y <= ~100**. **21:53:** una negra sin posición confirmada en 25 s (sin diagnosticar; la vista se cerró).
