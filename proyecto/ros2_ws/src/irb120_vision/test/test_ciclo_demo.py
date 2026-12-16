@@ -134,3 +134,25 @@ class CicloSimulado(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AgarreLento(unittest.TestCase):
+    """16/12: la bajada a la caja y el agarre van marcados «lento» (la cola usa --velocidad-agarre)."""
+
+    def test_bajar_y_agarrar_lentos(self):
+        from irb120_vision import ciclo_demo as C
+        q0 = [0., 0., 0., 0., 30., 0.]
+        etapas = [{'id': f'x_{n}', 'secuencia': [{'q': [0., 5. * i, 5. * i, 0., 30., 0.]} for i in range(1, 3)]}
+                  for n in ('verificar', 'bajar', 'agarrar', 'volver')]
+        r = C.preparar_rapido(etapas, q0)
+        por = {e['id'].rsplit('_', 1)[-1]: e['secuencia'] for e in r}
+        for n in ('bajar', 'agarrar'):
+            self.assertTrue(all(s.get('lento') for s in por[n] if 'q' in s), n)
+        for n in ('verificar', 'volver'):
+            self.assertFalse(any(s.get('lento') for s in por[n]), n)
+
+    def test_cola_usa_velocidad_agarre(self):
+        from irb120_vision import mover_cola as M
+        sim = M.Simulado([1.] * 6)
+        sim.mover([0.] * 6, lento=True)
+        self.assertEqual(sim.q, [0.] * 6)

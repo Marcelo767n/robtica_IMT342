@@ -585,10 +585,11 @@ case "$cmd" in
     # robot) → vista CW → fondo → ciclo automático caja → recipiente. Una sola confirmación al inicio (escribir AUTO).
     #   ./brazo.sh presentacion [--velocidad N]   robot real (contraseña RWS una vez; «Iniciar» en el FlexPendant si RAPID estaba parado)
     #   ./brazo.sh presentacion --ensayo          lo mismo simulado: sin robot ni cámara, caja fija, carpeta temporal
+    #   --velocidad-agarre N                      bajada a la caja y agarre (por defecto 5 %, nunca más que --velocidad)
     #   --plc                                     el PLC avisa «caja detenida» (TCP 2000) y el robot actúa (con --ensayo: PLC simulado)
-    perfil_p="$here/../salidas/vision/sesion_cw/perfil.yaml"; vel=15; viaje=""; ensayo=0; plc=(); prev=""
+    perfil_p="$here/../salidas/vision/sesion_cw/perfil.yaml"; vel=15; viaje=""; agarre=5; ensayo=0; plc=(); prev=""
     for a in "$@"; do
-      [[ "$prev" == --perfil ]] && perfil_p="$a"; [[ "$prev" == --velocidad ]] && vel="$a"; [[ "$prev" == --velocidad-viaje ]] && viaje="$a"
+      [[ "$prev" == --perfil ]] && perfil_p="$a"; [[ "$prev" == --velocidad ]] && vel="$a"; [[ "$prev" == --velocidad-viaje ]] && viaje="$a"; [[ "$prev" == --velocidad-agarre ]] && agarre="$a"
       [[ "$a" == --ensayo ]] && ensayo=1; [[ "$a" == --plc ]] && plc+=(--plc); [[ "$a" == --pinza-vacia ]] && plc+=(--pinza-vacia); prev="$a"
     done
     [[ -n "$viaje" ]] || viaje=$(( vel * 2 > 30 ? 30 : vel * 2 ))      # por el aire, el doble (máximo 30)
@@ -614,7 +615,7 @@ case "$cmd" in
     echo " Parar el robot: Stop o paro de emergencia (Ctrl-C en la PC NO lo detiene)."
     read -r -p " Escribe AUTO para empezar: " r
     [[ "$r" == AUTO ]] || { echo "Cancelado."; exit 1; }
-    exec "$py" -m irb120_vision.mover_cola --perfil "$perfil_p" --modulo v4 --velocidad "$vel" --velocidad-viaje "$viaje" --presentacion "${plc[@]}" ;;
+    exec "$py" -m irb120_vision.mover_cola --perfil "$perfil_p" --modulo v4 --velocidad "$vel" --velocidad-viaje "$viaje" --velocidad-agarre "$agarre" --presentacion "${plc[@]}" ;;
   vision-inicio)
     # 15/12: UN comando para arrancar la cámara: revisa red, cámara y ArUco y decide entre vision-preparar (sin robot) y
     # vision-recalibrar (con la cola abierta). Ver irb120_vision/inicio_vision.py.

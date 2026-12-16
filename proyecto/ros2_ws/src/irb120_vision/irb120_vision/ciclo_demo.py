@@ -197,6 +197,10 @@ def preparar_rapido(etapas, q0):
                 s['libre'] = bool(z > M.fk_punta(actual, PUNTA_MM)[0][2] + MARGEN_LENTO_MM)
             elif nombre in ('verificar', 'aprox', 'volver'):
                 s['libre'] = True
+        if nombre in ('bajar', 'agarrar'):                  # 16/12: llegando a la caja y agarrando, la velocidad más lenta
+            for s in e['secuencia']:
+                if 'q' in s:
+                    s['lento'] = True
         tol = TOL_CERCA if nombre in ('bajar', 'agarrar') else TOL_AIRE
         e['secuencia'] = aligerar(actual, e['secuencia'], *tol)
         qs = [s['q'] for s in e['secuencia'] if 'q' in s]

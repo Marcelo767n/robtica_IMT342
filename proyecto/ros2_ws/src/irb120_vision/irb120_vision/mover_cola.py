@@ -150,6 +150,7 @@ class Simulado:
 
     velocidad = 10
     velocidad_libre = 10
+    velocidad_agarre = 10
     do7 = 0
 
     def pinza(self, senal, valor):
@@ -162,7 +163,7 @@ class Simulado:
     def velocidad_actual(self):
         return self.velocidad
 
-    def mover(self, q, libre=False):
+    def mover(self, q, libre=False, lento=False):
         self.q = list(q)
         return {'max_error_deg': 0.}
 
@@ -172,11 +173,12 @@ class Simulado:
 
 
 class Real:
-    def __init__(self, sesion, base, modulo, velocidad=10, velocidad_libre=None):
+    def __init__(self, sesion, base, modulo, velocidad=10, velocidad_libre=None, velocidad_agarre=None):
         from irb120_control.rws_mover import Mover
         import requests
         self.sesion, self.base, self.velocidad = sesion, base, velocidad
         self.velocidad_libre = max(velocidad, velocidad_libre or velocidad)    # tramos por el aire («libre» en la propuesta)
+        self.velocidad_agarre = min(velocidad, velocidad_agarre or velocidad)  # 16/12: bajada a la caja y agarre («lento»)
         self.m = Mover(sesion, base, session_factory=requests.Session, modulo=modulo)
         ident = self.m.connect()
         self.module_version = self.m.module_version
@@ -242,8 +244,8 @@ class Real:
         except Exception:
             return None
 
-    def mover(self, q, libre=False):
-        vel = self.velocidad_libre if libre else self.velocidad
+    def mover(self, q, libre=False, lento=False):
+        vel = self.velocidad_agarre if lento else self.velocidad_libre if libre else self.velocidad
         with self.m.lock:
             if int(round(self.m.num('pcVelPct'))) != vel:
                 self.m.set_speed(vel)
@@ -418,7 +420,9 @@ def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada):
     print(f'  {len(pasos)} órdenes; la punta va entre Z={zmin:.0f} y {zmax:.0f} mm (piso {z_piso}); '
           f'velocidad {robot.velocidad} % ({2.5 * robot.velocidad:.0f} mm/s)'
           + (f', por el aire {robot.velocidad_libre} %' if getattr(robot, 'velocidad_libre', robot.velocidad) != robot.velocidad
-             and any(s.get('libre') for s in pasos) else '') + '. Paro de emergencia a mano.')
+             and any(s.get('libre') for s in pasos) else '')
+          + (f', bajada y agarre {robot.velocidad_agarre} %' if getattr(robot, 'velocidad_agarre', robot.velocidad) != robot.velocidad
+             and any(s.get('lento') for s in pasos) else '') + '. Paro de emergencia a mano.')
     try:
         r = entrada('  ¿Ejecutar la secuencia completa? Escribe «si»: ').strip().lower()
     except EOFError:
@@ -450,7 +454,8 @@ def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada):
                 time.sleep(min(float(paso['pausa_s']), 30.))
             continue
         try:
-            robot.mover(paso['q'], **({'libre': True} if paso.get('libre') is True else {}))
+            robot.mover(paso['q'], **({'lento': True} if paso.get('lento') is True else
+                                      {'libre': True} if paso.get('libre') is True else {}))
             motivo, reales = error_llegada(robot, paso['q'])
             if motivo:
                 print(f'  paso {i}: DETENIDO: {motivo}')
@@ -729,6 +734,8 @@ def main(argv=None):
                     help='%% de vMax (250 mm/s) que se fija antes de cada orden; por defecto 10')
     ap.add_argument('--velocidad-viaje', type=int, default=None, choices=range(1, 31), metavar='1-30',
                     help='%% de vMax en los tramos por el aire (lejos de la caja y del recipiente); por defecto, la misma')
+    ap.add_argument('--velocidad-agarre', type=int, default=None, choices=range(1, 31), metavar='1-30',
+                    help='16/12: %% de vMax al bajar a la caja y agarrarla (nunca más que --velocidad); por defecto, la misma')
     ap.add_argument('--ciclo', action='store_true', help='15/12: el ciclo automático (ciclo_demo) propone las etapas de cada caja')
     ap.add_argument('--simulado', action='store_true', help='robot ficticio (ensayo sin red ni contraseña)')
     ap.add_argument('--pose-fija', type=float, nargs=3, metavar=('X', 'Y', 'YAW'), help='con --ciclo: caja fija en vez de la vista CW (ensayo)')
@@ -795,7 +802,7 @@ def main(argv=None):
             s.trust_env = False
             s.auth = HTTPDigestAuth(args.user, clave)
             del clave
-            robot = Real(s, f'http://{args.host}', args.modulo, args.velocidad, args.velocidad_viaje)
+            robot = Real(s, f'http://{args.host}', args.modulo, args.velocidad, args.velocidad_viaje, args.velocidad_agarre)
             ROBOT_ACTUAL['robot'] = robot
             robot.arrancar_si_hace_falta(entrada)
             for p in robot.problemas():

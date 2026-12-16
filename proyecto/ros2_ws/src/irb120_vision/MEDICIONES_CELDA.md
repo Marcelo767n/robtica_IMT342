@@ -643,3 +643,6 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   pistón): PENDIENTE medirlo sobre la caja antes de desbloquear.
 - **Caja de 90 mm con tapa negra y costados claros:** «marco» tomaba el costado por un marco (58 × 54 mm). `pose_robusta._por_tapa` mide la tapa: ráfaga real 10/10, ±0,1 mm.
 - **21:10, pistón EXTENDIDO sobre toda la cinta** (visto en la cámara). Freno nuevo: si la cabeza verde no está en su sitio, no sale ni baja.
+- **15/12 21:40, bajada y agarre lentos (usuario: «cuando esté llegando a la caja y quiera agarrar, lento»):** tercera velocidad. Las etapas `bajar` y
+  `agarrar` van marcadas `lento` y la cola usa `--velocidad-agarre` (presentación y tablero: **5 %**, nunca más que `--velocidad`). Ensayo con PLC
+  simulado: negras retiradas, blanca sin mover, 0 fallas. Hace más largo el retiro: vigilar «Falla: sin retiro» (99 999 ms). PENDIENTE: mesa.
