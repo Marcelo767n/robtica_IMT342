@@ -599,7 +599,7 @@ case "$cmd" in
       tmp="$(mktemp -d)"; d="$(dirname "$perfil_p")"
       cp "$perfil_p" "$d/cinta_base.yaml" "$d/camara_robot.yaml" "$d/recuadro_cw.yaml" "$tmp/"
       echo "ENSAYO automático sin robot ni cámara (carpeta $tmp). Ctrl-C para salir."
-      exec "$py" -m irb120_vision.mover_cola --perfil "$tmp/perfil.yaml" --simulado --presentacion --pose-fija 531 107.6 2.7 "${plc[@]}"
+      exec "$py" -m irb120_vision.mover_cola --perfil "$tmp/perfil.yaml" --simulado --presentacion --pose-fija 531 96 2.7 "${plc[@]}"
     fi
     fuser -k 8091/tcp >/dev/null 2>&1 || true            # una vista CW anterior tendría la cámara ocupada
     if ! "$py" -c "import socket; socket.create_connection(('192.168.125.1', 80), 2)" 2>/dev/null; then

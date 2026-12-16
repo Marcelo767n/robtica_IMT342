@@ -634,3 +634,7 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   En el agarre bueno de las 20:22 (caja en Y 106,2) ese dedo estaba en Y 130–143. Imagen: `sesion_cw/choque_20261215_2052_dedos.png` (verde: 20:22; rojo: 20:52).
   El generador NO comprueba pistón, varilla ni motor, y desde esta noche bajaba 15 mm más. Ciclo con robot real BLOQUEADO (`sesion_cw/CICLO_BLOQUEADO.txt`).
   PENDIENTE: confirmar el punto del golpe; reparar; medir altura de pistón, varilla y motor; zonas prohibidas en el generador; recalibrar y medir el desfase.
+- **15/12 ~21:10, frenos nuevos (solo cálculo e imágenes):** `seguridad_pinza.py`. (1) Zonas prohibidas para los dedos (`celda_profinet.yaml → obstaculos`): rechaza la bajada
+  del choque y también la de las 20:22, que pasó a 1–2 mm del pistón. Con la caja derecha hace falta **Y <= 100**; la cinta la viene dejando en Y 106–114.
+  (2) Antes de bajar, en alto: cierra, abre y la cámara exige que los dedos se separen >= 3 mm (DO7 = 0 no prueba que abran; el usuario cree que bajó cerrada).
+  Alturas de pistón y varilla SIN MEDIR; el cuerpo de la pinza y el motor no se modelan. El usuario avisa que la herramienta ya está reparada: falta medirla.

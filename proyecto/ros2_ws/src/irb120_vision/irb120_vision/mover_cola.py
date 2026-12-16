@@ -320,7 +320,7 @@ class Real:
 
 
 # 16/12: estado del robot para el puente con el PLC (RB_Listo). None = sin robot real (simulado): se da por listo.
-ROBOT_ACTUAL = {'robot': None}
+ROBOT_ACTUAL = {'robot': None, 'simulado': False}      # simulado: lo pone bucle() si el robot es el ficticio
 
 
 def problemas_robot():
@@ -509,6 +509,7 @@ def bucle(robot, carpeta, punta_mm, entrada=None, periodo=0.5):
     """Ciclo de la cola. Ctrl-C con una propuesta en curso (esperando el «si» o ejecutando) escribe «interrumpida» para
     ella, omite el resto y relanza KeyboardInterrupt; esperando propuestas no escribe nada."""
     marca = {}
+    ROBOT_ACTUAL['simulado'] = isinstance(robot, Simulado)
     try:
         _bucle(robot, carpeta, punta_mm, entrada or preguntar, periodo, marca)
     except KeyboardInterrupt:

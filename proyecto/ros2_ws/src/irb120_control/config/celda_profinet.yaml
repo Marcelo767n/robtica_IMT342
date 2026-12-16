@@ -51,6 +51,18 @@ celda_profinet:
     z_viaje_mm: 620                    # 15/12 (mesa): sube recta hasta aquí antes de ir al recipiente; a Z 425 casi choca con un motor.
                                        # 620 por el usuario («a 20 cm»): el fondo de la caja pasa ~25 cm sobre la cinta
 
+  obstaculos:                    # 15/12, tras el choque: zonas donde NO pueden entrar los dedos (mm, base_link). Ver seguridad_pinza.py
+    - nombre: pistón verde       # frente medido con la cámara (X 519-565, Y 143-144). ALTURA SIN MEDIR: se supone alto (no se pasa por encima)
+      x: [519, 566]
+      y: [143, 260]
+      z: [0, 420]
+      margen_mm: 5
+    - nombre: varilla            # cruza la cinta en X ~ 466; Z 328 ESTIMADA, sin medir con regla
+      x: [460, 474]
+      y: [-200, 175]
+      z: [0, 330]
+      margen_mm: 8
+
   lectura: []                    # pasos antes de pedir el color (p. ej. ir a la cámara); vacío = sin movimiento
 
   # Retiro de la caja negra con la cámara. Pasos: {pinza 0|1} · {espera s} · {posicion nombre} · {trayectoria NN} ·

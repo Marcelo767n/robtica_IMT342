@@ -81,7 +81,7 @@ class Agrupar(unittest.TestCase):
 
 class Pose(unittest.TestCase):
     def test_espera_que_se_quede_quieta(self):
-        lecturas = iter([(None, 'esperando')] + [((531., 107.6, 2.7), 'ok')] * 50)
+        lecturas = iter([(None, 'esperando')] + [((531., 96., 2.7), 'ok')] * 50)
         import time
         t = [0.]
         orig = time.monotonic
@@ -91,7 +91,7 @@ class Pose(unittest.TestCase):
                                   dormir=lambda s: t.__setitem__(0, t[0] + s))
         finally:
             time.monotonic = orig
-        self.assertEqual(pose, (531., 107.6, 2.7))
+        self.assertEqual(pose, (531., 96., 2.7))
 
 
 @unittest.skipIf(SESION is None, 'sin la sesión de la visión')
@@ -103,7 +103,7 @@ class CicloSimulado(unittest.TestCase):
             carpeta = Path(d)
             res = {}
             hilo = threading.Thread(target=lambda: res.update(r=C.ciclo(carpeta, carpeta / 'perfil.yaml', una_vez=True,
-                                                                         leer=lambda: ((531., 107.6, 2.7), 'fija'),
+                                                                         leer=lambda: ((531., 96., 2.7), 'fija'),
                                                                          imprimir=lambda *_: None)), daemon=True)
             hilo.start()
             robot = M.Simulado([0.] * 6)
@@ -122,7 +122,7 @@ class CicloSimulado(unittest.TestCase):
                 shutil.copy(SESION / n, d)
             carpeta, res = Path(d), {}
             hilo = threading.Thread(target=lambda: res.update(r=C.ciclo(carpeta, carpeta / 'perfil.yaml', automatico=True,
-                                                                         leer=lambda: ((531., 107.6, 2.7), 'fija'),
+                                                                         leer=lambda: ((531., 96., 2.7), 'fija'),
                                                                          imprimir=lambda *_: None)), daemon=True)
             hilo.start()
             respuestas = iter(['si', 'no'])                 # verificación sí, «bajar» no

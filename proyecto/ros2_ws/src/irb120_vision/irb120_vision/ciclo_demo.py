@@ -260,6 +260,18 @@ def leer_brazo(carpeta, *, dormir=time.sleep, parar=lambda: False):
     return esperar(Path(carpeta), [ident], dormir, parar)
 
 
+FUERA_DE_CW = ('_al_recipiente', '_bajar_recipiente', '_soltar', '_subir_recipiente', '_a_reposo')
+
+
+def _agarre_desde(base, q_alto, carpeta):
+    """Propuestas del agarre como si el brazo ya estuviera en q_alto (en una carpeta temporal: no toca la cola)."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        r = Path(d) / M.RESULTADOS
+        r.write_text(json.dumps({'id': 'previsto', 'resultado': 'leido', 'ejes': list(q_alto), 'pinza_leida': {'senal': 'DO7', 'valor': 0}}) + '\n')
+        return generar(base + ['--paso-mm', str(PASO_AGARRE_MM), '--resultados', str(r)])[0]
+
+
 def revisar_inicio(carpeta, *, dormir=time.sleep, parar=lambda: False):
     """Antes del ciclo automático: lee el brazo (no mueve) y exige que esté en el reposo. Otra persona pudo dejarlo en cualquier lado y
     el primer traslado va directo: desde abajo podría cruzar el motor. → '' si se puede empezar, o el motivo."""
@@ -278,7 +290,55 @@ def fuera_de_reposo(q):
     return ''
 
 
-def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True, al_salir=None):
+def foto_vista(url='http://127.0.0.1:8091/flujo', timeout=4.):
+    """Un cuadro reciente de la vista CW (BGR), o None."""
+    import cv2
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            buf, n = b'', 0
+            while True:
+                buf += r.read(8192)
+                i = buf.find(b'\xff\xd8')
+                j = buf.find(b'\xff\xd9', i + 2)
+                if i >= 0 and j > 0:
+                    n += 1
+                    if n >= 3:                    # los primeros pueden ser anteriores a la orden
+                        return cv2.imdecode(np.frombuffer(buf[i:j + 2], np.uint8), 1)
+                    buf = buf[j + 2:]
+    except Exception:
+        return None
+
+
+def probar_apertura(carpeta, *, dormir=time.sleep, parar=lambda: False, foto=foto_vista):
+    """En alto sobre la caja: cerrar → foto → abrir → foto. → '' si los dedos abren de verdad, o el motivo. Termina con la pinza abierta."""
+    from irb120_vision import seguridad_pinza as S
+    from irb120_vision.calib_robot import cargar_camara
+    from irb120_vision.proponer_retiro import ultima_postura
+    q, fotos = ultima_postura(carpeta / M.RESULTADOS)[2], []
+    for v in (1, 0):
+        ident = f'apertura{datetime.now().strftime("%H%M%S%f")[:9]}_{v}'
+        _escribir(carpeta, [{'id': ident, 'pinza': {'senal': 'DO7', 'valor': v}, 'partida': q, 'nota': 'prueba de apertura en alto'}])
+        ok, fila = esperar(carpeta, [ident], dormir, parar)
+        if not ok:
+            return f'la pinza no respondió ({fila and fila.get("motivo")})'
+        dormir(1.2)
+        fotos.append(foto())
+    if any(f is None for f in fotos):
+        return 'sin foto de la pinza (¿vista CW cerrada?): no se puede confirmar que abre'
+    ok, texto = S.comparar_apertura(fotos[0], fotos[1], cargar_camara(carpeta / 'camara_robot.yaml'), q)
+    return '' if ok else texto
+
+
+def _zonas(props, q0, perfil):
+    """Motivo si los dedos entran en una zona prohibida hasta tener la caja levantada, o ''."""
+    from irb120_vision import seguridad_pinza as S
+    from irb120_vision.perfil import cargar
+    from irb120_vision.proponer_retiro import cargar_celda
+    desfase = ((cargar(perfil)[0].get('agarre') or {}).get('desfase_dedos_mm')) or (0., 0.)
+    return S.revisar_zonas(q0, [s['q'] for p in props for s in p['secuencia'] if 'q' in s], cargar_celda().get('obstaculos'), desfase)
+
+
+def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True, al_salir=None, apertura=None):
     """Una caja: lee la postura, verificación en alto, agarre y recipiente (etapas agrupadas). Lo usan el ciclo con cámara y el
     puente con el PLC. → ('ok' | 'fallo' | 'pinza_cerrada' | 'parado', detalle)."""
     carpeta = Path(carpeta)
@@ -301,6 +361,15 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     verif[0]['nota'] = 'ETAPA «verificar»: ' + verif[0].get('nota', '') + ' — mira que quede CENTRADA sobre la caja'
     from irb120_vision.proponer_retiro import ultima_postura
     ruta_res = carpeta / M.RESULTADOS
+    q_ini = ultima_postura(ruta_res)[2]
+    q_alto = [s['q'] for p in verif for s in p['secuencia'] if 'q' in s][-1]
+    try:                                  # ANTES de mover nada: el agarre entero contra las zonas prohibidas
+        previsto = _agarre_desde(base, q_alto, carpeta)
+        motivo = _zonas(verif, q_ini, perfil) or _zonas([p for p in previsto if not p['id'].endswith(FUERA_DE_CW)], q_alto, perfil)
+    except Exception as exc:
+        motivo = f'no se pudo comprobar el agarre antes de mover: {exc}'
+    if motivo:
+        return 'fallo', motivo
     if automatico:
         for p in verif:
             for s in p['secuencia']:
@@ -312,6 +381,12 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     ok, fila = esperar(carpeta, [p['id'] for p in verif], dormir, parar)
     if not ok:
         return ('parado' if parar() else 'fallo'), f'verificación sin completar ({fila and fila.get("resultado")})'
+    if apertura is None:                  # solo el robot FICTICIO se salta la comprobación (no hay pinza que mirar)
+        apertura = False if M.ROBOT_ACTUAL.get('simulado') else probar_apertura
+    motivo = apertura(carpeta, dormir=dormir, parar=parar) if apertura is not False else ''
+    if motivo:
+        return 'fallo', f'NO se baja: {motivo}. El brazo queda en alto, sobre la caja'
+    imprimir('[ciclo] la pinza abre ✔ (visto con la cámara)' if apertura is not False else '[ciclo] apertura sin comprobar (ensayo)')
     try:
         agarre, _ = generar(base + ['--paso-mm', str(PASO_AGARRE_MM)])
     except Exception as exc:

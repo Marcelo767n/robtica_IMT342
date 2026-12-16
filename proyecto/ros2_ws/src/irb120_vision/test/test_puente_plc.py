@@ -27,7 +27,7 @@ class Maquina(unittest.TestCase):
         return c
 
     def test_negra_se_retira_y_avisa(self):
-        c = self._celda([(None, None, 'midiendo')] + [('negro', (531., 107.6, 2.7), 'negro')] * 3)
+        c = self._celda([(None, None, 'midiendo')] + [('negro', (531., 96., 2.7), 'negro')] * 3)
         self.assertEqual(c.tick(0, {})['RB_Listo'], 1)
         c.tick(1, {'PLC_CajaEnLectura': 1}); c.tick(2, {'PLC_CajaEnLectura': 1}); c.tick(2.5, {'PLC_CajaEnLectura': 1})
         rb = c.tick(3, {'PLC_CajaEnLectura': 1})                  # la segunda lectura igual confirma
@@ -51,7 +51,7 @@ class Maquina(unittest.TestCase):
         self.assertEqual(c.tick(6, {'PLC_CajaEnLectura': 1})['RB_ResNoSeguro'], 1)
 
     def test_retiro_fallido_deja_falla_y_emergencia_no_empieza(self):
-        c = self._celda([('negro', (531., 107.6, 2.7), 'negro')] * 3, retiro='fallo')
+        c = self._celda([('negro', (531., 96., 2.7), 'negro')] * 3, retiro='fallo')
         c.tick(0, {'PLC_CajaEnLectura': 1}); c.tick(1, {'PLC_CajaEnLectura': 1}); c.tick(1.5, {'PLC_CajaEnLectura': 1})
         c.tick(2, {'PLC_ResultadoRecibido': 1}); c.tick(3, {}); c.tick(3.5, {}); rb = c.tick(4, {})
         self.assertEqual((c.fase, rb['RB_Listo']), ('falla', 0))
@@ -62,7 +62,7 @@ class Maquina(unittest.TestCase):
 
     def test_retiro_completo_al_soltar_y_la_siguiente_espera_la_vuelta(self):
         estado = {'r': None}
-        c = PP.CeldaPlc(lambda: ('negro', (531., 107.6, 2.7), 'negro'), lambda p: estado.update(r='corriendo'), lambda: estado['r'],
+        c = PP.CeldaPlc(lambda: ('negro', (531., 96., 2.7), 'negro'), lambda p: estado.update(r='corriendo'), lambda: estado['r'],
                         imprimir=lambda *_: None, estable_s=0.)
         c.tick(0, {'PLC_CajaEnLectura': 1}); c.tick(1, {'PLC_CajaEnLectura': 1}); c.tick(2, {'PLC_CajaEnLectura': 1})
         c.tick(3, {'PLC_ResultadoRecibido': 1}); c.tick(4, {}); c.tick(4.5, {})
@@ -89,9 +89,9 @@ class Maquina(unittest.TestCase):
         c.tick(2.5, {'PLC_ResultadoRecibido': 1}); c.tick(2.7, {})
         rb = c.tick(15, {})
         self.assertEqual((c.fase, rb['RB_FueraDeZona'], rb['RB_RetiroCompleto'], lanzadas), ('midiendo', 0, 0, []))
-        dato['v'] = ('negro', (531., 107.6, 2.7), 'negro')
+        dato['v'] = ('negro', (531., 96., 2.7), 'negro')
         c.tick(16, {})
-        self.assertEqual((c.fase, lanzadas), ('retiro', [(531., 107.6, 2.7)]))
+        self.assertEqual((c.fase, lanzadas), ('retiro', [(531., 96., 2.7)]))
 
     def test_negra_que_nunca_da_pose_es_falla_y_parpadeo_sigue_negra(self):
         c = PP.CeldaPlc(lambda: ('negro', None, 'n'), lambda p: self.fail('no debe moverse'), lambda: None, imprimir=lambda *_: None, estable_s=0.)
@@ -146,7 +146,7 @@ class DePuntaAPunta(unittest.TestCase):
 
             def color():
                 if logica.caja == 1:
-                    return 'negro', (531., 107.6, 2.7), 'negro'
+                    return 'negro', (531., 96., 2.7), 'negro'
                 return 'blanco', None, 'blanco'
             robot = M.Simulado([0.] * 6)
             threading.Thread(target=lambda: M.bucle(robot, carpeta, 168., entrada=M.automatica), daemon=True).start()

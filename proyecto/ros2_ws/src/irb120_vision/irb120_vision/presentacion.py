@@ -135,7 +135,7 @@ def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=
         imprimir('[presentación] pinza abierta ✔')
     if simulado:
         imprimir('[presentación] ENSAYO: sin cámara; caja fija.')
-        leer = lambda: (tuple(pose_fija or (531., 107.6, 2.7)), 'pose fija (ensayo)')
+        leer = lambda: (tuple(pose_fija or (531., 96., 2.7)), 'pose fija (ensayo)')
     else:
         if ubicar_camara(perfil, base, imprimir) is None or arrancar_vista(perfil, base, imprimir) is None:
             return 'sin_camara'
@@ -149,7 +149,7 @@ def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=
             import threading
             t0 = time.monotonic()
             def color():                                   # ensayo: negra / blanca alternadas cada 30 s (estable dentro de una caja)
-                return ('negro', tuple(pose_fija or (531., 107.6, 2.7)), 'negro (ensayo)') if int((time.monotonic() - t0) // 30) % 2 == 0 \
+                return ('negro', tuple(pose_fija or (531., 96., 2.7)), 'negro (ensayo)') if int((time.monotonic() - t0) // 30) % 2 == 0 \
                     else ('blanco', None, 'blanco (ensayo)')
             threading.Thread(target=puente_plc.plc_simulado, kwargs={'parar': parar, 'imprimir': imprimir, 'puerto': 2001},
                              daemon=True).start()
