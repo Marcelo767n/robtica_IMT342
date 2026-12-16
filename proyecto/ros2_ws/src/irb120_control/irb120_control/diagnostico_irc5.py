@@ -58,6 +58,11 @@ def main(argv=None):
                 print(f'{nombre:<8} {next((e.get(campo) for e in estados(d)), "?")}  (HTTP {cod})')
             cod, d = leer('/rw/rapid/tasks/T_ROB1/motion', resource='jointtarget')
             print(f'ejes     {"se pueden leer" if cod == 200 else "NO se pueden leer"}  (HTTP {cod})')
+            cod, d = leer('/rw/rapid/modules', task='T_ROB1')
+            mods = [str(e.get('name')) for e in estados(d) if e.get('name')]
+            print(f'módulos  {", ".join(mods) or "no se pudo leer la lista"}  (HTTP {cod})')
+            if mods:
+                print('LabJointRws: ' + ('está cargado' if 'LabJointRws' in mods else 'NO ESTÁ. Cargarlo por USB: PARA_USB/LabJointRws.mod'))
             _, d = leer('/rw/elog/0', lang='es')
             eventos = estados(d)[:a.eventos]
             print(f'\nÚltimos {len(eventos)} eventos:')

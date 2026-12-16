@@ -33,6 +33,10 @@ def estado_robot(clave, usuario='Default User', host=IP_ROBOT):
             st = m.status()
         except Exception as exc:
             texto = str(exc)
+            if '/rw/rapid/modules/LabJointRws' in texto:      # 16/12: la contraseña ya pasó; falla el programa, no la red
+                return [_item('rws', 'Conexión RWS', 'ok', 'contraseña correcta'),
+                        _item('modulo', 'Módulo RAPID', 'error', 'no se puede leer LabJointRws (' + texto[-60:] + ')',
+                              'Mirar si sigue cargado: ./ros2_ws/brazo.sh diagnostico-irc5. Si no está: PARA_USB/LabJointRws.mod por el FlexPendant.')]
             mal = '401' in texto or 'autoriz' in texto.lower() or 'auth' in texto.lower()
             red = any(k in texto for k in ('Max retries', 'timed out', 'Timeout', 'refused', 'unreachable'))
             return [_item('rws', 'Conexión RWS', 'error', 'contraseña incorrecta' if mal else ('el robot no responde por la red' if red
