@@ -509,8 +509,9 @@ def detectar_puntas_pinza(bgr, u_max=640, area_min=250, n_extremo=12, fondo=None
     return ((u1 + u2) / 2., (v1 + v2) / 2., float(comps[0][0] + comps[1][0])), ''
 
 
-def ajustar_pnp(puntos3d, pixeles, resolucion=(640, 480), focales=(450, 1200, 5), ransac_px=6.):
+def ajustar_pnp(puntos3d, pixeles, resolucion=(640, 480), focales=(300, 1200, 5), ransac_px=6.):
     """Cámara sin distorsión, punto principal en el centro y focal buscada en `focales`: solvePnP RANSAC + LM.
+    16/12: desde 300 px (antes 450): con el anillo de la PS Eye en ángulo amplio (75°) la focal es ~417 y quedaba trabada en 450.
 
     Mucho más estable que el DLT de 11 parámetros cuando los puntos cubren poca profundidad (12/12: 17 de 19 puntos,
     0,7 mm de error medio dejando uno fuera). Devuelve (CamaraRobot, máscara de puntos dentro)."""

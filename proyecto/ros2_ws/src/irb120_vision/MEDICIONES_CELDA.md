@@ -684,3 +684,11 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **Calibración de la herramienta (una vez por sesión, desde el panel):** `ajuste_agarre.py`. Con una caja negra quieta, el brazo se pone encima
   (60 mm); el operador corrige con las flechas mirando DE FRENTE (cada flecha suma 1 mm y el brazo se recoloca), «Más cerca» baja a 25 mm,
   «Terminar ajuste» guarda y lleva el brazo a la espera. Con PLC, después pide sacar la caja. Probado con el robot simulado. PENDIENTE: mesa.
+- **16/12 00:07–01:05, cámara movida (más lejos) y calibraciones malas:** solo se veían 2–3 ArUco → calibración RÁPIDA con el brazo (14 posturas,
+  9 útiles, todas a Z 380/480). La focal queda indeterminada con tan poca profundidad: salió 450 (límite inferior de la búsqueda) y luego 1060;
+  el recuadro de la CW cayó del otro lado del pistón y los límites de área eran los de la cámara vieja → «no seguro / área pequeña».
+  Arreglos: la zona de la CW se guarda en mm (`recuadro_cw.yaml → zona_base_mm`, X 429–631 · Y 44–164, sacada de la calibración buena del
+  15/12 21:59) y se proyecta con la calibración vigente; los límites de área salen de proyectar la caja con la cámara (0,6–2,0 veces);
+  búsqueda de focal desde 300 px; sin ArUco suficientes se hace la calibración COMPLETA, no la rápida. Registro de ArUco malo apartado.
+  Con el registro bueno (0, 3, 5) y K 695 la caja sale NEGRO 10/10 pero mide 67 × 55 mm (escala floja con 3 marcadores): no se mueve.
+  PENDIENTE: calibración COMPLETA con el brazo (27 posturas) desde el panel.

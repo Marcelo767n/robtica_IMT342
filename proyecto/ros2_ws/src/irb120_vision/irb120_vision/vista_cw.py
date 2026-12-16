@@ -589,7 +589,15 @@ class SesionCW(Sesion):
                 if self.dim is not None and any(not (0 <= x < self.dim[0] and 0 <= y < self.dim[1]) for x, y in pts):
                     raise ValueError('hay puntos fuera de la imagen')
                 params = self.params.con(poligono_px=[[round(x), round(y)] for x, y in pts])
-                guardar_recuadro(self.base, {'poligono_px': params.poligono_px})
+                cambios = {'poligono_px': params.poligono_px}
+                try:              # 16/12: la zona dibujada también en mm, para que siga a la cámara aunque esta se mueva
+                    from irb120_vision.cinta_base import CalibracionCinta
+                    cal = CalibracionCinta.cargar(self.base / 'cinta_base.yaml')
+                    cambios['zona_base_mm'] = [[round(float(c), 1) for c in cal.pixel_a_base(np.array(uv, float), cal.z_cinta_mm)[:2]]
+                                               for uv in params.poligono_px]
+                except Exception:
+                    pass
+                guardar_recuadro(self.base, cambios)
             except (ValueError, OSError) as exc:
                 return self._msg(f'No se guardó el recuadro: {exc}')
             self._aplicar(params)

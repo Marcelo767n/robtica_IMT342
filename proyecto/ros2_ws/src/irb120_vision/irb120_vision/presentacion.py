@@ -73,9 +73,10 @@ def ubicar_camara(perfil, base, imprimir=print, con_robot=False):
             imprimir('[presentación] cámara ubicada con los ArUco ✔')
             return 'aruco'
         imprimir('[presentación] los ArUco no bastaron: ' + (r.stdout + r.stderr).strip().splitlines()[-1])
-    imprimir('[presentación] calibración RÁPIDA con el robot (~1,5 min; la CW tiene que estar vacía)...')
-    rc = R.main(['--perfil', str(perfil)] + ([] if con_robot else ['--rapida']) + ['--sin-confirmar', '--sin-comprobar-vacia'],
-                imprimir=imprimir)
+    imprimir('[presentación] calibración COMPLETA con el robot (~4 min; la CW tiene que estar vacía)...')
+    # 16/12 00:35: siempre la COMPLETA. La rápida (9 puntos útiles, todos a Z 380–480) deja la focal fija y, con la cámara movida,
+    # se equivocaba ~40 mm al bajar a la cinta (Z 295): recuadro corrido, caja «no seguro» y agarres desviados.
+    rc = R.main(['--perfil', str(perfil), '--sin-confirmar', '--sin-comprobar-vacia'], imprimir=imprimir)
     if rc != 0:
         imprimir('[presentación] la calibración con el robot FALLÓ: no se sigue (revisa calib_robot_resultado.png).')
         return None

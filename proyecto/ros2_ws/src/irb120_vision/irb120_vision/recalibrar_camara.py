@@ -212,8 +212,32 @@ def recuadro_en_base(base):
         return None
     rec = yaml.safe_load(r_rec.read_text(encoding='utf-8'))
     cal = CalibracionCinta.cargar(r_cal)
+    if rec.get('zona_base_mm'):
+        # 16/12 00:30: la zona guardada en mm manda. Si la cámara se movió ANTES de recalibrar, pasar el polígono en píxeles por la
+        # calibración vieja la llevaba a otro lado (centro en Y 163, del otro lado del pistón) y la caja salía «no seguro».
+        return [[float(x), float(y), float(cal.z_cinta_mm)] for x, y in rec['zona_base_mm']]
     return [[*(float(v) for v in cal.pixel_a_base(np.array(uv, float), cal.z_cinta_mm)[:2]), float(cal.z_cinta_mm)]
             for uv in rec['poligono_px']]
+
+
+CAJA_MM = (50., 50., 90.)    # caja de referencia para los límites de área (tapa 50 x 50, alto 90)
+
+
+def areas_caja_px(base, esquinas_base):
+    """16/12 00:30: área en píxeles de la silueta de la caja en el centro de la zona, proyectada con la cámara ACTUAL → (ref, mín, máx)
+    con los mismos factores que «Área de referencia» (0,6 y 1,6). Con la cámara más lejos la caja se ve más chica y los límites viejos
+    la rechazaban («área pequeña»). None si no hay cámara calibrada."""
+    from irb120_vision.calib_robot import cargar_camara
+    try:
+        cam = cargar_camara(base / 'camara_robot.yaml')
+    except Exception:
+        return None
+    x, y, z = np.mean(np.asarray(esquinas_base, float), axis=0)
+    a, b, h = CAJA_MM
+    P = np.array([[x + dx, y + dy, zz] for dx in (-a / 2, a / 2) for dy in (-b / 2, b / 2) for zz in (z, z + h)], float)
+    px = cv2.projectPoints(P, cam.rvec, cam.tvec, cam.K, cam.dist)[0].reshape(-1, 2).astype(np.float32)
+    ref = float(cv2.contourArea(cv2.convexHull(px)))
+    return round(ref), round(0.6 * ref), round(2.0 * ref)   # 16/12: la caja real suma sombra y bordes (~1,4 veces la silueta)
 
 
 def recuadro_a_pixeles(base, esquinas_base, sello, imprimir=print):
@@ -229,6 +253,11 @@ def recuadro_a_pixeles(base, esquinas_base, sello, imprimir=print):
         return None
     _copia(r_rec, sello)
     rec['poligono_px'] = pol
+    rec['zona_base_mm'] = [[round(float(p[0]), 1), round(float(p[1]), 1)] for p in esquinas_base]
+    areas = areas_caja_px(base, esquinas_base)
+    if areas:
+        rec['area_referencia_px'], rec['area_min_px'], rec['area_max_px'] = areas
+        imprimir(f'Tamaño esperado de la caja con esta cámara: {areas[0]} px (acepta {areas[1]}–{areas[2]})')
     rec['fecha'] = datetime.now().isoformat(timespec='seconds')
     r_rec.write_text(yaml.safe_dump(rec, sort_keys=False), encoding='utf-8')
     imprimir(f'Recuadro de la CW pasado a la cámara nueva (misma zona de la cinta): {pol}')
@@ -287,8 +316,11 @@ def seguir_camara(base, ruta_cal_vieja, sello, imprimir=print):
     pol = None
     if r_rec.is_file():
         rec = yaml.safe_load(r_rec.read_text(encoding='utf-8'))
-        esquinas = [[*(float(v) for v in vieja.pixel_a_base(np.array(uv, float), vieja.z_cinta_mm)[:2]), float(vieja.z_cinta_mm)]
-                    for uv in rec['poligono_px']]
+        if rec.get('zona_base_mm'):                    # 16/12: la zona en mm manda (no depende de la calibración vieja)
+            esquinas = [[float(x), float(y), float(nueva.z_cinta_mm)] for x, y in rec['zona_base_mm']]
+        else:
+            esquinas = [[*(float(v) for v in vieja.pixel_a_base(np.array(uv, float), vieja.z_cinta_mm)[:2]), float(vieja.z_cinta_mm)]
+                        for uv in rec['poligono_px']]
         pol = recuadro_a_pixeles(base, esquinas, sello, imprimir)
     movido = False
     if r_fondo.is_file():
