@@ -370,6 +370,9 @@ def probar_apertura(carpeta, *, dormir=time.sleep, parar=lambda: False, foto=fot
         fotos.append(foto())
     if any(f is None for f in fotos):
         return 'sin foto de la pinza (¿vista CW cerrada?): no se puede confirmar que abre'
+    import cv2                                   # quedan guardadas: si falla, se ve por qué
+    for n, f in zip(('cerrada', 'abierta'), fotos):
+        cv2.imwrite(str(Path(carpeta) / f'apertura_{n}.png'), f)
     ok, texto = S.comparar_apertura(fotos[0], fotos[1], cargar_camara(carpeta / 'camara_robot.yaml'), q)
     return '' if ok else texto
 

@@ -11,7 +11,7 @@ import numpy as np
 EXTERIOR_MM = 37.            # del medio de la pinza a la cara exterior de cada dedo abierto
 GROSOR_MM = 10.
 LARGOS_MM = np.arange(112., 162., 2.)      # tramo recto del dedo, sin la punta ni el codo
-BUSCA_PX = 15.
+BUSCA_PX = 30.             # cerrada, cada dedo entra ~8 px más; con 15 se salía de la ventana (mesa, 03:33)
 MIN_MUESTRAS = 12
 DISPERSION_MAX_MM = 1.2
 
