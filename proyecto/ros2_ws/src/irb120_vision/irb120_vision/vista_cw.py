@@ -563,6 +563,14 @@ class SesionCW(Sesion):
             crudo = None if self.crudo is None else self.crudo.copy()
         if crudo is None:
             return 'Aún no hay cuadro'
+        # 16/12 00:45: se tomó un fondo con la caja encima (la caja pasó a ser «fondo» y no se veía): no si hay algo oscuro en la CW
+        if self.params.poligono_px is not None:
+            m = np.zeros(crudo.shape[:2], np.uint8)
+            cv2.fillPoly(m, [np.asarray(self.params.poligono_px, np.int32).reshape(-1, 2)], 1)
+            L = cv2.cvtColor(crudo, cv2.COLOR_BGR2LAB)[..., 0].astype(float) * 100. / 255.
+            f = float((L[m.astype(bool)] < 42.).mean()) if m.any() else 0.
+            if f > 0.10:
+                return f'NO se tomó el fondo: hay algo oscuro en la CW ({100 * f:.0f} %, ¿una caja?). Sácalo y vuelve a intentar.'
         ruta = self.base / NOMBRE_FONDO_CW
         if ruta.is_file():
             shutil.copy2(ruta, ruta.with_name(f"fondo_cw_{time.strftime('%Y%m%d_%H%M%S')}.png.bak"))

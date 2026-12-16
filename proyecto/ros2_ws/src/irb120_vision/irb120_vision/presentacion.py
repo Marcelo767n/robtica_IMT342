@@ -80,6 +80,9 @@ def ubicar_camara(perfil, base, imprimir=print, con_robot=False):
     if rc != 0:
         imprimir('[presentación] la calibración con el robot FALLÓ: no se sigue (revisa calib_robot_resultado.png).')
         return None
+    # 16/12 00:37: la calibración deja la «vuelta al reposo» en la cola y termina sin esperarla: el fondo se tomaba con la pinza
+    # todavía en el cuadro. Leer el brazo pasa por la cola DETRÁS de esa vuelta, así que espera a que termine.
+    ciclo_demo.leer_brazo(base)
     imprimir('[presentación] cámara calibrada con el robot ✔')
     return 'robot'
 
