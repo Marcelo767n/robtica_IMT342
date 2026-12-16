@@ -15,10 +15,13 @@ empieza de nuevo por 0. Todas las comprobaciones de proponer_retiro y de la cola
 import contextlib
 import io
 import json
+import math
 import time
 import urllib.request
 from datetime import datetime
 from pathlib import Path
+
+import numpy as np
 
 from irb120_vision import mover_cola as M
 
@@ -28,7 +31,13 @@ ESTABLE_S = 2.
 ESTABLE_AUTO_S = 3.      # sin operador: la caja (y la mano que la puso) debe estar quieta/fuera 3 s antes de mover
 TOL_MM, TOL_DEG = 1.5, 3.     # 16/12: la caja lisa oscila ±1,5° de giro
 HUECO_S = 1.                  # un parpadeo de la confirmación de hasta este tiempo no reinicia la espera
-OK = ('llegada', 'leido')
+PUNTA_MM = 168.
+SALTO_DIRECTO_DEG = 24.       # por orden y eje al quitar paradas (la cola admite 30 y el módulo v4, 40)
+TOL_CERCA = (1.0, 1.5)        # (mm, °) junto a la caja: holgura real ~1–3 mm por lado
+TOL_AIRE = (6., 6.)           # (mm, °) por el aire y sobre el recipiente
+MARGEN_LENTO_MM = 60.         # últimos mm al entrar al recipiente y primeros al salir: velocidad lenta
+TOL_REPOSO_DEG = 1.5
+OK = ('llegada', 'leido', 'escrita')
 # etapas del agarre: (nombre, sufijos de id que la forman)
 ETAPAS = (('bajar', ('_aprox', '_bajar')), ('agarrar', ('_cerrar', '_subir')),
           ('al_recipiente', ('_al_recipiente', '_bajar_recipiente')), ('soltar', ('_soltar',)),
@@ -123,6 +132,92 @@ def agrupar(props, etapas=ETAPAS):
     return salida
 
 
+def _tip(q):
+    from irb120_control.panel.verificacion import fk_matriz
+    T = fk_matriz(list(q), 'brida')
+    return np.r_[T[:3, 3] * 1000. + T[:3, 2] * PUNTA_MM], T[:3, :3]
+
+
+def _desvio(a, b, medios):
+    """(mm, °) máximos de la punta yendo directo de `a` a `b` (MoveAbsJ) respecto del camino original a → medios → b."""
+    poli = [_tip(q) for q in [a, *medios, b]]
+    mm = deg = 0.
+    for k in range(1, 12):
+        p, R = _tip([x + (y - x) * k / 12 for x, y in zip(a, b)])
+        mejor = (1e9, 0.)
+        for (p0, R0), (p1, R1) in zip(poli, poli[1:]):
+            d = p1 - p0
+            t = float(np.clip((p - p0) @ d / max(d @ d, 1e-9), 0., 1.))
+            ang = min(math.degrees(math.acos(np.clip((np.trace(Rk.T @ R) - 1) / 2, -1, 1))) for Rk in (R0, R1))
+            mejor = min(mejor, (float(np.linalg.norm(p - (p0 + t * d))), ang))
+        mm, deg = max(mm, mejor[0]), max(deg, mejor[1])
+    return mm, deg
+
+
+def aligerar(q0, pasos, tol_mm, tol_deg, salto=SALTO_DIRECTO_DEG):
+    """15/12: cada orden cuesta ~1,5 s fijos (RWS + parada). Salta las posturas intermedias que no hacen falta: solo si ir directo
+    se aparta del camino original <= tol_mm y tol_deg y ningún eje cambia más de `salto`. La pinza y las pausas no se tocan."""
+    salida, actual, i = [], list(q0), 0
+    while i < len(pasos):
+        if 'q' not in pasos[i]:
+            salida.append(pasos[i])
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(pasos) and 'q' in pasos[j + 1] and not pasos[j].get('pausa_s') \
+                and bool(pasos[j].get('libre')) == bool(pasos[j + 1].get('libre')):
+            b = pasos[j + 1]['q']
+            if max(abs(x - y) for x, y in zip(b, actual)) > salto:
+                break
+            mm, deg = _desvio(actual, b, [p['q'] for p in pasos[i:j + 1]])
+            if mm > tol_mm or deg > tol_deg:
+                break
+            j += 1
+        salida.append(pasos[j])
+        actual, i = pasos[j]['q'], j + 1
+    return salida
+
+
+def preparar_rapido(etapas, q0):
+    """Marca los tramos por el aire («libre»: la cola usa --velocidad-viaje) y quita paradas que sobran. `etapas`: salida de agrupar."""
+    actual = list(q0)
+    for e in etapas:
+        nombre = e['id'].rsplit('_', 1)[-1]
+        z_fin = None
+        for s in e['secuencia']:
+            if 'q' not in s:
+                continue
+            z = M.fk_punta(s['q'], PUNTA_MM)[0][2]
+            if nombre == 'recipiente':                      # viaje y bajada: lento al entrar en el recipiente
+                z_fin = M.fk_punta(e['secuencia'][-1]['q'], PUNTA_MM)[0][2]
+                s['libre'] = bool(z > z_fin + MARGEN_LENTO_MM)
+            elif nombre == 'salir':
+                s['libre'] = bool(z > M.fk_punta(actual, PUNTA_MM)[0][2] + MARGEN_LENTO_MM)
+            elif nombre in ('verificar', 'aprox', 'volver'):
+                s['libre'] = True
+        tol = TOL_CERCA if nombre in ('bajar', 'agarrar') else TOL_AIRE
+        e['secuencia'] = aligerar(actual, e['secuencia'], *tol)
+        qs = [s['q'] for s in e['secuencia'] if 'q' in s]
+        actual = qs[-1] if qs else actual
+    return etapas
+
+
+def duracion_s(etapas, q0, velocidad, libre, orden_s=1.5):
+    """Tiempo estimado de las etapas (vMax 250 mm/s y 60°/s; ~1,5 s fijos por orden, medido el 15/12)."""
+    from irb120_control.panel.verificacion import fk_matriz
+    t, a = 0., list(q0)
+    for e in etapas:
+        for s in e['secuencia']:
+            t += float(s.get('pausa_s') or 0.)
+            if 'q' in s:
+                A, B, v = fk_matriz(list(a), 'brida'), fk_matriz(list(s['q']), 'brida'), libre if s.get('libre') else velocidad
+                d = float(np.linalg.norm(A[:3, 3] - B[:3, 3])) * 1000.
+                w = max(abs(x - y) for x, y in zip(a, s['q']))
+                t += orden_s + max(d / (2.5 * v), w / (.6 * v))
+                a = s['q']
+    return t
+
+
 def _escribir(carpeta, props):
     with open(carpeta / M.COLA, 'a', encoding='utf-8') as f:
         for p in props:
@@ -165,15 +260,38 @@ def leer_brazo(carpeta, *, dormir=time.sleep, parar=lambda: False):
     return esperar(Path(carpeta), [ident], dormir, parar)
 
 
+def revisar_inicio(carpeta, *, dormir=time.sleep, parar=lambda: False):
+    """Antes del ciclo automático: lee el brazo (no mueve) y exige que esté en el reposo. Otra persona pudo dejarlo en cualquier lado y
+    el primer traslado va directo: desde abajo podría cruzar el motor. → '' si se puede empezar, o el motivo."""
+    from irb120_vision.proponer_retiro import ultima_postura
+    ok, fila = leer_brazo(carpeta, dormir=dormir, parar=parar)
+    if not ok:
+        return f'no se pudo leer el brazo ({fila and fila.get("motivo")})'
+    return fuera_de_reposo(ultima_postura(Path(carpeta) / M.RESULTADOS)[2])
+
+
+def fuera_de_reposo(q):
+    """'' si el brazo está en el reposo (todo 0), o el motivo."""
+    if max(abs(v) for v in q) > TOL_REPOSO_DEG:
+        return ('el brazo NO está en el reposo (ejes ' + ', '.join(f'{v:.1f}' for v in q) + '): llévalo a cero con el FlexPendant, '
+                'subiendo primero, y vuelve a lanzar')
+    return ''
+
+
 def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True, al_salir=None):
     """Una caja: lee la postura, verificación en alto, agarre y recipiente (etapas agrupadas). Lo usan el ciclo con cámara y el
     puente con el PLC. → ('ok' | 'fallo' | 'pinza_cerrada' | 'parado', detalle)."""
     carpeta = Path(carpeta)
-    if pinza_cerrada(carpeta):
-        return 'pinza_cerrada', 'la pinza quedó CERRADA (caja agarrada): terminar a mano (RViz) y abrir la pinza'
-    ok, fila = leer_brazo(carpeta, dormir=dormir, parar=parar)
+    ok, fila = leer_brazo(carpeta, dormir=dormir, parar=parar)      # también lee la pinza de verdad
     if not ok:
         return ('parado' if parar() else 'fallo'), f'no se pudo leer la postura: {fila and fila.get("motivo")}'
+    if pinza_cerrada(carpeta):
+        return 'pinza_cerrada', 'la pinza está CERRADA (¿caja agarrada?): terminar a mano y abrir la pinza'
+    if automatico:
+        from irb120_vision.proponer_retiro import ultima_postura as _ultima
+        motivo = fuera_de_reposo(_ultima(carpeta / M.RESULTADOS)[2])
+        if motivo:
+            return 'fallo', motivo
     x, y, yaw = pose
     base = ['--x', f'{x:.1f}', '--y', f'{y:.1f}', '--yaw', f'{yaw:.1f}', '--perfil', str(perfil), '--desde-ultima']
     try:
@@ -181,6 +299,13 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     except Exception as exc:
         return 'fallo', f'la verificación no se puede proponer: {exc}'
     verif[0]['nota'] = 'ETAPA «verificar»: ' + verif[0].get('nota', '') + ' — mira que quede CENTRADA sobre la caja'
+    from irb120_vision.proponer_retiro import ultima_postura
+    ruta_res = carpeta / M.RESULTADOS
+    if automatico:
+        for p in verif:
+            for s in p['secuencia']:
+                if 'q' in s:
+                    s['libre'] = True
     _escribir(carpeta, verif)
     imprimir(f'[ciclo] caja en X {x:.1f} Y {y:.1f} yaw {yaw:.1f}: '
              + ('EL ROBOT SE MUEVE AHORA (manos fuera)' if automatico else 'verificación en alto: responde «si» en la cola'))
@@ -192,6 +317,8 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     except Exception as exc:
         return 'fallo', f'el agarre no se puede proponer: {exc}'
     etapas = agrupar(agarre)
+    if automatico:
+        etapas = preparar_rapido(etapas, ultima_postura(ruta_res)[2])
     _escribir(carpeta, etapas)
     imprimir('[ciclo] agarre y recipiente en ' + str(len(etapas)) + ' etapas: '
              + ' → '.join(p['id'].rsplit('_', 1)[-1] for p in etapas)
@@ -213,6 +340,11 @@ def ciclo(carpeta, perfil, *, leer=pose_vision, imprimir=print, parar=lambda: Fa
     """Caja tras caja, la cámara decide cuándo hay caja. Con `automatico` cualquier fallo DETIENE el ciclo."""
     carpeta = Path(carpeta)
     n = 0
+    if automatico:
+        motivo = revisar_inicio(carpeta, dormir=dormir, parar=parar)
+        if motivo:
+            imprimir(f'[ciclo] NO EMPIEZA: {motivo}')
+            return 'parado' if parar() else 'fallo'
     while not parar():
         n += 1
         if pinza_cerrada(carpeta):

@@ -110,6 +110,11 @@ def tomar_fondo(imprimir=print, intentos=30, espera_s=0.5):
 
 def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=False, pose_fija=None, plc=False):
     perfil, base = Path(perfil), Path(carpeta)
+    motivo = ciclo_demo.revisar_inicio(base, parar=parar)      # 15/12: antes que nada (la calibración rápida también mueve el brazo)
+    if motivo:
+        imprimir(f'[presentación] NO EMPIEZA: {motivo}')
+        return 'fallo'
+    imprimir('[presentación] brazo en el reposo ✔')
     if simulado:
         imprimir('[presentación] ENSAYO: sin cámara; caja fija.')
         leer = lambda: (tuple(pose_fija or (531., 107.6, 2.7)), 'pose fija (ensayo)')

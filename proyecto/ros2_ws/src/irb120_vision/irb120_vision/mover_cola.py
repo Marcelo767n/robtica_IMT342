@@ -148,14 +148,20 @@ class Simulado:
         return [list(self.q), [9e9] * 6]
 
     velocidad = 10
+    velocidad_libre = 10
+    do7 = 0
 
     def pinza(self, senal, valor):
+        self.do7 = valor
         return valor
+
+    def leer_pinza(self):
+        return {'senal': 'DO7', 'valor': self.do7}
 
     def velocidad_actual(self):
         return self.velocidad
 
-    def mover(self, q):
+    def mover(self, q, libre=False):
         self.q = list(q)
         return {'max_error_deg': 0.}
 
@@ -165,10 +171,11 @@ class Simulado:
 
 
 class Real:
-    def __init__(self, sesion, base, modulo, velocidad=10):
+    def __init__(self, sesion, base, modulo, velocidad=10, velocidad_libre=None):
         from irb120_control.rws_mover import Mover
         import requests
         self.sesion, self.base, self.velocidad = sesion, base, velocidad
+        self.velocidad_libre = max(velocidad, velocidad_libre or velocidad)    # tramos por el aire («libre» en la propuesta)
         self.m = Mover(sesion, base, session_factory=requests.Session, modulo=modulo)
         ident = self.m.connect()
         self.module_version = self.m.module_version
@@ -213,11 +220,21 @@ class Real:
         with self.m.lock:
             return self.m.num('pcVelPct')
 
-    def mover(self, q):
+    def leer_pinza(self):
+        """Estado REAL de la salida de la pinza (DO7), o None si no se puede leer: otra persona o el FlexPendant pudieron cambiarla."""
+        try:
+            with self.m.lock:
+                v = self.io.detalle_senal('DO7').get('lvalue')
+            return {'senal': 'DO7', 'valor': int(float(v))}
+        except Exception:
+            return None
+
+    def mover(self, q, libre=False):
+        vel = self.velocidad_libre if libre else self.velocidad
         with self.m.lock:
-            if int(round(self.m.num('pcVelPct'))) != self.velocidad:
-                self.m.set_speed(self.velocidad)
-            if int(round(self.m.num('pcVelPct'))) != self.velocidad:
+            if int(round(self.m.num('pcVelPct'))) != vel:
+                self.m.set_speed(vel)
+            if int(round(self.m.num('pcVelPct'))) != vel:
                 raise RuntimeError('no se pudo fijar la velocidad baja; no se mueve')
             goal = [list(q), [9e9] * 6]
             return self.m.move_to(goal, self.m.step_limit() if hasattr(self.m, 'step_limit') else 40., 120.)
@@ -380,7 +397,9 @@ def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada):
     print(f'\n[{ident}] SECUENCIA: {d.get("nota", "")}')
     print('\n'.join(resumen))
     print(f'  {len(pasos)} órdenes; la punta va entre Z={zmin:.0f} y {zmax:.0f} mm (piso {z_piso}); '
-          f'velocidad {robot.velocidad} % ({2.5 * robot.velocidad:.0f} mm/s). Paro de emergencia a mano.')
+          f'velocidad {robot.velocidad} % ({2.5 * robot.velocidad:.0f} mm/s)'
+          + (f', por el aire {robot.velocidad_libre} %' if getattr(robot, 'velocidad_libre', robot.velocidad) != robot.velocidad
+             and any(s.get('libre') for s in pasos) else '') + '. Paro de emergencia a mano.')
     try:
         r = entrada('  ¿Ejecutar la secuencia completa? Escribe «si»: ').strip().lower()
     except EOFError:
@@ -412,7 +431,7 @@ def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada):
                 time.sleep(min(float(paso['pausa_s']), 30.))
             continue
         try:
-            robot.mover(paso['q'])
+            robot.mover(paso['q'], **({'libre': True} if paso.get('libre') is True else {}))
             motivo, reales = error_llegada(robot, paso['q'])
             if motivo:
                 print(f'  paso {i}: DETENIDO: {motivo}')
@@ -534,7 +553,9 @@ def _bucle(robot, carpeta, punta_mm, entrada, periodo, marca):
             p, inc, brida, q, ejes = robot.leer_punta(punta_mm)
             registrar_toque(toques, str(pendiente['leer']), p, inc, brida, q, ejes, punta_mm)
             print(f'[{ident}] leído «{pendiente["leer"]}»: punta X={p[0]:.1f} Y={p[1]:.1f} Z={p[2]:.1f} inclinación {inc:.1f}°')
-            responder(res, {'id': ident, 'resultado': 'leido', 'punta': p, 'inclinacion': inc, 'ejes': ejes})
+            pz = robot.leer_pinza() if hasattr(robot, 'leer_pinza') else None
+            responder(res, {'id': ident, 'resultado': 'leido', 'punta': p, 'inclinacion': inc, 'ejes': ejes,
+                            **({'pinza_leida': pz} if pz else {})})
             continue
         if 'pinza' in pendiente:
             pz = pendiente['pinza']
@@ -651,6 +672,8 @@ def main(argv=None):
     ap.add_argument('--punta-mm', type=float, default=168.)
     ap.add_argument('--velocidad', type=int, default=10, choices=range(1, 31), metavar='1-30',
                     help='%% de vMax (250 mm/s) que se fija antes de cada orden; por defecto 10')
+    ap.add_argument('--velocidad-viaje', type=int, default=None, choices=range(1, 31), metavar='1-30',
+                    help='%% de vMax en los tramos por el aire (lejos de la caja y del recipiente); por defecto, la misma')
     ap.add_argument('--ciclo', action='store_true', help='15/12: el ciclo automático (ciclo_demo) propone las etapas de cada caja')
     ap.add_argument('--simulado', action='store_true', help='robot ficticio (ensayo sin red ni contraseña)')
     ap.add_argument('--pose-fija', type=float, nargs=3, metavar=('X', 'Y', 'YAW'), help='con --ciclo: caja fija en vez de la vista CW (ensayo)')
@@ -700,7 +723,7 @@ def main(argv=None):
             s.trust_env = False
             s.auth = HTTPDigestAuth(args.user, clave)
             del clave
-            robot = Real(s, f'http://{args.host}', args.modulo, args.velocidad)
+            robot = Real(s, f'http://{args.host}', args.modulo, args.velocidad, args.velocidad_viaje)
             ROBOT_ACTUAL['robot'] = robot
             robot.arrancar_si_hace_falta(entrada)
             for p in robot.problemas():

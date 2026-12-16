@@ -528,6 +528,9 @@ def ultima_pinza(ruta, senal):
             continue
         if not isinstance(fila, dict):
             continue
+        leida = fila.get('pinza_leida')          # 15/12: lectura real de la salida (otra persona pudo abrirla o cerrarla)
+        if isinstance(leida, dict) and leida.get('senal') == senal:
+            valor = leida.get('valor')
         hechos = fila.get('hechos') or []
         for h in hechos:
             pz = h.get('pinza') if isinstance(h, dict) else None

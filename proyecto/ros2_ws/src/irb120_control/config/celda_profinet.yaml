@@ -63,6 +63,8 @@ celda_profinet:
     - {pinza: 1}                 # cerrar
     - {espera: 0.7}
     - {vision: subir}
+    # OJO 15/12 noche: esta secuencia (`brazo celda`) viaja a Z ~447 y en la mesa un MOTOR casi choca a Z 425. NO usarla con el robot real:
+    # usar `brazo presentacion --plc`, que sube recta y viaja a recipiente.z_viaje_mm.
     - {posicion: sobre_dejar}    # 15/12: el recipiente está MÁS BAJO que la cinta: llegar alto (la caja cuelga ~75 mm)
     - {posicion: dejar}          # ojo: en articular se desvía hasta ~41 mm de la vertical; el ciclo de la cola baja en vertical
     - {pinza: 0}                 # soltar

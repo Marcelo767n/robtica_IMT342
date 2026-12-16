@@ -4,6 +4,20 @@ Todo desde `~/Documentos/robtica_IMT342/proyecto/ros2_ws`. Panel: `./brazo.sh ta
 → **Control**. De menor a mayor riesgo: no pasar a la etapa siguiente sin cumplir la anterior. Anotar cada resultado en la tabla
 final (o pegármelo y lo paso a `MEDICIONES_CELDA.md`).
 
+## Próxima sesión en la mesa (actualizado el 15/12 noche)
+
+Estado: agarre real logrado el 15/12 a las 19:52 (caja levantada); el viaje al recipiente se cortó porque casi choca con un motor. Corregido
+**solo en simulación**: sube recta y viaja a Z 560, agarra 40 mm bajo la tapa, ~22 órdenes por caja (antes ~62), ~70 s estimados (antes ~180).
+
+1. **Antes:** confirmar que nadie más usa el robot. Brazo en **cero** (si no, el programa no empieza), pinza **vacía y abierta**, CW vacía,
+   llave AUTO, Motors ON. Medir con regla la **altura del motor** sobre la cinta: el fondo de la caja pasa ~19 cm por encima de la cinta.
+2. **Primera caja, lenta:** `./brazo.sh presentacion --velocidad 10 --velocidad-viaje 10`. Automática, sin «si»: mano en el Stop. Mirar la bajada
+   junto a la pieza verde y el viaje alto.
+3. **Tres cajas a ritmo normal:** `./brazo.sh presentacion` (15 % cerca de la caja, 30 % por el aire). Anotar el tiempo de cada una.
+4. **Con PLC** (HMI en AUTO, modo NORMAL, «Falla: sin retiro» = 99999): `./brazo.sh presentacion --plc`. Primero una negra, luego una blanca, luego tres seguidas.
+
+Si alguien tocó la pinza o la cámara: `vision-recalibrar` y volver a medir `agarre.desfase_dedos_mm` (hoy −5,4) con fotos en alto.
+
 ## Etapa 0 · Sin equipos (5 min, cualquier momento)
 
 | Prueba | Comando | Debe salir |

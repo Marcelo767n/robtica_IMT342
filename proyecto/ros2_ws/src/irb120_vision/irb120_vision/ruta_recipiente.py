@@ -133,7 +133,8 @@ def proponer_punto(q_previa, recipiente, *, z_cinta, pinza_abrir, prefijo, punta
     else:
         while True:                      # si el brazo no llega tan alto ahí, lo más alto que alcance (nunca menos de Z_VIAJE_MIN_MM)
             try:
-                alza = subir_a(q_previa, z_viaje, punta_mm, PASO_RECIPIENTE_MM)
+                # muñeca quieta también al subir (J1..J3): girarla para guardar la inclinación movía J4 ~80° y era lo más lento
+                alza = vertical_muneca_fija(q_previa, z_viaje, punta_mm, PASO_RECIPIENTE_MM)
                 break
             except ErrorRuta:
                 if z_viaje - 10. < Z_VIAJE_MIN_MM:
@@ -147,11 +148,9 @@ def proponer_punto(q_previa, recipiente, *, z_cinta, pinza_abrir, prefijo, punta
     z_ida = _comprobar(desde, ida, piso_caja if z_viaje is None else z_viaje - MARGEN_MM, 'al recipiente', punta_mm)
     if alza:
         z_ida = min(z_ida, M.tramo_z_min(q_previa, alza[0], punta_mm))
-    # desde lo alto hasta z + alto con la misma inclinación (IK); el final, con la muñeca quieta
-    alto_ik = vertical_ik(sobre, z + alto, punta_mm, PASO_RECIPIENTE_MM) if z_viaje is not None and z_viaje > z + alto + 1 else []
-    baja = alto_ik + vertical_muneca_fija(alto_ik[-1] if alto_ik else sobre, z, punta_mm, PASO_RECIPIENTE_MM)
+    baja = vertical_muneca_fija(sobre, z, punta_mm, PASO_RECIPIENTE_MM)
     z_baja = _comprobar(sobre, baja, None, 'bajar al recipiente', punta_mm)
-    sube = vertical_muneca_fija(baja[-1], z + alto, punta_mm, PASO_RECIPIENTE_MM) if not alto_ik else baja[-2::-1] + [sobre]
+    sube = baja[-2::-1] + [sobre]             # sale por donde bajó
     _comprobar(baja[-1], sube, None, 'subir del recipiente', punta_mm)
     vuelta = tramos(sube[-1], Q_REPOSO)
     z_vuelta = _comprobar(sube[-1], vuelta, z_cinta + MARGEN_MM, 'al reposo', punta_mm)

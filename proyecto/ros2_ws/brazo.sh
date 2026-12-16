@@ -586,11 +586,12 @@ case "$cmd" in
     #   ./brazo.sh presentacion [--velocidad N]   robot real (contraseña RWS una vez; «Iniciar» en el FlexPendant si RAPID estaba parado)
     #   ./brazo.sh presentacion --ensayo          lo mismo simulado: sin robot ni cámara, caja fija, carpeta temporal
     #   --plc                                     el PLC avisa «caja detenida» (TCP 2000) y el robot actúa (con --ensayo: PLC simulado)
-    perfil_p="$here/../salidas/vision/sesion_cw/perfil.yaml"; vel=15; ensayo=0; plc=(); prev=""
+    perfil_p="$here/../salidas/vision/sesion_cw/perfil.yaml"; vel=15; viaje=""; ensayo=0; plc=(); prev=""
     for a in "$@"; do
-      [[ "$prev" == --perfil ]] && perfil_p="$a"; [[ "$prev" == --velocidad ]] && vel="$a"
+      [[ "$prev" == --perfil ]] && perfil_p="$a"; [[ "$prev" == --velocidad ]] && vel="$a"; [[ "$prev" == --velocidad-viaje ]] && viaje="$a"
       [[ "$a" == --ensayo ]] && ensayo=1; [[ "$a" == --plc ]] && plc=(--plc); prev="$a"
     done
+    [[ -n "$viaje" ]] || viaje=$(( vel * 2 > 30 ? 30 : vel * 2 ))      # por el aire, el doble (máximo 30)
     export PYTHONDONTWRITEBYTECODE=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     py="${ROS_PY312:-$HOME/ros_py312/bin/python}"
@@ -608,12 +609,12 @@ case "$cmd" in
     fi
     echo "=================== PRESENTACIÓN: modo AUTOMÁTICO ==================="
     echo " El robot se moverá SOLO (sin «si»): verificación, agarre, recipiente y vuelta al reposo, caja tras caja."
-    echo " Siguen activas todas las comprobaciones; ante cualquier fallo se DETIENE. Velocidad $vel %."
+    echo " Siguen activas todas las comprobaciones; ante cualquier fallo se DETIENE. Velocidad $vel % cerca de la caja, $viaje % por el aire."
     echo " Antes de seguir: llave en AUTO, Motors ON, la CW VACÍA y NADIE dentro del alcance del brazo."
     echo " Parar el robot: Stop o paro de emergencia (Ctrl-C en la PC NO lo detiene)."
     read -r -p " Escribe AUTO para empezar: " r
     [[ "$r" == AUTO ]] || { echo "Cancelado."; exit 1; }
-    exec "$py" -m irb120_vision.mover_cola --perfil "$perfil_p" --modulo v4 --velocidad "$vel" --presentacion "${plc[@]}" ;;
+    exec "$py" -m irb120_vision.mover_cola --perfil "$perfil_p" --modulo v4 --velocidad "$vel" --velocidad-viaje "$viaje" --presentacion "${plc[@]}" ;;
   vision-inicio)
     # 15/12: UN comando para arrancar la cámara: revisa red, cámara y ArUco y decide entre vision-preparar (sin robot) y
     # vision-recalibrar (con la cola abierta). Ver irb120_vision/inicio_vision.py.

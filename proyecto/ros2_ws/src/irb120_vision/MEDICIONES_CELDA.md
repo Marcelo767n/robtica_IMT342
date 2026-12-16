@@ -605,3 +605,8 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   a Z 419,6, con un «si» por etapa. **No llegó al recipiente:** el operador pulsó Stop en el viaje (punta en X 489 · Y −223 · Z 426, fondo de la caja
   ~Z 351) porque casi choca con un motor. Desde entonces: `recipiente.z_viaje_mm: 560` (sube recta, viaja alto y recién ahí baja; mínimo 500 o rechaza) y
   `agarre.profundidad_mm: 40` (antes 25: la agarraba muy arriba). Las dos solo en cálculo; PENDIENTE probarlas en la mesa y medir la altura del motor.
+- **15/12 noche, ciclo rápido sin permisos (solo simulación):** subir, viajar y bajar al recipiente con la MUÑECA QUIETA (a Z 560 la pinza queda a ~89°);
+  `ciclo_demo.aligerar` quita paradas si ir directo se aparta <= 1 mm junto a la caja o <= 6 mm por el aire: 62 → 22 órdenes; `--velocidad-viaje`
+  (30 %) en los tramos por el aire. Estimado con los tiempos de la calibración (~1,5 s fijos por orden): 180 → 69 s por caja, 59 s hasta salir del
+  recipiente (T_Retiro del PLC 99,999 s). El automático lee la pinza real (DO7) y **no empieza si el brazo no está en cero**. Con el PLC simulado: negras
+  retiradas y blancas sin mover, 0 fallas. La ubicación por ArUco coincide a 0,2 mm con la calibración de las 19:33. PENDIENTE: mesa.
