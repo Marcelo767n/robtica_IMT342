@@ -421,6 +421,8 @@ class Control:
     # ---------- despacho ----------
     def get(self, ruta, q):
         try:
+            if ruta == 'celda/correccion':
+                return self.correccion()
             if ruta == 'token':
                 return _json(200, {'token': self.nuevo_token()})
             if ruta == 'estado':
@@ -451,15 +453,36 @@ class Control:
         if vel not in (10, 15, 20):
             raise ErrorServicio('velocidad: 10, 15 o 20 %')
         plc = cuerpo.get('plc') is True
+        calibrar = cuerpo.get('calibrar') is True
         items, puede = PW.verificar(self, clave, confirmo, plc)
         if accion == 'verificar':
             return _ok('Todo listo para iniciar.' if puede else 'Hay puntos por resolver (en rojo).', items=items, puede=puede)
         if accion == 'iniciar':
             if not puede:
                 return _json(409, {'ok': False, 'mensaje': 'No se inicia: resuelve los puntos en rojo.', 'items': items, 'puede': False})
-            msg = self.servicios.iniciar('presentacion', [f'v{vel}'] + (['plc'] if plc else []), entrada=clave)
+            msg = self.servicios.iniciar('presentacion', [f'v{vel}'] + (['plc'] if plc else []) + (['calibrar'] if calibrar else []),
+                                         entrada=clave)
             return _ok('INICIADO: ' + msg, items=items, puede=True)
         return _err(404, 'acción desconocida')
+
+    def correccion(self, cuerpo=None):
+        """15/12 22:30: corrección fina del agarre (mm, mirando de frente al brazo). Sin cuerpo: solo la lee. No mueve nada:
+        vale desde la caja siguiente."""
+        from irb120_vision import correccion as K
+        carpeta = self.sesion
+        if cuerpo:
+            if cuerpo.get('cero') is True:
+                K.guardar(carpeta, 0., 0.)
+            else:
+                dx, dy = cuerpo.get('dx', 0), cuerpo.get('dy', 0)
+                if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (dx, dy)):
+                    raise ErrorServicio('dx y dy tienen que ser números (mm)')
+                try:
+                    K.ajustar(carpeta, float(dx), float(dy))
+                except ValueError as e:
+                    raise ErrorServicio(str(e))
+        x, y = K.leer(carpeta)
+        return _ok(f'Corrección: {K.texto(x, y)} (vale desde la caja siguiente)', x_mm=x, y_mm=y, maximo_mm=K.MAX_MM)
 
     def post(self, ruta, cuerpo):
         try:
@@ -482,6 +505,8 @@ class Control:
                 return _err(404, 'acción desconocida')
             if ruta.startswith('presentacion/'):
                 return self.presentacion(ruta.split('/', 1)[1], cuerpo)
+            if ruta == 'celda/correccion':
+                return self.correccion(cuerpo)
             if ruta == 'vision/recalibrar_aruco':
                 return self._post_vision('/recalibrar_aruco')
             if ruta == 'vision/fondo_cw':

@@ -662,3 +662,8 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   límite calculado es **Y ≈ 100** (Y 99 pasa, Y 102 no, X 520–545). La entrada de costado (dedos a lo largo de la cinta) agarra, pero desde
   esa postura (J2 54, J5 99) el brazo solo sube la caja a Z ~470–520 y el viaje exige 600: no sirve sin reconfigurar la muñeca con la caja
   colgando (no probado). El rechazo ahora dice la Y de la caja y el límite. PENDIENTE (mesa/celda): que la caja pare en Y <= 100 (guía de la cinta).
+- **15/12 22:30, panel (usuario: «todo desde el HTML, intuitivo» y «se va un poco a la derecha mirando de frente al brazo»):** la tarjeta de INICIAR
+  pasa a tres pasos (Preparar · Elegir cómo: velocidad, cámara con ArUco o calibración completa con el brazo, conectar con el PLC · Iniciar con la
+  contraseña), con indicadores en vivo de Cámara, Robot, PLC y Caja. **Corrección del agarre** con flechas, mirando DE FRENTE al brazo
+  (`sesion_cw/correccion_agarre.yaml`, ±15 mm, se suma a la posición medida antes de planear y de los frenos). Queda en 0: el corrimiento no se midió;
+  ajustarlo tras ver una caja. `presentacion --calibrar-robot` = calibración completa (sin ArUco). PENDIENTE: probar en la mesa.

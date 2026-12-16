@@ -32,8 +32,9 @@ def _vista_lista(espera_s=25.):
     return False
 
 
-def ubicar_camara(perfil, base, imprimir=print):
-    """→ 'aruco' | 'robot' | None. ArUco primero; si no, calibración rápida con el robot (necesita la cola en marcha)."""
+def ubicar_camara(perfil, base, imprimir=print, con_robot=False):
+    """→ 'aruco' | 'robot' | None. ArUco primero; si no, calibración rápida con el robot (necesita la cola en marcha).
+    15/12 22:30: `con_robot` (panel: «Calibración completa con el brazo») salta los ArUco y calibra con el brazo."""
     from irb120_vision import aruco_cw as A
     from irb120_vision import inicio_vision as I
     from irb120_vision import recalibrar_camara as R
@@ -59,7 +60,9 @@ def ubicar_camara(perfil, base, imprimir=print):
         cam.cerrar()
     rev = I.revisar_aruco(cuadros, registrados)
     imprimir(f'[presentación] ArUco vistos {sorted(rev["vistos"])}, registrados a la vista {rev["registrados_vistos"]}')
-    if len(rev['registrados_vistos']) >= 3:
+    if con_robot:
+        imprimir('[presentación] calibración COMPLETA con el brazo (pedida desde el panel)')
+    elif len(rev['registrados_vistos']) >= 3:
         cal_antes = base / 'cinta_base.yaml'
         copia = base / 'cinta_base_antes_presentacion.yaml'
         copia.write_bytes(cal_antes.read_bytes())
@@ -71,7 +74,8 @@ def ubicar_camara(perfil, base, imprimir=print):
             return 'aruco'
         imprimir('[presentación] los ArUco no bastaron: ' + (r.stdout + r.stderr).strip().splitlines()[-1])
     imprimir('[presentación] calibración RÁPIDA con el robot (~1,5 min; la CW tiene que estar vacía)...')
-    rc = R.main(['--perfil', str(perfil), '--rapida', '--sin-confirmar', '--sin-comprobar-vacia'], imprimir=imprimir)
+    rc = R.main(['--perfil', str(perfil)] + ([] if con_robot else ['--rapida']) + ['--sin-confirmar', '--sin-comprobar-vacia'],
+                imprimir=imprimir)
     if rc != 0:
         imprimir('[presentación] la calibración con el robot FALLÓ: no se sigue (revisa calib_robot_resultado.png).')
         return None
@@ -150,7 +154,8 @@ def tomar_fondo(imprimir=print, intentos=30, espera_s=0.5, carpeta=None, parar=l
     return False
 
 
-def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=False, pose_fija=None, plc=False, pinza_vacia=False):
+def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=False, pose_fija=None, plc=False, pinza_vacia=False,
+              calibrar_robot=False):
     perfil, base = Path(perfil), Path(carpeta)
     motivo = ciclo_demo.revisar_inicio(base, parar=parar)      # 15/12: antes que nada (la calibración rápida también mueve el brazo)
     if motivo:
@@ -177,7 +182,7 @@ def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=
         imprimir('[presentación] ENSAYO: sin cámara; caja fija.')
         leer = lambda: (tuple(pose_fija or (531., 96., 2.7)), 'pose fija (ensayo)')
     else:
-        if ubicar_camara(perfil, base, imprimir) is None or arrancar_vista(perfil, base, imprimir) is None:
+        if ubicar_camara(perfil, base, imprimir, con_robot=calibrar_robot) is None or arrancar_vista(perfil, base, imprimir) is None:
             return 'sin_camara'
         tomar_fondo(imprimir, carpeta=base, parar=parar)
         leer = ciclo_demo.pose_vision

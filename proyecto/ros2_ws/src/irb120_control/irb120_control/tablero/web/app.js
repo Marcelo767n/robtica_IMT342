@@ -469,7 +469,7 @@
   function pintar(est) {
     Tablero.estado = est;
     $('marca-demo').hidden = !est.demo;
-    $('subtitulo').textContent = 'Centro de control · no mueve el robot · ' + (est.demo ? 'demostración' : est.modo === 'real' ? 'mesa real' : 'celda simulada') + (est.ros && est.ros.activo === false && !est.demo ? ' · sin ROS' : '');
+    $('subtitulo').textContent = 'Centro de control · solo INICIAR mueve el robot · ' + (est.demo ? 'demostración' : est.modo === 'real' ? 'mesa real' : 'celda simulada') + (est.ros && est.ros.activo === false && !est.demo ? ' · sin ROS' : '');
     pintarPildoras(est.pildoras || []);
     ingerir(est);
     const v = vistas.get(actual);

@@ -59,6 +59,16 @@
 .ct-inicio .lista .ok::before { content: '✔'; color: var(--ok); } .ct-inicio .lista .aviso::before { content: '!'; color: var(--aviso); font-weight: 700; }
 .ct-inicio .lista .error::before { content: '✘'; color: var(--error); }
 .ct-inicio pre.reg { max-height: 300px; }
+.ct-pasos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.ct-paso { border: 1px solid var(--borde); border-radius: var(--radio-s); padding: 10px 12px; background: var(--sup2); display: grid; gap: 8px; align-content: start; }
+.ct-paso h4 { margin: 0; font: 600 14px var(--sans, inherit); } .ct-paso h4 b { display: inline-block; width: 22px; height: 22px; border-radius: 11px; background: var(--acento); color: #fff; text-align: center; line-height: 22px; margin-right: 6px; font-size: 12px; }
+.ct-paso p { margin: 0; font-size: 12.5px; color: var(--texto2); }
+.ct-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.ct-chip { font-size: 12.5px; padding: 3px 10px; border-radius: 12px; border: 1px solid var(--borde-f); background: var(--sup); }
+.ct-chip.ok { border-color: var(--ok); color: var(--ok); } .ct-chip.error { border-color: var(--error); color: var(--error); } .ct-chip.aviso { border-color: var(--aviso); }
+.ct-flechas { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(3, 34px); gap: 4px; justify-content: start; }
+.ct-flechas .boton { padding: 2px 4px; font-size: 12px; }
+.ct-flechas .centro { font: 12px var(--mono); display: flex; align-items: center; justify-content: center; text-align: center; color: var(--texto2); }
 `;
   function iniciar() {
     const T = window.Tablero;
@@ -352,16 +362,30 @@
     /* ---------- INICIAR (16/12): verifica todo y lanza la presentación automática ---------- */
     function montarInicio() {
       const c = el('section', 'ct-inicio'); c.id = 'ct-inicio';
-      c.append(el('h3', '', 'Celda automática: INICIAR'));
-      c.append(el('p', 'sub', 'Verifica red, robot (RWS: módulo, AUTO, motores, RAPID), PLC, cámara y procesos; si todo está bien lanza el ciclo: '
-        + 'cámara con ArUco (o calibración rápida), vista CW, fondo y caja → recipiente SIN «si». El robot se mueve SOLO. '
-        + 'Parar el robot: Stop o paro de emergencia.'));
-      const f = el('div', 'fila');
+      c.append(el('h3', '', 'Celda automática'));
+      c.append(el('p', 'sub', 'Tres pasos. Al pulsar INICIAR se verifica todo (red, robot, PLC, cámara) y la celda arranca sola: ubica la cámara, '
+        + 'toma el fondo con la CW vacía y retira cada caja negra al recipiente. Parar el robot: Stop o paro de emergencia.'));
+      R.chips = el('div', 'ct-chips'); R.chip = {};
+      for (const [k, t] of [['camara', 'Cámara'], ['robot', 'Robot'], ['plc', 'PLC'], ['caja', 'Caja']]) { R.chip[k] = el('span', 'ct-chip', t + ': —'); R.chip[k].dataset.t = t; R.chips.append(R.chip[k]); }
+      c.append(R.chips);
+      const pasos = el('div', 'ct-pasos');
+      // Paso 1: preparación
+      const p1 = el('div', 'ct-paso'); p1.append(el('h4'), el('p', '', 'Brazo en cero, pinza abierta y vacía, CW VACÍA, llave en AUTO y motores ON. Nadie dentro del alcance.'));
+      p1.firstChild.innerHTML = '<b>1</b>Preparar';
+      const l = el('label', 'op'); R.conf = document.createElement('input'); R.conf.type = 'checkbox'; l.append(R.conf, document.createTextNode('Listo: CW vacía y nadie dentro del alcance'));
+      p1.append(l);
+      // Paso 2: opciones
+      const p2 = el('div', 'ct-paso'); p2.append(el('h4')); p2.firstChild.innerHTML = '<b>2</b>Elegir cómo';
+      R.vel = document.createElement('select'); for (const v of [10, 15, 20]) { const o = el('option', '', 'velocidad ' + v + ' % (bajada y agarre 5 %)'); o.value = v; R.vel.append(o); }
+      R.cal = document.createElement('select');
+      for (const [v, t] of [['aruco', 'Cámara: ubicar con ArUco (rápido)'], ['robot', 'Cámara: calibración completa con el brazo (~4 min)']]) { const o = el('option', '', t); o.value = v; R.cal.append(o); }
+      const lp = el('label', 'op'); R.plc = document.createElement('input'); R.plc.type = 'checkbox'; lp.append(R.plc, document.createTextNode('Conectar con el PLC (el PLC avisa la caja detenida)'));
+      p2.append(R.vel, R.cal, lp, el('p', '', 'Con PLC: HMI en AUTO, modo NORMAL (Modo_Ciclico = FALSE) y selector del FlexPendant al 100 %.'));
+      // Paso 3: contraseña e INICIAR
+      const p3 = el('div', 'ct-paso'); p3.append(el('h4')); p3.firstChild.innerHTML = '<b>3</b>Iniciar';
       R.clave = document.createElement('input'); R.clave.type = 'password'; R.clave.placeholder = 'contraseña RWS (no se guarda)'; R.clave.autocomplete = 'off';
-      R.vel = document.createElement('select'); for (const v of [10, 15, 20]) { const o = el('option', '', 'velocidad ' + v + ' %'); o.value = v; R.vel.append(o); }
-      const l = el('label', 'op'); R.conf = document.createElement('input'); R.conf.type = 'checkbox'; l.append(R.conf, document.createTextNode('CW vacía y nadie dentro del alcance del brazo'));
-      const lp = el('label', 'op'); R.plc = document.createElement('input'); R.plc.type = 'checkbox'; lp.append(R.plc, document.createTextNode('con PLC (el PLC avisa la caja detenida)'));
-      f.append(R.clave, R.vel, l, lp); c.append(f);
+      p3.append(R.clave, el('p', '', 'Si RAPID estaba parado: pulsa «Iniciar» en el FlexPendant cuando lo pida.'));
+      pasos.append(p1, p2, p3); c.append(pasos);
       const b = el('div', 'fila');
       R.bVer = boton('Verificar', () => presentacion('verificar'));
       R.bIni = boton('INICIAR', () => presentacion('iniciar'), 'grande ir');
@@ -369,12 +393,57 @@
       R.estadoIni = el('span', 'nota', '');
       b.append(R.bVer, R.bIni, R.bDet, R.estadoIni); c.append(b);
       R.lista = el('div', 'lista'); c.append(R.lista);
+      c.append(montarCorreccion());
       const d = el('details'); d.open = true; d.append(el('summary', '', 'Lo que hace (en vivo)')); R.regIni = el('pre', 'reg'); d.append(R.regIni); c.append(d);
       R.sigIni = 0;
       return c;
     }
+    /* ---------- Corrección del agarre (15/12 22:30): flechas mirando DE FRENTE al brazo ---------- */
+    function montarCorreccion() {
+      const d = el('div', 'ct-paso');
+      d.append(el('h4', '', 'Corrección de la posición del agarre'));
+      d.append(el('p', '', 'Si la pinza llega corrida respecto de la caja, muévela con las flechas tal como la ves DE FRENTE al brazo. '
+        + 'Ejemplo: queda 2 mm a la derecha → pulsa «◀ 1» dos veces. Vale desde la caja siguiente; no mueve el robot.'));
+      const g = el('div', 'ct-flechas');
+      const paso = (dx, dy, t) => boton(t, () => corregir({ dx, dy }));
+      R.corrTxt = el('div', 'centro', '—');
+      g.append(el('span'), paso(1, 0, '▲ lejos 1'), el('span'),
+        paso(0, -1, '◀ 1'), R.corrTxt, paso(0, 1, '1 ▶'),
+        el('span'), paso(-1, 0, '▼ cerca 1'), boton('poner en 0', () => { if (window.confirm('¿Borrar la corrección?')) corregir({ cero: true }); }));
+      d.append(g);
+      leer('celda/correccion').then(pintarCorreccion).catch(() => {});
+      return d;
+    }
+    function pintarCorreccion(j) {
+      if (!j || typeof j.y_mm !== 'number') return;
+      const y = j.y_mm, x = j.x_mm;
+      R.corrTxt.textContent = (y ? Math.abs(y) + ' mm ' + (y > 0 ? 'der.' : 'izq.') : 'Y 0') + '\n' + (x ? Math.abs(x) + ' mm ' + (x > 0 ? 'lejos' : 'cerca') : 'X 0');
+      R.corrTxt.style.whiteSpace = 'pre';
+    }
+    async function corregir(cuerpo) {
+      const j = await accion('celda/correccion', cuerpo, null, 'Guardando la corrección…');
+      pintarCorreccion(j);
+    }
+    function pintarChips(lineas) {
+      const pon = (k, txt, cls) => { R.chip[k].textContent = R.chip[k].dataset.t + ': ' + txt; R.chip[k].className = 'ct-chip ' + (cls || ''); };
+      for (const x of lineas) {
+        if (/cámara ubicada|cámara calibrada con el robot/.test(x)) pon('camara', 'ubicada ✔', 'ok');
+        else if (/CÁMARA NO CONECTADA|calibración con el robot FALLÓ|vista CW no arrancó/.test(x)) pon('camara', 'falla', 'error');
+        else if (/calibración (RÁPIDA|COMPLETA)/.test(x)) pon('camara', 'calibrando con el brazo…', 'aviso');
+        if (/ServidorPC ACTIVO|brazo en el reposo ✔/.test(x)) pon('robot', 'listo ✔', 'ok');
+        else if (/EL ROBOT SE MUEVE/.test(x)) pon('robot', 'moviéndose', 'aviso');
+        else if (/NO EMPIEZA|DETENIDO|no llegó/.test(x)) pon('robot', 'detenido', 'error');
+        if (/enlace con el PLC ACTIVO/.test(x)) pon('plc', 'enlazado ✔', 'ok');
+        else if (/enlace con el PLC SIN ENLACE/.test(x)) pon('plc', 'esperando al PLC…', 'aviso');
+        else if (/MODO CÍCLICO/.test(x)) pon('plc', 'en MODO CÍCLICO: no retira', 'error');
+        let m;
+        if ((m = x.match(/resultado «(\w+)»/))) pon('caja', m[1], m[1] === 'negro' ? 'ok' : '');
+        else if (/EN EL RECIPIENTE|caja soltada/.test(x)) pon('caja', 'en el recipiente ✔', 'ok');
+        else if (/\bFALLA\b|fallo:/.test(x)) pon('caja', 'falla (ver abajo)', 'error');
+      }
+    }
     async function presentacion(acc) {
-      const cuerpo = { clave: R.clave.value, velocidad: Number(R.vel.value), confirmo: R.conf.checked, plc: R.plc.checked };
+      const cuerpo = { clave: R.clave.value, velocidad: Number(R.vel.value), confirmo: R.conf.checked, plc: R.plc.checked, calibrar: R.cal.value === 'robot' };
       let conf = null;
       if (acc === 'iniciar') conf = '¿INICIAR la celda automática?\n\nEl robot se moverá SOLO, caja tras caja, a ' + R.vel.value + ' %.\nTen la mano en el Stop.';
       if (acc === 'detener') conf = '¿Detener el programa? (El tramo en curso termina; para el robot al instante: Stop.)';
@@ -399,6 +468,7 @@
         const j = await leer('registro?id=presentacion&desde=' + R.sigIni);
         const utiles = j.lineas.filter((x) => /\[ciclo\]|\[plc\]|\[presentaci|AUTOM|FALTA|ERROR|RECHAZ|no lleg|LLEGADA: punta|Contrase|ServidorPC|Iniciar|calNN|^cal\d|Stop/.test(x));
         if (utiles.length) { R.regIni.textContent += (R.regIni.textContent ? '\n' : '') + utiles.join('\n'); R.regIni.scrollTop = R.regIni.scrollHeight; }
+        pintarChips(j.lineas);
         R.sigIni = j.siguiente;
       } catch (e) { /* se reintenta */ }
     }

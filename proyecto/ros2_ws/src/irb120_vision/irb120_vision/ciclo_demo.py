@@ -379,6 +379,10 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
         if motivo:
             return 'fallo', motivo
     x, y, yaw = pose
+    from irb120_vision import correccion as K
+    x, y, (cx, cy) = K.aplicar(carpeta, x, y)       # 15/12 22:30: corrección fina guardada desde el panel
+    if cx or cy:
+        imprimir(f'[ciclo] corrección del agarre: {K.texto(cx, cy)} (mirando de frente al brazo) → X {x:.1f} Y {y:.1f}')
     base = ['--x', f'{x:.1f}', '--y', f'{y:.1f}', '--yaw', f'{yaw:.1f}', '--perfil', str(perfil), '--desde-ultima']
     try:
         verif, _ = generar(base + ['--aprox-mm', '60', '--solo-aprox'])
