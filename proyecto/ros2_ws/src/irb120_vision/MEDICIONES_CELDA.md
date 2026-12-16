@@ -714,3 +714,12 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **Agarre junto al pistón** (cálculo): 210 de 210 combinaciones X 515–590 · Y 115–150 · giro ±40° libran el pistón a 60 o 32 mm.
 - **Celda en ROS 2** (`docs/CELDA_ROS2.md`), solo simulada: 10 cajas seguidas con el PLC simulado por TCP, 0 cortes. Tiempo estimado por caja ~60 s
   (15/30/5 %) o ~50 s (`--rapido`, 20/45/8 %); el último real fue 76 s. PENDIENTE: todo con el robot real, incluido el autocentrado.
+- **16/12 03:13–03:52, celda ROS 2 con robot, cámara y PLC reales:** blanco y no seguro bien (confirmado por el usuario). Negra: 4 intentos frenados sin bajar
+  por comprobaciones falsas, corregidas con fotos de la mesa (medida con una marca pegada al borde → cuadrado de 50 × 50 encajado en la tapa, 100/100 cuadros;
+  dedos a 75° → `dedos_imagen.py`, apertura real 10,4 mm; lazo de centrado que medía un desvío fijo). Pistón encontrado girado y 10 mm más adentro:
+  ahora se mide en cada arranque.
+- **03:43, primera bajada:** centrada a 0,1 mm, pero a 32 mm bajo la tapa el agarre quedó flojo (usuario: «casi la agarraste, baja 1 o 1,5 cm más»); el reintento
+  automático funcionó. Total 130 s hasta soltar: pasa de los 99,999 s de T_Retiro.
+- **03:50–03:52, CICLO COMPLETO al primer intento:** caja contra el pistón (X 537,9 · Y 144,4 · giro 7,8°) → centrado 0,1 mm → apartada 16 mm → agarre a Z 348
+  (47 mm bajo la tapa) → recipiente → soltada a los **82 s** → `RB_RetiroCompleto` → cero en 6 s. La cámara ya no vio la caja en la CW al terminar.
+  PENDIENTE: que el operador confirme que cayó dentro del recipiente; repetir con tres cajas seguidas; medir la altura de la varilla.
