@@ -422,7 +422,11 @@
         el('span'), paso(-1, 0, '▼ cerca 1'), boton('poner en 0', () => { if (window.confirm('¿Borrar la corrección?')) corregir({ cero: true }); }));
       const g5 = el('div', 'ct-acciones');      // 16/12: pasos de 5 mm (la cámara movida pedía más de 15 mm)
       g5.append(paso(0, -5, '◀◀ 5 mm'), paso(0, 5, '5 mm ▶▶'), paso(5, 0, '▲▲ lejos 5'), paso(-5, 0, '▼▼ cerca 5'));
-      d.append(g, g5, aa, R.ajEstado);
+      const gp = el('div', 'ct-acciones');      // 16/12: cuánto bajan los dedos bajo la tapa al agarrar
+      R.profTxt = el('span', 'dato', 'profundidad —');
+      gp.append(boton('▼ Agarrar más abajo 5 mm', () => corregir({ profundidad: 5 })), boton('▲ Más arriba 5 mm', () => corregir({ profundidad: -5 })), R.profTxt,
+        boton('Guardar ajustes 💾', () => corregir({ guardar: true }), 'principal'));
+      d.append(g, g5, gp, aa, R.ajEstado);
       leer('celda/correccion').then(pintarCorreccion).catch(() => {});
       return d;
     }
@@ -431,6 +435,7 @@
       const y = j.y_mm, x = j.x_mm;
       R.corrTxt.textContent = (y ? Math.abs(y) + ' mm ' + (y > 0 ? 'der.' : 'izq.') : 'Y 0') + '\n' + (x ? Math.abs(x) + ' mm ' + (x > 0 ? 'lejos' : 'cerca') : 'X 0');
       R.corrTxt.style.whiteSpace = 'pre';
+      if (typeof j.profundidad_mm === 'number') R.profTxt.textContent = 'los dedos cierran ' + j.profundidad_mm + ' mm bajo la tapa';
     }
     async function corregir(cuerpo) {
       const j = await accion('celda/correccion', cuerpo, null, 'Guardando la corrección…');

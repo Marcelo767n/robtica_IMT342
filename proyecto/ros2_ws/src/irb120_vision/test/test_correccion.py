@@ -33,5 +33,15 @@ class Correccion(unittest.TestCase):
         self.assertEqual(K.leer(self.d), (0., 0.))
 
 
+    def test_profundidad(self):
+        self.assertIsNone(K.leer_profundidad(self.d))
+        K.ajustar(self.d, dy=-3)
+        self.assertEqual(K.guardar_profundidad(self.d, 45), 45.)
+        self.assertEqual(K.leer(self.d), (0., -3.))          # la corrección se conserva
+        K.ajustar(self.d, dx=2)
+        self.assertEqual(K.leer_profundidad(self.d), 45.)    # y la profundidad también
+        self.assertEqual(K.guardar_profundidad(self.d, 99), K.PROF_MAX_MM)
+
+
 if __name__ == '__main__':
     unittest.main()

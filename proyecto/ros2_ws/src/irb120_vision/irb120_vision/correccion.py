@@ -14,6 +14,30 @@ MAX_MM = 80.          # 16/12: con la cámara movida hizo falta más de 15 (se v
 PASO_MAX_MM = 10.
 
 
+PROF_MIN_MM, PROF_MAX_MM = 20., 55.    # profundidad del agarre bajo la tapa (perfil: 40)
+
+
+def leer_profundidad(carpeta):
+    """Profundidad del agarre guardada desde el panel (mm bajo la tapa) o None (la del perfil)."""
+    try:
+        d = yaml.safe_load((Path(carpeta) / NOMBRE).read_text(encoding='utf-8')) or {}
+        v = d.get('profundidad_mm')
+        return None if v is None else max(PROF_MIN_MM, min(PROF_MAX_MM, float(v)))
+    except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError):
+        return None
+
+
+def guardar_profundidad(carpeta, valor):
+    d = {}
+    try:
+        d = yaml.safe_load((Path(carpeta) / NOMBRE).read_text(encoding='utf-8')) or {}
+    except (OSError, yaml.YAMLError):
+        pass
+    x, y = float(d.get('x_mm', 0.)), float(d.get('y_mm', 0.))
+    guardar(carpeta, x, y, profundidad=max(PROF_MIN_MM, min(PROF_MAX_MM, float(valor))))
+    return leer_profundidad(carpeta)
+
+
 def leer(carpeta):
     """→ (x_mm, y_mm); (0, 0) si no hay archivo o es inválido."""
     try:
@@ -26,12 +50,18 @@ def leer(carpeta):
     return x, y
 
 
-def guardar(carpeta, x, y):
+def guardar(carpeta, x, y, profundidad=None):
     x, y = round(max(-MAX_MM, min(MAX_MM, float(x))), 1), round(max(-MAX_MM, min(MAX_MM, float(y))), 1)
+    if profundidad is None:
+        profundidad = leer_profundidad(carpeta)
+    d = {'x_mm': x, 'y_mm': y}
+    if profundidad is not None:
+        d['profundidad_mm'] = round(float(profundidad), 1)
     (Path(carpeta) / NOMBRE).write_text(
         '# Corrección del agarre (mm, base_link) que se suma a la posición medida por la cámara. Ver irb120_vision/correccion.py\n'
         '# Mirando de frente al brazo: +y = derecha, -y = izquierda, +x = alejándose del brazo, -x = hacia el brazo\n'
-        + yaml.safe_dump({'x_mm': x, 'y_mm': y}, sort_keys=False), encoding='utf-8')
+        '# profundidad_mm: cuánto bajo la tapa cierran los dedos (si falta, la del perfil)\n'
+        + yaml.safe_dump(d, sort_keys=False), encoding='utf-8')
     return x, y
 
 

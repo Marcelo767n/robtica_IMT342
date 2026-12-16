@@ -692,3 +692,10 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   búsqueda de focal desde 300 px; sin ArUco suficientes se hace la calibración COMPLETA, no la rápida. Registro de ArUco malo apartado.
   Con el registro bueno (0, 3, 5) y K 695 la caja sale NEGRO 10/10 pero mide 67 × 55 mm (escala floja con 3 marcadores): no se mueve.
   PENDIENTE: calibración COMPLETA con el brazo (27 posturas) desde el panel.
+- **16/12 00:35–01:10, ajuste y primer agarre con la cámara nueva:** la calibración COMPLETA (27 posturas, f 505, 1,7 mm) igual deja todo
+  corrido 3–5 cm y la caja mide 47 × 43: `calib_robot.detectar_puntas_pinza` toma como punta el píxel MÁS A LA IZQUIERDA de cada dedo, lo que
+  valía con la cámara de ayer; ahora los dedos se ven en diagonal (en cal14 ni ve los dos). PENDIENTE: punta = extremo a lo largo del dedo.
+  Con el ajuste en alto el operador centró la pinza (corrección hasta 50 mm). «Agarrar esta caja»: ciclo completo, pero bajó solo a Z 365
+  (30 mm bajo la tapa) porque la regla del pistón saltó (caja en Y 127 en las coordenadas de hoy) y la caja quedó en la CW. Los ArUco comunes
+  con ayer (3 y 5) aparecen girados +2,2° / +2,9° alrededor de la base: las coordenadas del robot pueden haber cambiado («el brazo se
+  recalibró»); zonas prohibidas y recipiente siguen en las de ayer. Nuevo: profundidad del agarre ajustable (20–55 mm) y «Guardar ajustes».

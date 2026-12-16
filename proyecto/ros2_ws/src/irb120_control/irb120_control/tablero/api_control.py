@@ -475,6 +475,19 @@ class Control:
         if cuerpo:
             if cuerpo.get('cero') is True:
                 K.guardar(carpeta, 0., 0.)
+            elif 'profundidad' in cuerpo:            # 16/12: cambio de la profundidad del agarre (±5 mm)
+                d = cuerpo.get('profundidad')
+                if not isinstance(d, (int, float)) or isinstance(d, bool) or abs(d) > 10:
+                    raise ErrorServicio('profundidad: un cambio de hasta ±10 mm')
+                actual = K.leer_profundidad(carpeta) or 40.
+                K.guardar_profundidad(carpeta, actual + float(d))
+            elif cuerpo.get('guardar') is True:       # copia con fecha de los ajustes de esta sesión
+                import shutil, time as _t
+                destino = carpeta / f'correccion_agarre_guardada_{_t.strftime("%Y%m%d_%H%M%S")}.yaml'
+                shutil.copy2(carpeta / K.NOMBRE, destino)
+                x, y = K.leer(carpeta)
+                return _ok(f'Ajustes GUARDADOS ({K.texto(x, y)}, profundidad {K.leer_profundidad(carpeta) or 40:g} mm): {destino.name}',
+                           x_mm=x, y_mm=y, profundidad_mm=K.leer_profundidad(carpeta) or 40., maximo_mm=K.MAX_MM)
             else:
                 dx, dy = cuerpo.get('dx', 0), cuerpo.get('dy', 0)
                 if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (dx, dy)):
@@ -484,7 +497,9 @@ class Control:
                 except ValueError as e:
                     raise ErrorServicio(str(e))
         x, y = K.leer(carpeta)
-        return _ok(f'Corrección: {K.texto(x, y)} (vale desde la caja siguiente)', x_mm=x, y_mm=y, maximo_mm=K.MAX_MM)
+        prof = K.leer_profundidad(carpeta) or 40.
+        return _ok(f'Corrección: {K.texto(x, y)}, profundidad {prof:g} mm (vale desde la caja siguiente)', x_mm=x, y_mm=y,
+                   profundidad_mm=prof, maximo_mm=K.MAX_MM)
 
     def post(self, ruta, cuerpo):
         try:

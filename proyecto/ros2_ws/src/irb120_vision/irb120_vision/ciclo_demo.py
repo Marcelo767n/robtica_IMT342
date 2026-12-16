@@ -394,7 +394,11 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     q_ini = ultima_postura(ruta_res)[2]
     # 15/12 22:55: pistón medido (cabeza Z 305–345). Si a la profundidad del perfil el dedo de ese lado baja junto a la cabeza,
     # se agarra más arriba (PROFUNDIDAD_JUNTO_PISTON): el dedo pasa por encima. Todo ANTES de mover nada.
-    for extra in ([], ['--profundidad-mm', f'{PROFUNDIDAD_JUNTO_PISTON:g}']):
+    prof = K.leer_profundidad(carpeta)          # 16/12 01:10: la del panel (si se guardó), si no la del perfil
+    primera = [] if prof is None else ['--profundidad-mm', f'{prof:g}']
+    if prof is not None:
+        imprimir(f'[ciclo] profundidad del agarre: {prof:g} mm bajo la tapa (guardada desde el panel)')
+    for extra in (primera, ['--profundidad-mm', f'{min(PROFUNDIDAD_JUNTO_PISTON, prof or 99):g}']):
         base = base0 + extra
         try:
             verif, _ = generar(base + ['--aprox-mm', '60', '--solo-aprox'])
@@ -408,7 +412,7 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
             motivo = f'no se pudo comprobar el agarre antes de mover: {exc}'
         if not (motivo and 'pistón' in motivo):
             break
-    if extra and not motivo:
+    if extra is not primera and not motivo:
         imprimir(f'[ciclo] caja junto al pistón (Y {y:.1f}): se agarra a {PROFUNDIDAD_JUNTO_PISTON:g} mm bajo la tapa para pasar por encima')
     verif[0]['nota'] = 'ETAPA «verificar»: ' + verif[0].get('nota', '') + ' — mira que quede CENTRADA sobre la caja'
     if motivo and 'pistón' in motivo:
