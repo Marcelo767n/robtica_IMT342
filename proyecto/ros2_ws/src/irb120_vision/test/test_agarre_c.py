@@ -120,6 +120,13 @@ class Giro75(unittest.TestCase):
 
 
 class Varilla(unittest.TestCase):
+    def setUp(self):              # geometría con la varilla del 15/12; la posición real cambia al recalibrar
+        from unittest import mock
+        for n, v in (('VARILLA_A_MM', (435., -220.)), ('VARILLA_B_MM', (448., 144.))):
+            p = mock.patch.object(V, n, v)
+            p.start()
+            self.addCleanup(p.stop)
+
     def test_distancia_a_la_caja_ancha_y_a_los_dedos(self):
         Rv = np.diag([1., -1., -1.])                                    # z de la brida hacia abajo
         x0 = 435. + 13. * 220. / 364.                                   # x de la varilla en y = 0
@@ -150,7 +157,7 @@ class Varilla(unittest.TestCase):
     def test_sin_altura_medida_con_holgura_estimada_suficiente_se_escribe_con_aviso(self):
         with tempfile.TemporaryDirectory() as d:
             cola = Path(d) / 'cola.jsonl'
-            r, msg = self._main(escribir=cola)                       # tapa a 385 (perfil): la esquina baja queda sobre los 328 estimados
+            r, msg = self._main('--profundidad-mm', '40', escribir=cola)      # tapa a 385: la esquina baja queda sobre los 328 estimados
             self.assertEqual(r, 0, msg)
             self.assertIn('ESTIMADA', msg)
             self.assertGreater(len(cola.read_text().splitlines()), 10)

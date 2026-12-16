@@ -54,12 +54,17 @@ agarre:
   # 12/12 robot real: medio de los dedos respecto del TCP (x, y de la herramienta, mm); ver MEDICIONES_CELDA.md
   # 15/12 noche: con la calibración de las 19:33 y la pinza a 75° el medio de los dedos queda corrido; medido en tres fotos en alto
   # sobre la caja (Z 455 / 410 / 400) y con él la pinza entró y agarró (19:52). Antes 1.71. Volver a medir si se recalibra o se toca la pinza.
-  desfase_dedos_mm: [-0.03, -5.4]
+  # 16/12 02:00: −5,4 compensaba la calibración con la punta mal tomada. Con la cámara buena, la foto del 15/12 19:39 a 75° da −1,4 (±1)
+  desfase_dedos_mm: [0.0, -1.4]
   # 15/12 noche, por el usuario: agarrar la caja más abajo (antes 25 mm bajo la tapa)
-  profundidad_mm: 40
+  # 16/12 02:20 (usuario: «se pudo bajar más»): 60 = borde de abajo de los dedos a 30 mm de la cinta, dedos centrados 5 mm bajo la mitad de la caja
+  profundidad_mm: 60
   # 12/12: con la caja girada, inclinar alrededor de la línea de los dedos (quedan horizontales y paralelos a las caras)
   inclinar_sobre_dedos: true
 cw:
+  # 16/12 02:20: las cajas salen hacia la derecha de la imagen (hacia la varilla, X menor en base_link): con varias cajas iguales en la CW se
+  # trabaja con la primera de la fila y las de detrás no cuentan (fila_cajas.py)
+  avance_px: [1, 0]
   # 15/12: el pistón verde que empuja las cajas no vuelve exacto a su sitio («no_seguro/area_pequena» con la CW vacía). Medido: a* = -46; la
   # cinta, el cartón y el metal están entre -6 y 2
   piston_verde_a: 25

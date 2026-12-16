@@ -133,15 +133,15 @@ def catalogo(ws=None, sesion=None, vision_url='http://127.0.0.1:8091'):
         aviso='Abre la cámara: no puede estar la visión real corriendo a la vez.')
     py = os.environ.get('ROS_PY312') or str(pathlib.Path.home() / 'ros_py312' / 'bin' / 'python')
     d['presentacion'] = Definicion(
-        'presentacion', 'Presentación automática', 'Cámara (ArUco o calibración rápida), vista CW, fondo y ciclo caja → recipiente SIN «si». '
+        'presentacion', 'Celda automática (nodos ROS 2)', 'Nodos de visión, robot, PLC y ciclo: caja → recipiente SIN «si». '
         'Se lanza con el botón INICIAR (verifica todo antes).',
-        [py, '-m', 'irb120_vision.mover_cola', '--perfil', str(perfil), '--modulo', 'v4', '--presentacion', '--clave-stdin'],
+        [brazo, 'celda-ros', '--clave-stdin'],
         grupos=('camara', 'vision', 'celda', 'robot'), robot=True, stdin=True, requisito=req_camara,
-        opciones={**{f'v{v}': (f'velocidad {v} %', ['--velocidad', str(v), '--velocidad-viaje', str(min(30, 2 * v)), '--velocidad-agarre', '5']) for v in (10, 15, 20)},
+        opciones={'v10': ('lenta: 10 %, 20 % por el aire', ['--velocidad', '10', '--velocidad-viaje', '20', '--velocidad-agarre', '5']),
+                  'v15': ('normal: 15 %, 30 % por el aire', ['--velocidad', '15', '--velocidad-viaje', '30', '--velocidad-agarre', '5']),
+                  'v20': ('rápida: 20 %, 45 % por el aire, 8 % al agarrar', ['--rapido']),
                   'plc': ('con PLC (avisa la caja detenida)', ['--plc']),
-                  'calibrar': ('calibración completa con el brazo (sin ArUco, ~4 min)', ['--calibrar-robot']),
-                  'ajuste': ('calibrar la herramienta con flechas antes de las cajas', ['--ajuste-agarre'])},
-        env={'PYTHONPATH': os.pathsep.join(str(ws / 'src' / x) for x in ('irb120_vision', 'irb120_control', 'irb120_conexion'))},
+                  'calibrar': ('calibrar la cámara con el brazo', ['--calibrar-robot'])},
         aviso='MUEVE EL ROBOT SOLO: usa el botón INICIAR de arriba.')
     return d
 

@@ -569,7 +569,7 @@ def escribir(ruta, props):
             f.write(json.dumps(p, ensure_ascii=True) + '\n')
 
 
-def anteponer_traslado(props, desde, piso=400., maximo=25., punta_mm=168.):
+def anteponer_traslado(props, desde, piso=400., maximo=29., punta_mm=168.):
     """13/12: agrega al comienzo de la aproximación un traslado articular desde la postura `desde` (p. ej. la posición
     inicial, todo en 0) hasta el primer q, en tramos <= `maximo` grados y con la punta siempre sobre `piso` mm. La pinza
     (si hay paso de abrir) se abre antes del traslado. La partida de la aproximación pasa a ser `desde`. Devuelve el
@@ -706,8 +706,8 @@ def _configurar_agarre(a, avisos):
     if a.inclinacion is not None:
         cfg = _con(cfg, inclinaciones_deg=(a.inclinacion,))
     if a.profundidad_mm is not None:
-        if not 15. <= a.profundidad_mm <= 60.:
-            raise ErrorPropuesta('--profundidad-mm fuera de 15–60')
+        if not 15. <= a.profundidad_mm <= 65.:
+            raise ErrorPropuesta('--profundidad-mm fuera de 15–65')
         cfg = _con(cfg, profundidad_mm=float(a.profundidad_mm))
     return cfg
 

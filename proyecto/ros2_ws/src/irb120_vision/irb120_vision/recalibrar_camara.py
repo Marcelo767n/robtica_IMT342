@@ -351,8 +351,7 @@ def _resultado(ruta, ident):
 def leer_postura(base, sello, espera_s=ESPERA_LECTURA_S, imprimir=print):
     """Pide a la cola que lea la postura (no mueve) y espera el resultado."""
     ident = f'{sello}_leer'
-    with open(base / M.COLA, 'a', encoding='utf-8') as f:
-        f.write(json.dumps({'id': ident, 'leer': ident}) + '\n')
+    escribir(base, [{'id': ident, 'leer': ident}])
     imprimir('Esperando a que la cola lea la postura del brazo (¿está abierta la cola?)...')
     t0 = time.time()
     while time.time() - t0 < espera_s:
@@ -366,6 +365,9 @@ def leer_postura(base, sello, espera_s=ESPERA_LECTURA_S, imprimir=print):
 
 
 def escribir(base, props):
+    from irb120_vision import ciclo_demo
+    if ciclo_demo.TRANSPORTE is not None:          # 16/12: nodos ROS 2 (acción /celda/mover)
+        return ciclo_demo.TRANSPORTE(Path(base), props)
     with open(base / M.COLA, 'a', encoding='utf-8') as f:
         for p in props:
             f.write(json.dumps(p, ensure_ascii=False) + '\n')

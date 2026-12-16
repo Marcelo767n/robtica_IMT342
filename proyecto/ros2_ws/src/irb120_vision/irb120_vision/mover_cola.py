@@ -183,6 +183,7 @@ class Real:
         ident = self.m.connect()
         self.module_version = self.m.module_version
         print(f"Controlador {ident['name']} | RobotWare {ident['rwversionname']} | módulo {self.m.module_version}")
+        self.m.sondeo_s = 0.08           # 16/12: preguntar más seguido si llegó (antes cada 0,25 s)
         self.parar_keeper = self.m.start_keeper()
         from irb120_control.celda_profinet.rws_io import RwsIo
         self.io = RwsIo(sesion, base, 'DeviceNet', 'd652', 4.)
@@ -247,9 +248,7 @@ class Real:
     def mover(self, q, libre=False, lento=False):
         vel = self.velocidad_agarre if lento else self.velocidad_libre if libre else self.velocidad
         with self.m.lock:
-            if int(round(self.m.num('pcVelPct'))) != vel:
-                self.m.set_speed(vel)
-            if int(round(self.m.num('pcVelPct'))) != vel:
+            if int(round(self.m.num('pcVelPct'))) != vel and self.m.set_speed(vel) != vel:      # set_speed relee y falla si no quedó
                 raise RuntimeError('no se pudo fijar la velocidad baja; no se mueve')
             goal = [list(q), [9e9] * 6]
             return self.m.move_to(goal, self.m.step_limit() if hasattr(self.m, 'step_limit') else 40., 120.)
@@ -382,7 +381,7 @@ def tramo_z_min(qa, qb, punta_mm, n=12):
     return min(fk_punta([a + (b - a) * k / n for a, b in zip(qa, qb)], punta_mm)[0][2] for k in range(n + 1))
 
 
-def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada):
+def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada, al_paso=lambda i, n, texto: None):
     """Valida la secuencia entera (saltos, límites y piso de Z en todo el recorrido), pide UN «si» y la ejecuta."""
     ident, pasos = d.get('id'), d.get('secuencia') or []
     z_piso = d.get('z_min')
@@ -436,10 +435,12 @@ def ejecutar_secuencia(robot, d, toques, res, punta_mm, entrada):
         return {'id': ident, 'resultado': 'error', 'paso': 0, 'motivo': motivo, 'hechos': []}
     hechos = []
     for i, paso in enumerate(pasos, 1):
-        problemas = robot.problemas() if hasattr(robot, 'problemas') else []
+        # 16/12 02:40: `mover` ya comprueba el estado del controlador antes de cada orden; repetirlo aquí (~12 lecturas RWS) costaba ~0,4 s por paso
+        problemas = robot.problemas() if hasattr(robot, 'problemas') and (i == 1 or 'pinza' in paso) else []
         if problemas:
             print(f'  paso {i}: NO LISTO: ' + '; '.join(problemas))
             return {'id': ident, 'resultado': 'error', 'paso': i, 'motivo': problemas, 'hechos': hechos}
+        al_paso(i, len(pasos), 'pinza' if 'pinza' in paso else 'mover')
         if 'pinza' in paso:
             try:
                 leido = robot.pinza(paso['pinza']['senal'], paso['pinza']['valor'])
@@ -718,7 +719,7 @@ def otras_colas(raiz='/proc'):
             args = (d / 'cmdline').read_bytes().split(b'\0')
         except OSError:
             continue
-        if b'irb120_vision.mover_cola' in args and b'--simulado' not in args and b'python' in args[0]:
+        if (b'irb120_vision.mover_cola' in args or b'irb120_vision.celda_ros.nodo_robot' in args) and b'--simulado' not in args and b'python' in args[0]:
             pids.append(int(d.name))
     return sorted(pids)
 

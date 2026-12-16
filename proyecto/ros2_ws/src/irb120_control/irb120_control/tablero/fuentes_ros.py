@@ -4,9 +4,13 @@ import json
 import threading
 import time
 
-NODOS_REGISTRO = ('irb120_celda_robot', 'irb120_profinet_io')
+NODOS_REGISTRO = ('irb120_celda_robot', 'irb120_profinet_io', 'celda_robot', 'celda_plc', 'celda_vision', 'celda_ciclo')
 TOPICOS = {'celda': '/irb120/celda/estado', 'plc': '/irb120/celda/plc_entradas', 'salidas': '/irb120/celda/robot_salidas',
            'pinza': '/irb120/celda/pinza', 'color': '/irb120/celda/color', 'panel': '/irb120/panel/estado'}
+# 16/12: nodos de la celda ROS 2 (irb120_vision.celda_ros). Los del PLC alimentan las mismas claves que la celda anterior.
+TOPICOS_CELDA = (('plc', '/plc/entrada'), ('salidas', '/plc/salida'), ('ciclo', '/celda/estado'), ('robot', '/celda/robot/estado'),
+                 ('vision', '/celda/vision/estado'))
+CLAVES = tuple(dict.fromkeys([*TOPICOS, *(k for k, _ in TOPICOS_CELDA)]))
 JOINTS = {'medido': '/irb120/control/medido/joint_states', 'objetivo': '/irb120/control/objetivo/joint_states'}
 NIVELES = {10: 'debug', 20: 'info', 30: 'aviso', 40: 'error', 50: 'fatal'}
 
@@ -61,8 +65,8 @@ class FuenteRos:
         """{clave: dato | None, 'edad': {clave: s}, 'registro': [...]}."""
         ahora = time.time()
         with self._cerrojo:
-            salida = {k: self._datos.get(k) for k in (*TOPICOS, *JOINTS)}
-            salida['edad'] = {k: (ahora - self._t[k] if k in self._t else None) for k in (*TOPICOS, *JOINTS)}
+            salida = {k: self._datos.get(k) for k in (*CLAVES, *JOINTS)}
+            salida['edad'] = {k: (ahora - self._t[k] if k in self._t else None) for k in (*CLAVES, *JOINTS)}
             salida['registro'] = list(self.registro)
         return salida
 
@@ -103,7 +107,7 @@ class FuenteRos:
                     self.registro.append({'t': msg.stamp.sec + msg.stamp.nanosec * 1e-9 or time.time(),
                                           'nivel': NIVELES.get(int(msg.level), 'info'), 'nodo': msg.name, 'msg': msg.msg})
 
-        for clave, topico in TOPICOS.items():
+        for clave, topico in (*TOPICOS.items(), *TOPICOS_CELDA):
             nodo.create_subscription(String, topico, json_de(clave), 10)
         for clave, topico in JOINTS.items():
             nodo.create_subscription(JointState, topico, juntas_de(clave), 10)

@@ -41,6 +41,11 @@ def color_vision(url=URL_VISION, timeout=1.):
             d = json.loads(r.read().decode())
     except Exception as exc:
         return None, None, f'sin vista CW ({exc})'
+    return interpretar_color(d)
+
+
+def interpretar_color(d):
+    """Lo mismo a partir del estado de la visión ya leído (tópico /celda/vision/estado)."""
     dec = d.get('decision')
     if dec == 'blanco':
         return 'blanco', None, 'blanco'

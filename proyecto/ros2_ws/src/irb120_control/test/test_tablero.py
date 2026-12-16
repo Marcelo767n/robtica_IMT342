@@ -154,7 +154,9 @@ class PruebasMesa(unittest.TestCase):
         self.assertEqual(self.escena['camara_ejes'].keys(), {'derecha', 'abajo', 'eje'})
 
     def test_aruco_camara_y_recuadro(self):
-        self.assertEqual([a['id'] for a in self.escena['aruco']], [0, 3, 4, 5])   # 15/12 noche: también el 4
+        ids = [a['id'] for a in self.escena['aruco']]             # 16/12: los que estén registrados hoy (cambian al recalibrar)
+        self.assertGreaterEqual(len(ids), 3)
+        self.assertEqual(ids, sorted(ids))
         self.assertEqual(len(self.escena['recuadro_mm']), 4)
         self.assertEqual(len(self.escena['camara_mm']), 3)
         json.dumps(self.escena)

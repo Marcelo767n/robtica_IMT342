@@ -1,0 +1,10 @@
+# Una orden para el nodo robot (/celda/mover): el mismo JSON que la cola (id, secuencia | pinza | leer, partida, z_min, nota).
+# El nodo robot la valida entera (partida, saltos, pisos, llegada, DO7 física) antes y durante el movimiento.
+string orden
+---
+string resultado   # llegada | leido | escrita | rechazada | error | omitida | no_listo
+string detalle     # JSON con la fila completa (la misma que queda en cola_resultados.jsonl)
+---
+int32 paso
+int32 total
+string texto

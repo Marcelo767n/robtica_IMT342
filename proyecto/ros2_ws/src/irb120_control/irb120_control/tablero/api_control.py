@@ -423,6 +423,13 @@ class Control:
         try:
             if ruta == 'celda/correccion':
                 return self.correccion()
+            if ruta == 'nodos':              # 16/12: último mensaje de cada nodo de la celda ROS 2 (None si no llega desde hace 2 s)
+                ros = getattr(self.tablero, 'ros', None)
+                m = ros.muestra() if ros is not None else {'edad': {}}
+                claves = ('vision', 'robot', 'plc', 'ciclo')
+                vivo = lambda k: m.get(k) is not None and (m['edad'].get(k) or 0.) < 2.
+                return _json(200, {'nodos': {k: m[k] if vivo(k) else None for k in claves},
+                                   'motivo': '' if ros is not None and ros.activo else 'el panel se abrió sin ROS: lánzalo sin --sin-ros'})
             if ruta == 'token':
                 return _json(200, {'token': self.nuevo_token()})
             if ruta == 'estado':
@@ -454,7 +461,6 @@ class Control:
             raise ErrorServicio('velocidad: 10, 15 o 20 %')
         plc = cuerpo.get('plc') is True
         calibrar = cuerpo.get('calibrar') is True
-        ajuste = cuerpo.get('ajuste') is True
         items, puede = PW.verificar(self, clave, confirmo, plc)
         if accion == 'verificar':
             return _ok('Todo listo para iniciar.' if puede else 'Hay puntos por resolver (en rojo).', items=items, puede=puede)
@@ -462,8 +468,7 @@ class Control:
             if not puede:
                 return _json(409, {'ok': False, 'mensaje': 'No se inicia: resuelve los puntos en rojo.', 'items': items, 'puede': False})
             msg = self.servicios.iniciar('presentacion', [f'v{vel}'] + (['plc'] if plc else []) + (['calibrar'] if calibrar else [])
-                                         + (['ajuste'] if ajuste else []),
-                                         entrada=clave)
+                                         , entrada=clave)
             return _ok('INICIADO: ' + msg, items=items, puede=True)
         return _err(404, 'acción desconocida')
 

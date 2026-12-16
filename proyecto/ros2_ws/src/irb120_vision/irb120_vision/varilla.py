@@ -1,6 +1,6 @@
 """Holgura entre la pinza y la varilla de la guarda de CW (funciones puras salvo la FK, que se inyecta).
 
-La varilla es un segmento horizontal en base_link, de (435, -220) a (448, 144) mm, a una altura Z que 15/12 solo se ESTIMÓ
+La varilla es un segmento horizontal en base_link, de VARILLA_A_MM a VARILLA_B_MM, a una altura Z que 15/12 solo se ESTIMÓ
 por foto (288 mm: 33 sobre la cinta a 255): hay que medirla (`--varilla-z`) o declarar que la quitaron (`--sin-varilla`). La pinza son cajas en el
 marco de la brida (mm; z hacia las puntas):
     z   0-20   x ±36,8        y ±36,8
@@ -10,8 +10,9 @@ marco de la brida (mm; z hacia las puntas):
 La varilla se trata como una LÍNEA (sin grosor): la holgura es distancia a su eje; el grosor real no está medido."""
 import numpy as np
 
-VARILLA_A_MM = (435., -220.)
-VARILLA_B_MM = (448., 144.)
+# 16/12 02:35: vista con la cámara recalibrada (X 466–469 entre Y -104 y 152, codo en Y ~185). Antes (435, -220)–(448, 144), de otro sistema
+VARILLA_A_MM = (464., -220.)
+VARILLA_B_MM = (470., 185.)
 VARILLA_Z_ESTIMADA_MM = 328.   # 15/12 (tarde): 33 sobre la cinta; la cinta pasó de 255 a 295 (tapa medida por la cámara a 385)
 HOLGURA_MIN_MM = 5.
 HOLGURA_ESTIMADA_MM = 20.    # con la altura solo estimada, holgura >= esto permite escribir (con aviso)

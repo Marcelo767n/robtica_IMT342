@@ -21,12 +21,12 @@ MARGEN_MM = 20.
 PASO_VERTICAL_MM = 10.
 PASO_RECIPIENTE_MM = 20.   # 16/12: bajada/subida en el recipiente (vacío alrededor): la mitad de paradas; el PLC espera T_Retiro
 Z_VIAJE_HOLGURA_MM = 20.   # si el brazo no llega a z_viaje_mm se acepta hasta esto menos; más abajo se RECHAZA (hay un motor en el camino)
-SALTO_TRAMO_DEG = 24.
+SALTO_TRAMO_DEG = 29.       # la cola admite 30 por eje y orden
 Q_REPOSO = [0., 0., 0., 0., 0., 0.]
-# 15/12 23:00 (usuario: «movimiento fluido, sin saltos grandes»): entre cajas el brazo espera con la MUÑECA ya como en el agarre en C
-# (J4 ~67–80, J5 ~-25, J6 ~-57–72; punta en X 520 · Y -95 · Z 665, alta). Así la ida a la caja y la vuelta mueven casi solo J1–J3
-# (antes la muñeca giraba ~80° de ida y otra vez de vuelta). La primera caja sale de cero.
-Q_ESPERA = [0., 0., 0., 70., -25., -60.]
+# 16/12 02:40 (usuario: «cuando termine el recorrido colocarlo en posición 0»): entre cajas el brazo espera en CERO. La espera anterior, con la
+# muñeca ya girada, solo se acepta como punto de partida (el brazo pudo quedar ahí en la sesión anterior).
+Q_ESPERA = list(Q_REPOSO)
+Q_ESPERA_ANTERIOR = [0., 0., 0., 70., -25., -60.]
 TOL_FIN_DEG = 0.5
 
 
@@ -167,7 +167,7 @@ def proponer_punto(q_previa, recipiente, *, z_cinta, pinza_abrir, prefijo, punta
          'secuencia': [{'q': q} for q in baja]},
         {'id': f'{prefijo}_soltar', 'z_min': 0, 'nota': 'CICLO 7 abrir la pinza: soltar la caja en el recipiente', 'secuencia': [pinza_abrir]},
         {'id': f'{prefijo}_subir_recipiente', 'z_min': zt(z_baja), 'nota': 'CICLO 8 subir en vertical vacía', 'secuencia': [{'q': q} for q in sube]},
-        {'id': f'{prefijo}_a_reposo', 'z_min': zt(z_vuelta), 'nota': 'CICLO 9 volver a la espera (muñeca lista para la caja siguiente)', 'secuencia': [{'q': q} for q in vuelta]},
+        {'id': f'{prefijo}_a_reposo', 'z_min': zt(z_vuelta), 'nota': 'CICLO 9 volver a cero', 'secuencia': [{'q': q} for q in vuelta]},
     ]
 
 

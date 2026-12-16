@@ -376,14 +376,13 @@
       p1.append(l);
       // Paso 2: opciones
       const p2 = el('div', 'ct-paso'); p2.append(el('h4')); p2.firstChild.innerHTML = '<b>2</b>Elegir cómo';
-      R.vel = document.createElement('select'); for (const v of [10, 15, 20]) { const o = el('option', '', 'velocidad ' + v + ' % (bajada y agarre 5 %)'); o.value = v; R.vel.append(o); }
+      R.vel = document.createElement('select'); for (const v of [10, 15, 20]) { const o = el('option', '', { 10: 'Lenta', 15: 'Normal', 20: 'Rápida' }[v] + ' (' + v + ' % cerca, ' + { 10: 20, 15: 30, 20: 45 }[v] + ' % por el aire)'); o.value = v; R.vel.append(o); }
       R.vel.value = '15';            // 15/12 22:45: 15 % cerca, 30 % por el aire; la llegada a la caja va igual al 5 %
       R.cal = document.createElement('select');
-      for (const [v, t] of [['aruco', 'Cámara: ubicar con ArUco (rápido)'], ['robot', 'Cámara: calibración completa con el brazo (~4 min)']]) { const o = el('option', '', t); o.value = v; R.cal.append(o); }
+      for (const [v, t] of [['aruco', 'Cámara: automática (segundos)'], ['robot', 'Cámara: calibrar con el brazo (solo si no ve los ArUco)']]) { const o = el('option', '', t); o.value = v; R.cal.append(o); }
       const lp = el('label', 'op'); R.plc = document.createElement('input'); R.plc.type = 'checkbox'; lp.append(R.plc, document.createTextNode('Conectar con el PLC (el PLC avisa la caja detenida)'));
-      const la = el('label', 'op'); R.aj = document.createElement('input'); R.aj.type = 'checkbox'; R.aj.checked = true;
-      la.append(R.aj, document.createTextNode('Calibrar la herramienta al empezar (una caja, flechas; una vez por sesión)'));
-      p2.append(R.vel, R.cal, la, lp, el('p', '', 'Con PLC: HMI en AUTO, modo NORMAL (Modo_Ciclico = FALSE) y selector del FlexPendant al 100 %.'));
+      for (const x of [R.vel, R.cal]) { x.style.width = '100%'; x.style.boxSizing = 'border-box'; }
+      p2.append(R.vel, R.cal, lp, el('p', '', 'Con PLC: HMI en AUTO, modo NORMAL (Modo_Ciclico = FALSE) y selector del FlexPendant al 100 %.'));
       // Paso 3: contraseña e INICIAR
       const p3 = el('div', 'ct-paso'); p3.append(el('h4')); p3.firstChild.innerHTML = '<b>3</b>Iniciar';
       R.clave = document.createElement('input'); R.clave.type = 'password'; R.clave.placeholder = 'contraseña RWS (no se guarda)'; R.clave.autocomplete = 'off';
@@ -396,7 +395,8 @@
       R.estadoIni = el('span', 'nota', '');
       b.append(R.bVer, R.bIni, R.bDet, R.estadoIni); c.append(b);
       R.lista = el('div', 'lista'); c.append(R.lista);
-      c.append(montarCorreccion());
+      R.nodos = el('div', 'lista'); c.append(el('h4', '', 'Nodos ROS 2 (en vivo)'), R.nodos);
+      const dc = el('details'); dc.append(el('summary', '', 'Corrección a mano del agarre (normalmente no hace falta: la cámara centra la pinza sola)'), montarCorreccion()); c.append(dc);
       const d = el('details'); d.open = true; d.append(el('summary', '', 'Lo que hace (en vivo)')); R.regIni = el('pre', 'reg'); d.append(R.regIni); c.append(d);
       R.sigIni = 0;
       return c;
@@ -404,16 +404,8 @@
     /* ---------- Corrección del agarre (15/12 22:30): flechas mirando DE FRENTE al brazo ---------- */
     function montarCorreccion() {
       const d = el('div', 'ct-paso'); d.id = 'ct-ajuste';
-      d.append(el('h4', '', 'Calibración de la herramienta (corrección del agarre)'));
-      d.append(el('p', '', 'Durante la calibración el brazo se pone ENCIMA de la caja. Mírala DE FRENTE al brazo: si la pinza queda corrida, '
-        + 'pulsa la flecha hacia donde debe ir (queda 2 mm a la derecha → «◀ 1» dos veces) y el brazo se recoloca. «Más cerca» baja a 25 mm '
-        + 'sobre la tapa para ver mejor. Cuando quede centrada: «Terminar ajuste». Fuera de la calibración, las flechas valen desde la caja siguiente.'));
+      d.append(el('p', '', 'Mirando DE FRENTE al brazo: si la pinza baja corrida, pulsa la flecha hacia donde debe ir. Vale desde la caja siguiente.'));
       R.ajEstado = el('p', 'dato', '');
-      const aa = el('div', 'ct-acciones');
-      aa.append(boton('Más cerca (25 mm)', () => accion('celda/ajuste', { accion: 'cerca' }, null, 'Enviando…')),
-        boton('Más alto (60 mm)', () => accion('celda/ajuste', { accion: 'alto' }, null, 'Enviando…')),
-        boton('Terminar ajuste ✔', () => accion('celda/ajuste', { accion: 'terminar' }, '¿La pinza queda centrada? El brazo vuelve a la espera y empieza la celda.', 'Enviando…'), 'principal'),
-        boton('Agarrar esta caja ✔', () => accion('celda/ajuste', { accion: 'agarrar' }, '¿La pinza queda centrada? Se hace el AGARRE COMPLETO de esta caja (bajada lenta, cerrar, recipiente). Mano en el Stop.', 'Enviando…'), 'principal'));
       const g = el('div', 'ct-flechas');
       const paso = (dx, dy, t) => boton(t, () => corregir({ dx, dy }));
       R.corrTxt = el('div', 'centro', '—');
@@ -426,7 +418,7 @@
       R.profTxt = el('span', 'dato', 'profundidad —');
       gp.append(boton('▼ Agarrar más abajo 5 mm', () => corregir({ profundidad: 5 })), boton('▲ Más arriba 5 mm', () => corregir({ profundidad: -5 })), R.profTxt,
         boton('Guardar ajustes 💾', () => corregir({ guardar: true }), 'principal'));
-      d.append(g, g5, gp, aa, R.ajEstado);
+      d.append(g, g5, gp, R.ajEstado);
       leer('celda/correccion').then(pintarCorreccion).catch(() => {});
       return d;
     }
@@ -441,13 +433,26 @@
       const j = await accion('celda/correccion', cuerpo, null, 'Guardando la corrección…');
       pintarCorreccion(j);
     }
+    async function pintarNodos() {
+      let j; try { j = await leer('nodos'); } catch (e) { return; }
+      const n = j.nodos, f = (k, t, txt) => ({ estado: n[k] ? 'ok' : 'aviso', titulo: t, texto: n[k] ? txt(n[k]) : 'sin datos' });
+      const filas = [
+        f('vision', 'celda_vision', (v) => (v.decision || 'sin caja') + (v.pose ? ' · X ' + v.pose.x + ' Y ' + v.pose.y + ' giro ' + v.pose.yaw + '°' : '')),
+        f('robot', 'celda_robot', (v) => (v.problemas && v.problemas.length ? v.problemas[0] : (v.moviendo ? 'moviéndose: ' + v.orden : 'listo')) + ' · punta ' + v.punta.map((p) => Math.round(p)).join(' / ') + (v.pinza === 1 ? ' · pinza cerrada' : ' · pinza abierta')),
+        f('plc', 'celda_plc', (v) => (v.enlace ? 'enlazado · etapa ' + v.etapa_plc : 'esperando al PLC')),
+        f('ciclo', 'celda_ciclo', (v) => v.etapa + (v.contadores ? ' · retiradas ' + v.contadores.retiros + ' · blancas ' + v.contadores.blancas : '')),
+      ];
+      R.nodos.textContent = '';
+      if (j.motivo) filas.unshift({ estado: 'aviso', titulo: 'ROS 2', texto: j.motivo });
+      for (const it of filas) { const d = el('div'); d.append(el('span', it.estado), el('b', '', it.titulo), el('span', 'dato', it.texto)); R.nodos.append(d); }
+    }
     function pintarChips(lineas) {
       const pon = (k, txt, cls) => { R.chip[k].textContent = R.chip[k].dataset.t + ': ' + txt; R.chip[k].className = 'ct-chip ' + (cls || ''); };
       for (const x of lineas) {
-        if (/cámara ubicada|cámara calibrada con el robot/.test(x)) pon('camara', 'ubicada ✔', 'ok');
+        if (/cámara ubicada|cámara calibrada con el robot|la cámara NO se movió/.test(x)) pon('camara', 'ubicada ✔', 'ok');
         else if (/CÁMARA NO CONECTADA|calibración con el robot FALLÓ|vista CW no arrancó/.test(x)) pon('camara', 'falla', 'error');
         else if (/calibración (RÁPIDA|COMPLETA)/.test(x)) pon('camara', 'calibrando con el brazo…', 'aviso');
-        if (/^\[ajuste\]/.test(x)) { R.ajEstado.textContent = x.replace('[ajuste] ', ''); if (/CALIBRACIÓN DE LA HERRAMIENTA/.test(x)) { const a = document.getElementById('ct-ajuste'); if (a) a.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
+        if (/\[ajuste\]/.test(x)) { R.ajEstado.textContent = x.replace('[ajuste] ', ''); if (/CALIBRACIÓN DE LA HERRAMIENTA/.test(x)) { const a = document.getElementById('ct-ajuste'); if (a) a.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
         if (/ServidorPC ACTIVO|brazo en el reposo ✔/.test(x)) pon('robot', 'listo ✔', 'ok');
         else if (/EL ROBOT SE MUEVE/.test(x)) pon('robot', 'moviéndose', 'aviso');
         else if (/NO EMPIEZA|DETENIDO|no llegó/.test(x)) pon('robot', 'detenido', 'error');
@@ -461,7 +466,7 @@
       }
     }
     async function presentacion(acc) {
-      const cuerpo = { clave: R.clave.value, velocidad: Number(R.vel.value), confirmo: R.conf.checked, plc: R.plc.checked, calibrar: R.cal.value === 'robot', ajuste: R.aj.checked };
+      const cuerpo = { clave: R.clave.value, velocidad: Number(R.vel.value), confirmo: R.conf.checked, plc: R.plc.checked, calibrar: R.cal.value === 'robot' };
       let conf = null;
       if (acc === 'iniciar') conf = '¿INICIAR la celda automática?\n\nEl robot se moverá SOLO, caja tras caja, a ' + R.vel.value + ' %.\nTen la mano en el Stop.';
       if (acc === 'detener') conf = '¿Detener el programa? (El tramo en curso termina; para el robot al instante: Stop.)';
@@ -477,6 +482,7 @@
       }
     }
     async function sondearInicio(estado) {
+      pintarNodos();
       const s = (estado || []).find((x) => x.id === 'presentacion');
       const marcha = s && (s.estado === 'corriendo' || s.estado === 'iniciando');
       R.estadoIni.textContent = s ? ((ESTADO[s.estado] || [s.estado])[0] + (s.pid ? ' · ' + mmss(s.segundos || 0) : '')) : '';
@@ -484,7 +490,7 @@
       if (!s || (!marcha && s.estado === 'parado' && !R.sigIni)) return;
       try {
         const j = await leer('registro?id=presentacion&desde=' + R.sigIni);
-        const utiles = j.lineas.filter((x) => /\[ciclo\]|\[plc\]|\[ajuste\]|\[presentaci|AUTOM|FALTA|ERROR|RECHAZ|no lleg|LLEGADA: punta|Contrase|ServidorPC|Iniciar|calNN|^cal\d|Stop/.test(x));
+        const utiles = j.lineas.filter((x) => /\[ciclo\]|\[plc\]|\[centrado\]|\[celda\]|\[presentaci|AUTOM|FALTA|ERROR|RECHAZ|no lleg|LLEGADA: punta|Contrase|ServidorPC|Iniciar|calNN|^cal\d|Stop/.test(x));
         if (utiles.length) { R.regIni.textContent += (R.regIni.textContent ? '\n' : '') + utiles.join('\n'); R.regIni.scrollTop = R.regIni.scrollHeight; }
         pintarChips(j.lineas);
         R.sigIni = j.siguiente;

@@ -14,7 +14,7 @@ MAX_MM = 80.          # 16/12: con la cámara movida hizo falta más de 15 (se v
 PASO_MAX_MM = 10.
 
 
-PROF_MIN_MM, PROF_MAX_MM = 20., 55.    # profundidad del agarre bajo la tapa (perfil: 40)
+PROF_MIN_MM, PROF_MAX_MM = 20., 65.    # profundidad del agarre bajo la tapa (perfil: 40)
 
 
 def leer_profundidad(carpeta):

@@ -56,6 +56,9 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
   E/S exportada en `plc_s7_1200/bloques_tia_2026-12-08` tiene direcciones viejas: no cargarla al PLC.
 ## Estado al 16 de diciembre de 2026 (empezar por aquí)
 
+- **La celda corre en nodos ROS 2** (02:35): [docs/CELDA_ROS2.md](docs/CELDA_ROS2.md). `./brazo.sh celda-ros --plc` o INICIAR en
+  `./brazo.sh tablero --real` (ya sin `--sin-ros`). Probada solo en simulación. `presentacion` queda como respaldo.
+
 - Traspaso: [docs/TRASPASO_2026-12-16.md](docs/TRASPASO_2026-12-16.md). Uso: [docs/PRESENTACION_2026-12-16.md](docs/PRESENTACION_2026-12-16.md).
 - **Decisión del usuario (16/12): la celda corre automática, sin «si»**, con una sola confirmación al iniciar (botón INICIAR del
   tablero o `./brazo.sh presentacion`). Las comprobaciones de la cola siguen y cualquier fallo detiene el ciclo.

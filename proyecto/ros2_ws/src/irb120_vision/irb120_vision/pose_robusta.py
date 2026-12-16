@@ -85,8 +85,8 @@ class ConfigRobusta:
     borde_dif_xy_mm: float = 6.0
     borde_dif_yaw_deg: float = 6.0
     ajenas_max: int = 3            # cuadros seguidos con «medida propia» que no reinician un consenso de caja del catálogo
-    tapa_tol_mm: float = 2.5       # tapa negra con costados claros: lado medido frente al catálogo
-    lado_tol_mm: float = 3.0       # lado medido (ajuste de aristas y planta) frente al catálogo
+    tapa_tol_mm: float = 3.5       # tapa negra con costados claros: lado medido frente al catálogo
+    lado_tol_mm: float = 4.0       # lado medido (ajuste de aristas y planta) frente al catálogo
     cobertura_min: float = 0.6     # fracción de muestras de arista con borde válido
     aristas_min: int = 3
     rms_borde_max_px: float = 1.6
@@ -98,7 +98,7 @@ class ConfigRobusta:
     primer_plano_max: float = 1.6  # primer plano / área de la caja (16/12: 1,25 → 1,6; la caja de 90 mm suma sus caras laterales)
     sigma_xy_max_mm: float = 1.5   # incertidumbre formal del ajuste de aristas
     sigma_yaw_max_deg: float = 2.0
-    tol_catalogo_mm: float = 3.0   # planta que coincide con el catálogo: se usa la pose ajustada al catálogo
+    tol_catalogo_mm: float = 5.0   # (16/12: todas las cajas son iguales; mandan los bordes) planta que coincide con el catálogo: se usa la pose ajustada al catálogo
     ancho_px_sigma: float = 0.5    # error de borde de la silueta (px) para la incertidumbre del ancho medido
     marco: object = field(default_factory=tapa_marco.ConfigMarco)   # cajas con marco en la tapa
     incert_marco_mm: float = 0.8   # incertidumbre del ancho medido con el marco
@@ -607,6 +607,46 @@ def _afinar_tapa(crudo, cal, esq_mm, z):
     return np.asarray(cal.pixel_a_base(np.array(E, float), z), float), float(np.max(resid))
 
 
+TAPA_SALTO_GRIS = 35.     # escalón mínimo de gris para creer el borde de la tapa (contra la cinta); contra el costado negro no hay
+TAPA_AJUSTE_MAX_MM = 2.5
+
+
+def centrar_por_tapa(crudo, cal, dims, x, y, yaw_deg, z_tapa):
+    """16/12 (usuario: «cuidado con la perspectiva, solo la cara que mira a la cámara»): corrige (x, y) SOLO con los bordes de la cara de
+    arriba, a su altura. La caja mide siempre lo mismo: cada borde con contraste dice dónde está el centro; los que dan al costado de la propia
+    caja no se usan. → (x, y, mm corregidos) o None si no hay al menos un borde nítido por eje."""
+    gris = cv2.GaussianBlur(cv2.cvtColor(crudo, cv2.COLOR_BGR2GRAY), (0, 0), 0.8).astype(np.float32)
+    c, s = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+    ejes = (np.array([c, s]), np.array([-s, c]))
+    medios = (dims[0] / 2., dims[1] / 2.)
+    mov = np.zeros(2)
+    for k in (0, 1):
+        corr = []
+        for sg in (-1., 1.):
+            d = np.arange(medios[k] - 6., medios[k] + 6.01, 0.5)
+            t = np.linspace(-0.6, 0.6, 13) * medios[1 - k]
+            P = np.array([[np.array([x, y]) + ejes[k] * sg * a + ejes[1 - k] * b for b in t] for a in d]).reshape(-1, 2)
+            uv = np.asarray(cal.base_a_pixel(np.c_[P, np.full(len(P), z_tapa)]), np.float32)[:, :2]
+            g = cv2.remap(gris, uv[:, 0].reshape(len(d), -1), uv[:, 1].reshape(len(d), -1), cv2.INTER_LINEAR)
+            v = np.median(g, axis=1)
+            dentro, fuera = v[:4].mean(), v[-6:].max()
+            if fuera - dentro < TAPA_SALTO_GRIS:
+                continue
+            m = (dentro + fuera) / 2.
+            j = int(np.argmax(v > m))
+            if j == 0:
+                continue
+            corr.append(sg * (d[j - 1] + (m - v[j - 1]) / (v[j] - v[j - 1]) * 0.5 - medios[k]))
+        if not corr:
+            return None
+        mov[k] = float(np.mean(corr))
+    total = float(np.linalg.norm(mov))
+    if total > TAPA_AJUSTE_MAX_MM:
+        return None
+    n = np.array([x, y]) + ejes[0] * mov[0] + ejes[1] * mov[1]
+    return float(n[0]), float(n[1]), total
+
+
 # --- Medida de un cuadro ----------------------------------------------------------------
 
 @dataclass
@@ -704,6 +744,11 @@ class MedidorPose:
                 mot.append(planta.motivo or 'sin dirección de cierre medible')
         else:
             self._catalogo(m, crudo, res, cat[0], planta)
+        if m.pose is not None and m.pose.nombre != 'medida_propia' and res.clase == 'negro':
+            t = centrar_por_tapa(crudo, cal, m.pose.dims_mm, *m.pose.centro_base_mm[:2], m.pose.yaw_deg, m.pose.z_tapa_mm)
+            if t is not None:
+                m.pose = replace(m.pose, centro_base_mm=(t[0], t[1], m.pose.centro_base_mm[2]))
+                m.datos['tapa_mm'] = round(t[2], 2)
         if m.pose is not None:
             self._dentro(m, crudo)
         if res.primer_plano_px and res.area_px and res.primer_plano_px > c.primer_plano_max * res.area_px:

@@ -19,7 +19,9 @@ Q_ABAJO_CHOQUE = [23.460, 7.704, 32.362, 47.825, -33.085, -35.956]        # 20:5
 
 class Zonas(unittest.TestCase):
     def test_la_bajada_del_choque_se_rechaza(self):
-        m = S.revisar_zonas(Q_ALTO_CHOQUE, [Q_ABAJO_CHOQUE], cargar_celda()['obstaculos'], DESFASE)
+        # el pistón donde estaba ese día (15/12); sus coordenadas cambian cuando se recalibra el robot
+        piston = [{'nombre': 'pistón verde', 'x': [521, 578], 'y': [143, 261], 'z': [300, 345], 'margen_mm': 5}]
+        m = S.revisar_zonas(Q_ALTO_CHOQUE, [Q_ABAJO_CHOQUE], piston, DESFASE)
         self.assertIn('pistón verde', m)
 
     def test_lejos_pasa_y_sin_zonas_tambien(self):
@@ -79,7 +81,9 @@ class Retirar(unittest.TestCase):
         return C.retirar(d, d / 'perfil.yaml', pose, imprimir=lambda *_: None, apertura=apertura), res
 
     def test_zona_prohibida_no_mueve_nada(self):
-        (r, detalle), z = self._correr((518.2, 113.7, 88.7), False)
+        from unittest import mock            # a la profundidad mínima los dedos pasan por encima del pistón: se finge la zona
+        with mock.patch.object(C, '_zonas', return_value='un dedo pasaría a menos de 5 mm de «pistón verde»'):
+            (r, detalle), z = self._correr((545., 148., 0.), False)
         self.assertEqual((r, z), ('fallo', []))
         self.assertIn('pistón', detalle)
 

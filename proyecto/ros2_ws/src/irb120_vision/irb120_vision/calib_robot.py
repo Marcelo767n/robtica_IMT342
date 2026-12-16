@@ -30,7 +30,7 @@ NOMBRE_PIXELES = 'calib_robot_pixeles.csv'
 CARPETA_PNG = 'calib_robot'
 NOMBRE_CAMARA = 'camara_robot.yaml'
 NOMBRE_RESULTADO = 'calib_robot_resultado.png'
-CAMPOS_PIXELES = ['etiqueta', 'u', 'v', 'area', 'ok', 'motivo']
+CAMPOS_PIXELES = ['etiqueta', 'u', 'v', 'area', 'ok', 'motivo', 'u1', 'v1', 'u2', 'v2']   # u1..v2: las dos puntas (puntas_pinza)
 PUNTOS_MIN = 6
 K1_MEJORA = .8                    # k1 libre solo si el rms baja a menos de este factor
 PUNTOS_K1 = 12                    # con menos puntos no se estima distorsión
@@ -389,8 +389,9 @@ def _escribir_pixeles(ruta, filas, nuevo=False):
 
 def _fila_pixel(etiqueta, det, motivo):
     if det is None:
-        return [etiqueta, '', '', '', 0, motivo]
-    return [etiqueta, f'{det[0]:.2f}', f'{det[1]:.2f}', f'{det[2]:.0f}', 1, '']
+        return [etiqueta, '', '', '', 0, motivo, '', '', '', '']
+    puntas = [f'{v:.2f}' for v in np.ravel(det[3])] if len(det) > 3 else [''] * 4
+    return [etiqueta, f'{det[0]:.2f}', f'{det[1]:.2f}', f'{det[2]:.0f}', 1, '', *puntas]
 
 
 def _es_reserva(etiqueta):
@@ -404,11 +405,16 @@ def resolver(ruta_toques, ruta_pixeles, z_cinta_mm, marcador_mm=0., reserva_cada
     CalibracionRechazada (con .tabla y .reporte).
     """
     pix = leer_pixeles(ruta_pixeles)
-    pares = []
+    pares, dobles = [], []
     for f in {f['etiqueta']: f for f in leer_toques(ruta_toques)}.values():
         p = pix.get(f['etiqueta'])
         if p is not None and str(p.get('ok')).strip() == '1':
+            if p.get('u1'):
+                dobles.append((f, np.array([[float(p['u1']), float(p['v1'])], [float(p['u2']), float(p['v2'])]])))
+                continue
             pares.append((f['etiqueta'], centro_marcador(f, marcador_mm), [float(p['u']), float(p['v'])]))
+    if len(dobles) > len(pares):
+        return _resolver_puntas(dobles, z_cinta_mm, reserva_cada, max_mm, resolucion)
     if len(pares) < PUNTOS_MIN + 2:
         raise ValueError(f'hay {len(pares)} puntos cal* con marca detectada; se necesitan al menos {PUNTOS_MIN + 2} (ajuste + reserva)')
     con_r = any(_es_reserva(e) for e, _, _ in pares)
@@ -431,6 +437,38 @@ def resolver(ruta_toques, ruta_pixeles, z_cinta_mm, marcador_mm=0., reserva_cada
     dat['reserva'] = (dat['reserva'][0][buenas], dat['reserva'][1][buenas], [e for e, ok in zip(dat['reserva'][2], buenas) if ok])
     if len(dat['reserva'][2]) < 2:
         raise ValueError('quedan menos de 2 reservas bien detectadas: repite la captura o usa un --reserva-cada menor')
+    ux = np.vstack([dat['ajuste'][1], dat['reserva'][1]])
+    lo, hi = ux.min(0), ux.max(0)
+    mg = (hi - lo) * MARGEN_REGION
+    region = (max(0, lo[0] - mg[0]), max(0, lo[1] - mg[1]), min(resolucion[0] - 1, hi[0] + mg[0]), min(resolucion[1] - 1, hi[1] + mg[1]))
+    try:
+        cal = a_calibracion_cinta(cam, z_cinta_mm, dat['ajuste'], dat['reserva'], max_mm, region)
+    except CalibracionRechazada as exc:
+        exc.reporte = {'camara': cam, 'tabla': exc.tabla, 'rms_px': cam.rms_px, 'descartados': descartados}
+        raise
+    return cal, {'camara': cam, 'tabla': cal.tabla, 'rms_px': cam.rms_px, 'discrepancia': cal.discrepancia,
+                 'validacion': cal.validacion, 'region_px': region, 'z_cinta_mm': z_cinta_mm, 'descartados': descartados}
+
+
+def _resolver_puntas(dobles, z_cinta_mm, reserva_cada, max_mm, resolucion):
+    """16/12 02:00: las dos puntas de cada postura como puntos separados (puntas_pinza). La reserva son posturas enteras."""
+    from . import puntas_pinza as PP
+    grupos = {'ajuste': [], 'reserva': []}
+    for i, (f, uv) in enumerate(dobles):
+        es_r = _es_reserva(f['etiqueta']) or (bool(reserva_cada) and (i + 1) % reserva_cada == 0)
+        grupos['reserva' if es_r else 'ajuste'] += [(f['etiqueta'] + s, p, q) for s, p, q in zip('ab', PP.puntas_de_toque(f), uv)]
+    if min(len(g) for g in grupos.values()) < 4:
+        raise ValueError('muy pocas posturas con las dos puntas a la vista para ajustar y validar')
+    dat = {u: (np.array([p[1] for p in g]), np.array([p[2] for p in g]), [p[0] for p in g]) for u, g in grupos.items()}
+    cam, _ = PP.ajustar(dat['ajuste'][0], dat['ajuste'][1], resolucion)
+    descartados = []
+    for u in dat:                         # una punta a más de RANSAC_PX es una detección fallida (un cable, la varilla), no un error de la cámara
+        X, uv, et = dat[u]
+        ok = np.linalg.norm(np.asarray(base_a_pixel(cam, X)).reshape(-1, 2) - uv, axis=1) < PP.RANSAC_PX * (1. if u == 'ajuste' else 1.5)
+        descartados += [e + (' (reserva)' if u == 'reserva' else '') for e, b in zip(et, ok) if not b]
+        if ok.mean() < .6:
+            raise ValueError(f'solo {int(ok.sum())} de {len(ok)} puntas de {u} coinciden con la cámara ajustada: repite la captura')
+        dat[u] = (X[ok], uv[ok], [e for e, b in zip(et, ok) if b])
     ux = np.vstack([dat['ajuste'][1], dat['reserva'][1]])
     lo, hi = ux.min(0), ux.max(0)
     mg = (hi - lo) * MARGEN_REGION
@@ -562,7 +600,9 @@ def _fondo(carpeta):
 def _detectar_fila(fila, img, det, historial, marcador_mm, resolucion):
     xyz = centro_marcador(fila, marcador_mm)
     if det['color'] == 'puntas':
-        res, motivo = detectar_puntas_pinza(img, fondo=det.get('fondo'))
+        from . import puntas_pinza as PP          # 16/12 02:00: extremo a lo largo de cada dedo, las dos puntas por separado
+        P, motivo = PP.detectar(img, det.get('fondo'))
+        res = None if P is None else (float(P[:, 0].mean()), float(P[:, 1].mean()), 2., P)
     else:
         res, motivo = detectar_marcador(img, det['color'], det.get('hsv'), det.get('area_min', 30), det.get('area_max', 6000),
                                         _predecir(historial, xyz, resolucion), det.get('max_dist_px', 40.))

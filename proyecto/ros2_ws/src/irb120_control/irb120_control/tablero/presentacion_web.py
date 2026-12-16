@@ -64,7 +64,7 @@ def estado_robot(clave, usuario='Default User', host=IP_ROBOT):
 
 def otros_procesos():
     """Procesos que se pelearían por la cámara o el robot y no son servicios del tablero."""
-    r = subprocess.run(['pgrep', '-af', r'irb120_vision\.mover_cola|irb120_vision\.banco calibrar-robot|panel.*--auto'],
+    r = subprocess.run(['pgrep', '-af', r'irb120_vision\.mover_cola|irb120_vision\.celda_ros\.nodo_|irb120_vision\.banco calibrar-robot|panel.*--auto'],
                        capture_output=True, text=True)
     return [l for l in r.stdout.splitlines() if l.strip()]
 

@@ -40,6 +40,9 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh sistema --real  lo mismo en la mesa real (IRC5 con servidor v4, PLC, PS Eye); pide la contraseña RWS
     ./brazo.sh vision-transformadas --perfil P   matrices homogéneas cámara→base→caja→TCP, IK y verificación FK
     ./brazo.sh vision-evaluar-cw --perfil P --rafagas DIR   evalúa offline el detector CW + voto sobre ráfagas
+    ./brazo.sh celda-ros --plc                   CELDA EN NODOS ROS 2 (visión, robot, PLC, ciclo) con el equipo real
+    ./brazo.sh celda-ros --ensayo --plc          la misma celda ROS 2 toda simulada (--launch: con ros2 launch)
+    ./brazo.sh compilar-celda                    compila la acción /celda/mover (una vez)
     ./brazo.sh presentacion [--velocidad N]      PRESENTACIÓN AUTOMÁTICA: cámara, vista CW, fondo y ciclo sin «si» (escribir AUTO)
     ./brazo.sh presentacion --ensayo             el mismo ciclo simulado, sin robot ni cámara
     ./brazo.sh vision-inicio --perfil P          ARRANQUE: revisa red, cámara y ArUco y hace lo que toque (preparar o recalibrar)
@@ -580,6 +583,43 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.guardar_postura "$@" ;;
+  celda-ros)
+    # 16/12: la celda en NODOS ROS 2 (visión, robot, PLC y ciclo). Reemplaza a `presentacion`.
+    #   ./brazo.sh celda-ros --plc            mesa real, dominio 120 (contraseña RWS una vez)
+    #   ./brazo.sh celda-ros --ensayo --plc   todo simulado, dominio 121, en una carpeta temporal
+    perfil_c="$here/../salidas/vision/sesion_cw/perfil.yaml"; ensayo=0; lanz=0; args=()
+    for a in "$@"; do case "$a" in --ensayo) ensayo=1 ;; --launch) lanz=1 ;; *) args+=("$a") ;; esac; done
+    [[ -f "$here/install/irb120_celda_msgs/share/irb120_celda_msgs/local_setup.bash" ]] || { echo "Falta compilar la acción: ./brazo.sh compilar-celda"; exit 1; }
+    source /opt/ros/jazzy/setup.bash; source "$here/install/irb120_celda_msgs/share/irb120_celda_msgs/local_setup.bash"
+    export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=120 PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    py="${ROS_PY312:-$HOME/ros_py312/bin/python}"
+    if [[ $ensayo == 1 ]]; then
+      export ROS_DOMAIN_ID=121; tmp="$(mktemp -d)"; d="$(dirname "$perfil_c")"
+      cp "$perfil_c" "$d/cinta_base.yaml" "$d/camara_robot.yaml" "$d/recuadro_cw.yaml" "$tmp/"
+      echo "ENSAYO de la celda ROS 2 sin robot, cámara ni PLC (carpeta $tmp). Ctrl-C para salir."
+      if [[ $lanz == 1 ]]; then
+        "$py" -c 'import sys; sys.argv=sys.argv[1:]; sys.path.append("/usr/lib/python3/dist-packages"); import runpy; runpy.run_path(sys.argv[0], run_name="__main__")' \
+          /opt/ros/jazzy/bin/ros2 launch "$here/src/irb120_vision/launch/celda.launch.py" perfil:="$tmp/perfil.yaml" simulado:=true "${args[@]}"; exit
+      fi
+      exec "$py" -m irb120_vision.celda_ros.lanzar --perfil "$tmp/perfil.yaml" --simulado "${args[@]}"
+    fi
+    if [[ " ${args[*]} " != *" --clave-stdin "* ]]; then
+      echo " CELDA AUTOMÁTICA (nodos ROS 2): el robot se moverá SOLO. Llave en AUTO, Motors ON, brazo en 0, CW VACÍA y NADIE dentro del alcance."
+      echo " Parar el robot: Stop o paro de emergencia (Ctrl-C en la PC NO lo detiene)."
+      read -r -p " Escribe AUTO para empezar: " r
+      [[ "$r" == AUTO ]] || { echo "Cancelado."; exit 1; }
+    fi
+    exec "$py" -m irb120_vision.celda_ros.lanzar --perfil "$perfil_c" "${args[@]}" ;;
+  compilar-celda)
+    # La acción /celda/mover. Los encabezados de Python 3.12 no están en el sistema: se usa PY312_INCLUDE o los que haya en la laptop.
+    source /opt/ros/jazzy/setup.bash; cd "$here"; export PYTHONPATH="$PYTHONPATH:/usr/lib/python3/dist-packages"
+    py="${ROS_PY312:-$HOME/ros_py312/bin/python}"
+    inc="${PY312_INCLUDE:-$(for d in /usr/include/python3.12 "$HOME"/.cache/codex-runtimes/*/dependencies/python/include/python3.12; do [[ -f "$d/Python.h" ]] && { echo "$d"; break; }; done)}"
+    [[ -n "$inc" ]] || { echo "Faltan los encabezados de Python 3.12 (Python.h): indica su carpeta con PY312_INCLUDE=..."; exit 1; }
+    herramienta_ros "$(command -v colcon)" build --packages-select irb120_celda_msgs --cmake-args -DBUILD_TESTING=OFF -DPython3_EXECUTABLE="$py" \
+      -DPython3_INCLUDE_DIR="$inc" -DPython3_LIBRARY="$(ls /usr/lib/x86_64-linux-gnu/libpython3.12.so* | head -1)" \
+      -DPython3_NumPy_INCLUDE_DIR="$("$py" -c 'import numpy; print(numpy.get_include())')" ;;
   presentacion)
     # 15/12: PRESENTACIÓN en UN comando, UNA terminal y SIN «si»: red → cámara (ArUco en segundos o calibración rápida con el
     # robot) → vista CW → fondo → ciclo automático caja → recipiente. Una sola confirmación al inicio (escribir AUTO).

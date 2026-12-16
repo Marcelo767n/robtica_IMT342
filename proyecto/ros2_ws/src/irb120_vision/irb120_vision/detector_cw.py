@@ -94,11 +94,14 @@ class ParametrosCW:
     marco_cierre_px: float = 15
     cinta_croma_min: float = 0         # croma mínimo de la cinta de madera: lo que tiene color de cinta donde había cinta no cuenta (0 = no usar)
     piston_verde_a: float = 0          # cuánto verde (-a* de Lab) desde el que algo es el pistón verde de la CW y no cuenta (0 = no hay)
+    # 16/12 02:20: sentido (en la imagen) en que salen las cajas de la CW; con varias cajas se trabaja con la primera de la fila
+    # (fila_cajas.py). None = como antes: más de una caja es «varios objetos»
+    avance_px: object = None
 
     def __post_init__(self):
         for f in fields(self):
             v = getattr(self, f.name)
-            if f.name in ('poligono_px', 'balance_bgr'):
+            if f.name in ('poligono_px', 'balance_bgr', 'avance_px'):
                 continue
             if not _num(v) or v < 0 or (f.name in ENTEROS and (type(v) is not int or v < 1)):
                 raise ValueError(f'cw.{f.name} debe ser un número {"entero >= 1" if f.name in ENTEROS else ">= 0"}')
@@ -124,6 +127,9 @@ class ParametrosCW:
                 raise ValueError('cw.poligono_px debe tener 4 puntos [x, y]')
             if cv2.contourArea(np.array(p, np.float32)) <= 0:
                 raise ValueError('cw.poligono_px tiene área nula')
+        v = self.avance_px
+        if v is not None and (not isinstance(v, (list, tuple)) or len(v) != 2 or not all(_num(c) for c in v) or not any(v)):
+            raise ValueError('cw.avance_px debe ser [dx, dy] distinto de cero')
         b = self.balance_bgr
         if b is not None and (not isinstance(b, (list, tuple)) or len(b) != 3 or not all(_num(g) and g > 0 for g in b)):
             raise ValueError('fotometria.balance_bgr debe ser [b, g, r] positivos')
@@ -440,6 +446,11 @@ class DetectorCW:
         fg0 = self._primer_plano(L, a, b, g)
         fg_n = int(fg0.sum())
         m = cv2.morphologyEx(cv2.morphologyEx(fg0.astype(np.uint8) * 255, cv2.MORPH_OPEN, K5), cv2.MORPH_CLOSE, K7)
+        if p.avance_px is not None:
+            from .fila_cajas import quitar_las_de_atras
+            neutro = ((L < p.L_negro_max) & (C < p.croma_negro_max)) | ((L > p.L_blanco_min) & (C < p.croma_blanco_max))
+            m, quitados = quitar_las_de_atras(m, neutro, g['pol'], p.avance_px, p.area_min_px / 0.6)
+            fg_n = max(0, fg_n - quitados)
         n, et, st, _ = cv2.connectedComponentsWithStats(m)
         ruido = min(p.area_ruido_px, p.area_min_px)
         dentro = np.bincount(et[g['pol']], minlength=n) if n > 1 else np.zeros(n, int)

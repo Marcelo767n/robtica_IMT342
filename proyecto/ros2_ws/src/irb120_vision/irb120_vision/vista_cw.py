@@ -858,6 +858,8 @@ def vista_cw(args):
     # script (`cmd &`) hereda SIGINT ignorado y Python no levantaría KeyboardInterrupt (no se podría parar con kill -INT).
     for senal in (signal.SIGINT, signal.SIGTERM):
         signal.signal(senal, lambda *a: sesion.parar.set())
+    if getattr(args, 'al_crear', None) is not None:      # 16/12: el nodo ROS 2 de visión publica lo que hace esta sesión
+        args.al_crear(sesion)
     try:
         servir(sesion, args.puerto)
     finally:

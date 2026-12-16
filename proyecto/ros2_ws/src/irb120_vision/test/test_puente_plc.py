@@ -176,7 +176,7 @@ class DePuntaAPunta(unittest.TestCase):
             self.assertEqual(logica.historial, ['negro', 'blanco'], logica.log)
             self.assertEqual(logica.fallas, 0, logica.log)
             self.assertEqual(res['c'].contadores['retiros'], 1)
-            self.assertEqual([round(v, 3) for v in robot.q], [0., 0., 0., 70., -25., -60.])     # 15/12: vuelve a la espera (muñeca lista)
+            self.assertEqual([round(v, 3) for v in robot.q], [0.] * 6)     # 16/12: vuelve a cero
 
 
 if __name__ == '__main__':

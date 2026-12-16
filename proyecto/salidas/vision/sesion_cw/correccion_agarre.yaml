@@ -1,0 +1,5 @@
+# Corrección del agarre (mm, base_link) que se suma a la posición medida por la cámara. Ver irb120_vision/correccion.py
+# Mirando de frente al brazo: +y = derecha, -y = izquierda, +x = alejándose del brazo, -x = hacia el brazo
+# profundidad_mm: cuánto bajo la tapa cierran los dedos (si falta, la del perfil)
+x_mm: 0.0
+y_mm: 0.0

@@ -32,6 +32,29 @@ def _vista_lista(espera_s=25.):
     return False
 
 
+CAMARA_QUIETA_PX = 1.5
+
+
+def camara_movida_px(base, cuadros):
+    """Cuánto se corrieron en la imagen los ArUco registrados respecto de donde los pone la calibración guardada (mediana, px), o None si se
+    ven menos de 2. Es la comprobación de arranque: si la cámara no se movió no hay nada que calibrar."""
+    import cv2
+    import numpy as np
+    from irb120_vision import aruco_cw as A
+    from irb120_vision.calib_robot import base_a_pixel, cargar_camara
+    try:
+        cam, reg = cargar_camara(Path(base) / 'camara_robot.yaml'), A.cargar_marcadores(Path(base) / A.NOMBRE_MARCADORES)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    esq, ids, _ = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)).detectMarkers(
+        np.median(np.asarray(cuadros), axis=0).astype(np.uint8))
+    if ids is None:
+        return None
+    d = [np.linalg.norm(base_a_pixel(cam, np.asarray(reg[int(i)], float)) - e.reshape(4, 2), axis=1).mean()
+         for i, e in zip(ids.ravel(), esq) if int(i) in reg]
+    return float(np.max(d)) if len(d) >= 2 else None
+
+
 def ubicar_camara(perfil, base, imprimir=print, con_robot=False):
     """→ 'aruco' | 'robot' | None. ArUco primero; si no, calibración rápida con el robot (necesita la cola en marcha).
     15/12 22:30: `con_robot` (panel: «Calibración completa con el brazo») salta los ArUco y calibra con el brazo."""
@@ -60,6 +83,10 @@ def ubicar_camara(perfil, base, imprimir=print, con_robot=False):
         cam.cerrar()
     rev = I.revisar_aruco(cuadros, registrados)
     imprimir(f'[presentación] ArUco vistos {sorted(rev["vistos"])}, registrados a la vista {rev["registrados_vistos"]}')
+    movida = None if con_robot else camara_movida_px(base, cuadros)
+    if movida is not None and movida <= CAMARA_QUIETA_PX:
+        imprimir(f'[presentación] la cámara NO se movió (ArUco a {movida:.1f} px de su sitio): sirve la calibración guardada, no se calibra ✔')
+        return 'igual'
     if con_robot:
         imprimir('[presentación] calibración COMPLETA con el brazo (pedida desde el panel)')
     elif len(rev['registrados_vistos']) >= 3:
@@ -73,6 +100,11 @@ def ubicar_camara(perfil, base, imprimir=print, con_robot=False):
             imprimir('[presentación] cámara ubicada con los ArUco ✔')
             return 'aruco'
         imprimir('[presentación] los ArUco no bastaron: ' + (r.stdout + r.stderr).strip().splitlines()[-1])
+    if not con_robot:
+        # 16/12 (usuario: «la calibración me lleva mucho tiempo»): nunca se lanza sola la de 4 minutos
+        imprimir('[presentación] la cámara se movió y no se ven 3 ArUco registrados: despeja o vuelve a apuntar la cámara y lanza otra vez '
+                 '(o pide la calibración con el brazo, ~2 min, con --calibrar-robot).')
+        return None
     imprimir('[presentación] calibración COMPLETA con el robot (~4 min; la CW tiene que estar vacía)...')
     # 16/12 00:35: siempre la COMPLETA. La rápida (9 puntos útiles, todos a Z 380–480) deja la focal fija y, con la cámara movida,
     # se equivocaba ~40 mm al bajar a la cinta (Z 295): recuadro corrido, caja «no seguro» y agarres desviados.

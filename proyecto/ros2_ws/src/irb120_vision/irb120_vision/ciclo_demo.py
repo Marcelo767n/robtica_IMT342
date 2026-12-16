@@ -32,7 +32,7 @@ ESTABLE_AUTO_S = 3.      # sin operador: la caja (y la mano que la puso) debe es
 TOL_MM, TOL_DEG = 1.5, 3.     # 16/12: la caja lisa oscila ±1,5° de giro
 HUECO_S = 1.                  # un parpadeo de la confirmación de hasta este tiempo no reinicia la espera
 PUNTA_MM = 168.
-SALTO_DIRECTO_DEG = 24.       # por orden y eje al quitar paradas (la cola admite 30 y el módulo v4, 40)
+SALTO_DIRECTO_DEG = 29.       # por orden y eje al quitar paradas (la cola admite 30 y el módulo v4, 40)
 TOL_CERCA = (1.0, 1.5)        # (mm, °) junto a la caja: holgura real ~1–3 mm por lado
 TOL_AIRE = (6., 6.)           # (mm, °) por el aire y sobre el recipiente
 MARGEN_LENTO_MM = 60.         # últimos mm al entrar al recipiente y primeros al salir: velocidad lenta
@@ -52,6 +52,11 @@ def pose_vision(url=URL_VISION, timeout=2., exigir_medida=True):
             d = json.loads(r.read().decode())
     except Exception as exc:
         return None, f'sin vista CW ({exc})'
+    return interpretar_pose(d, exigir_medida)
+
+
+def interpretar_pose(d, exigir_medida=True):
+    """Lo mismo a partir del estado de la visión ya leído (HTTP /estado o el tópico /celda/vision/estado)."""
     if d.get('clase') not in ('negro', 'blanco') or d.get('decision') != d.get('clase'):
         return None, f'esperando caja ({d.get("clase")}/{d.get("motivo")})'
     rob, p, ag = d.get('robusta') or {}, d.get('pose') or {}, d.get('agarre') or {}
@@ -225,7 +230,14 @@ def duracion_s(etapas, q0, velocidad, libre, orden_s=1.5):
     return t
 
 
+TRANSPORTE = None      # 16/12: en los nodos ROS 2, función(carpeta, props) que las manda por la acción /celda/mover (None = archivo de la cola)
+FOTO = None            # en los nodos ROS 2, función() → último cuadro crudo de /celda/vision/imagen (None = la vista web)
+ESPERA_S = 0.3         # cada cuánto se mira si llegó un resultado
+
+
 def _escribir(carpeta, props):
+    if TRANSPORTE is not None:
+        return TRANSPORTE(Path(carpeta), props)
     with open(carpeta / M.COLA, 'a', encoding='utf-8') as f:
         for p in props:
             f.write(json.dumps(p, ensure_ascii=False) + '\n')
@@ -248,7 +260,7 @@ def esperar(carpeta, ids, dormir=time.sleep, parar=lambda: False):
             f = filas[pendientes.pop(0)]
             if f.get('resultado') not in OK:
                 return False, f
-        dormir(0.3)
+        dormir(ESPERA_S)
     return not pendientes, None
 
 
@@ -290,8 +302,8 @@ def revisar_inicio(carpeta, *, dormir=time.sleep, parar=lambda: False):
 
 
 def fuera_de_reposo(q):
-    """'' si el brazo está en el reposo (todo 0) o en la espera entre cajas (ruta_recipiente.Q_ESPERA), o el motivo."""
-    from irb120_vision.ruta_recipiente import Q_ESPERA
+    """'' si el brazo está en el reposo (todo 0) o en la espera de antes (ruta_recipiente.Q_ESPERA_ANTERIOR), o el motivo."""
+    from irb120_vision.ruta_recipiente import Q_ESPERA_ANTERIOR as Q_ESPERA
     if all(max(abs(v - r) for v, r in zip(q, ref)) > TOL_REPOSO_DEG for ref in ([0.] * 6, Q_ESPERA)):
         return ('el brazo NO está en el reposo (ejes ' + ', '.join(f'{v:.1f}' for v in q) + '): llévalo a cero con el FlexPendant, '
                 'subiendo primero, y vuelve a lanzar')
@@ -301,6 +313,8 @@ def fuera_de_reposo(q):
 def foto_vista(url='http://127.0.0.1:8091/flujo', timeout=4.):
     """Un cuadro reciente de la vista CW (BGR), o None."""
     import cv2
+    if FOTO is not None:
+        return FOTO()
     try:
         with urllib.request.urlopen(url, timeout=timeout) as r:
             buf, n = b'', 0
@@ -363,13 +377,94 @@ def _zonas(props, q0, perfil):
     return S.revisar_zonas(q0, [s['q'] for p in props for s in p['secuencia'] if 'q' in s], cargar_celda().get('obstaculos'), desfase)
 
 
-PROFUNDIDAD_JUNTO_PISTON = 30.   # mm bajo la tapa cuando la caja queda junto al pistón (40 del perfil: el dedo baja a Z 349)
+def _varilla(props):
+    """Motivo si la pinza entera (no solo los dedos) pasa a menos de HOLGURA_ESTIMADA_MM de la varilla metálica, o ''. Su altura está estimada."""
+    from irb120_vision import varilla as V
+    h, _ = V.holgura_recorrido(V.qs_de_propuestas(props), V.VARILLA_Z_ESTIMADA_MM)
+    return '' if h >= V.HOLGURA_ESTIMADA_MM else f'la pinza pasaría a {h:.0f} mm de la varilla (mínimo {V.HOLGURA_ESTIMADA_MM:g})'
+
+
+PROFUNDIDAD_JUNTO_PISTON = 32.   # mm bajo la tapa con la caja pegada al pistón: el dedo pasa 8 mm por encima de la cabeza verde (Z 345)
+PROFUNDIDADES_ALTERNATIVAS = (44., PROFUNDIDAD_JUNTO_PISTON)      # ~0,9 s de cálculo cada una
 APERTURA_CADA = 10        # cajas entre pruebas de apertura con fotos
 _APERTURA = {'ok': False, 'cajas': 0}
 Y_MAX_PISTON_MM = 100.   # 15/12: calculado con las zonas de celda_profinet.yaml (X 520–545, yaw 0): Y 99 pasa, Y 102 no
 
 
-def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True, al_salir=None, apertura=None):
+LEER = None             # en los nodos ROS 2, función() como pose_vision
+MISMO_SITIO_MM = 40.
+
+
+def sigue_en_la_cw(xy, dormir=time.sleep, lecturas=3):
+    """True si la cámara ve una caja confirmada donde estaba la que se acaba de retirar (no se agarró o se cayó ahí mismo)."""
+    if M.ROBOT_ACTUAL.get('simulado'):
+        return False
+    votos = 0
+    for _ in range(lecturas):
+        pose, _t = (LEER or pose_vision)()
+        votos += pose is not None and math.hypot(pose[0] - xy[0], pose[1] - xy[1]) < MISMO_SITIO_MM
+        dormir(0.25)
+    return votos * 2 > lecturas
+
+
+CENTRADO = [0., 0.]    # corrimiento de la pinza ya medido en esta sesión: la caja siguiente sale corregida
+CENTRADO_VUELTAS = 3
+
+
+def centrar(carpeta, perfil, base, pose, antes, *, imprimir=print, dormir=time.sleep, parar=lambda: False):
+    """En alto sobre la caja: la cámara mira las dos puntas (centrado.py) y, si la pinza está corrida, se recoloca en alto y se vuelve a mirar.
+    → ('ok' | 'fallo' | 'parado', detalle, argumentos del generador con la posición corregida)."""
+    if M.ROBOT_ACTUAL.get('simulado') or antes is None:
+        return 'ok', '', base
+    from irb120_vision import centrado as Z
+    from irb120_vision.calib_robot import cargar_camara
+    from irb120_vision.perfil import cargar
+    from irb120_vision.proponer_retiro import ultima_postura
+    carpeta = Path(carpeta)
+    cam = cargar_camara(carpeta / 'camara_robot.yaml')
+    desfase = ((cargar(perfil)[0].get('agarre') or {}).get('desfase_dedos_mm')) or (0., 0.)
+    x, y, yaw = pose
+    for vuelta in range(CENTRADO_VUELTAS):
+        dormir(0.4)                                         # que deje de vibrar
+        q, ds, texto = ultima_postura(carpeta / M.RESULTADOS)[2], [], ''
+        for _ in range(3):
+            foto = foto_vista()
+            d, t = Z.desvio(foto, antes, cam, q, desfase[1]) if foto is not None else (None, 'sin foto')
+            ds, texto = (ds + [d], texto) if d is not None else (ds, t)
+            dormir(0.12)
+        if len(ds) < 2:
+            imprimir(f'[centrado] la cámara no pudo medir la pinza ({texto}): se sigue con la calibración')
+            return 'ok', '', base
+        dx, dy, giro = (float(v) for v in np.median(np.array(ds), axis=0))
+        final = vuelta == CENTRADO_VUELTAS - 1
+        bien = math.hypot(dx, dy) <= (Z.TOLERABLE_MM if final else Z.ACEPTABLE_MM) and abs(giro) <= Z.GIRO_ACEPTABLE_DEG * (2 if final else 1)
+        imprimir(f'[centrado] pinza corrida X {dx:+.1f} Y {dy:+.1f} mm, girada {giro:+.1f}°' + (': centrada y paralela ✔' if bien else ''))
+        if bien:
+            return 'ok', '', base
+        if final:
+            return 'fallo', f'NO se baja: la pinza sigue corrida X {dx:+.1f} Y {dy:+.1f} mm tras {vuelta} correcciones', base
+        CENTRADO[0] -= dx
+        CENTRADO[1] -= dy
+        x, y, yaw = x - dx, y - dy, yaw - (giro if abs(giro) > Z.GIRO_ACEPTABLE_DEG else 0.)
+        base = ['--x', f'{x:.1f}', '--y', f'{y:.1f}', '--yaw', f'{yaw:.1f}'] + base[6:]
+        try:
+            props, _ = generar(base + ['--aprox-mm', '60', '--solo-aprox'])
+        except Exception as exc:
+            return 'fallo', f'no se puede recolocar la pinza: {exc}', base
+        motivo = _zonas(props, q, perfil)
+        if motivo:
+            return 'fallo', motivo, base
+        for p in props:
+            p['id'] = f'centrado{datetime.now().strftime("%H%M%S%f")[:8]}_{vuelta}_aprox'
+        _escribir(carpeta, props)
+        ok, fila = esperar(carpeta, [p['id'] for p in props], dormir, parar)
+        if not ok:
+            return ('parado' if parar() else 'fallo'), f'al recolocar la pinza ({fila and fila.get("motivo")})', base
+    return 'ok', '', base
+
+
+def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True, al_salir=None, apertura=None,
+            reintentos=1):
     """Una caja: lee la postura, verificación en alto, agarre y recipiente (etapas agrupadas). Lo usan el ciclo con cámara y el
     puente con el PLC. → ('ok' | 'fallo' | 'pinza_cerrada' | 'parado', detalle)."""
     carpeta = Path(carpeta)
@@ -384,10 +479,12 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
         if motivo:
             return 'fallo', motivo
     x, y, yaw = pose
+    x0, y0 = x, y
     from irb120_vision import correccion as K
     x, y, (cx, cy) = K.aplicar(carpeta, x, y)       # 15/12 22:30: corrección fina guardada desde el panel
     if cx or cy:
         imprimir(f'[ciclo] corrección del agarre: {K.texto(cx, cy)} (mirando de frente al brazo) → X {x:.1f} Y {y:.1f}')
+    x, y = x + CENTRADO[0], y + CENTRADO[1]         # lo que midió el autocentrado en las cajas anteriores de esta sesión
     base0 = ['--x', f'{x:.1f}', '--y', f'{y:.1f}', '--yaw', f'{yaw:.1f}', '--perfil', str(perfil), '--desde-ultima']
     from irb120_vision.proponer_retiro import ultima_postura
     ruta_res = carpeta / M.RESULTADOS
@@ -398,22 +495,25 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     primera = [] if prof is None else ['--profundidad-mm', f'{prof:g}']
     if prof is not None:
         imprimir(f'[ciclo] profundidad del agarre: {prof:g} mm bajo la tapa (guardada desde el panel)')
-    for extra in (primera, ['--profundidad-mm', f'{min(PROFUNDIDAD_JUNTO_PISTON, prof or 99):g}']):
+    # 16/12: de la más profunda (mejor agarre) a la que pasa por encima de la cabeza verde; gana la primera que no toca nada
+    try:                                  # la llegada en alto es la misma con cualquier profundidad
+        verif, _ = generar(base0 + primera + ['--aprox-mm', '60', '--solo-aprox'])
+    except Exception as exc:
+        return 'fallo', f'la verificación no se puede proponer: {exc}'
+    for extra in (primera, *(['--profundidad-mm', f'{min(v, prof or 99):g}'] for v in PROFUNDIDADES_ALTERNATIVAS)):
         base = base0 + extra
-        try:
-            verif, _ = generar(base + ['--aprox-mm', '60', '--solo-aprox'])
-        except Exception as exc:
-            return 'fallo', f'la verificación no se puede proponer: {exc}'
         q_alto = [s['q'] for p in verif for s in p['secuencia'] if 'q' in s][-1]
         try:                              # ANTES de mover nada: el agarre entero contra las zonas prohibidas
             previsto = _agarre_desde(base, q_alto, carpeta)
-            motivo = _zonas(verif, q_ini, perfil) or _zonas([p for p in previsto if not p['id'].endswith(FUERA_DE_CW)], q_alto, perfil)
+            cerca = [p for p in previsto if not p['id'].endswith(FUERA_DE_CW)]
+            motivo = _zonas(verif, q_ini, perfil) or _zonas(cerca, q_alto, perfil) or _varilla(cerca)
         except Exception as exc:
             motivo = f'no se pudo comprobar el agarre antes de mover: {exc}'
-        if not (motivo and 'pistón' in motivo):
+        if not motivo:
             break
     if extra is not primera and not motivo:
-        imprimir(f'[ciclo] caja junto al pistón (Y {y:.1f}): se agarra a {PROFUNDIDAD_JUNTO_PISTON:g} mm bajo la tapa para pasar por encima')
+        imprimir(f'[ciclo] caja junto al pistón o la varilla (X {x:.1f} Y {y:.1f}): se agarra a {extra[1]} mm bajo la tapa')
+    antes = None if M.ROBOT_ACTUAL.get('simulado') else foto_vista()       # la mesa sin el brazo, con la caja: referencia del autocentrado
     verif[0]['nota'] = 'ETAPA «verificar»: ' + verif[0].get('nota', '') + ' — mira que quede CENTRADA sobre la caja'
     if motivo and 'pistón' in motivo:
         # 15/12 22:15: con la pinza a 75° los dedos quedan a los costados de la caja (±Y): el frente del pistón está en Y 143 y el dedo
@@ -424,8 +524,12 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
         motivo = revisar_piston(carpeta)
     if motivo:
         return 'fallo', motivo
-    # 15/12 22:55 (usuario: «no aceleres tanto en la aproximación»): la ida hasta encima de la caja va a la velocidad normal, no a la
-    # de viaje, y en tramos cortos (ver PASO_APROX_DEG)
+    # 15/12 22:55 (usuario: «no aceleres tanto en la aproximación») y 16/12 («mucho tarda»): por el aire a la velocidad de viaje; el último
+    # tramo, el que llega encima de la caja, a la normal
+    if automatico:
+        movs = [s for p in verif for s in p['secuencia'] if 'q' in s]
+        for s in movs[:-1]:
+            s['libre'] = True
     _escribir(carpeta, verif)
     imprimir(f'[ciclo] caja en X {x:.1f} Y {y:.1f} yaw {yaw:.1f}: '
              + ('EL ROBOT SE MUEVE AHORA (manos fuera)' if automatico else 'verificación en alto: responde «si» en la cola'))
@@ -451,10 +555,16 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
         return 'fallo', f'NO se baja: {motivo}. El brazo queda en alto, sobre la caja'
     if apertura is False:
         imprimir('[ciclo] apertura sin comprobar (ensayo)')
+    r, detalle, base = centrar(carpeta, perfil, base, (x, y, yaw), antes, imprimir=imprimir, dormir=dormir, parar=parar)
+    if r != 'ok':
+        return r, detalle
     try:
         agarre, _ = generar(base + ['--paso-mm', str(PASO_AGARRE_MM)])
+        motivo = _zonas([p for p in agarre if not p['id'].endswith(FUERA_DE_CW)], ultima_postura(ruta_res)[2], perfil)   # con la posición final
     except Exception as exc:
         return 'fallo', f'el agarre no se puede proponer: {exc}'
+    if motivo:
+        return 'fallo', f'NO se baja: {motivo}'
     etapas = agrupar(agarre)
     if automatico:
         etapas = preparar_rapido(etapas, ultima_postura(ruta_res)[2])
@@ -465,10 +575,20 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     ids = [p['id'] for p in etapas]
     corte = next((k + 1 for k, i in enumerate(ids) if i.endswith('_salir')), len(ids))
     ok, fila = esperar(carpeta, ids[:corte], dormir, parar)
-    if ok and al_salir is not None and corte < len(ids):
+    quedo = ok and sigue_en_la_cw((x0, y0), dormir)          # el brazo está sobre el recipiente: la CW se ve entera
+    if ok and not quedo and al_salir is not None and corte < len(ids):
         al_salir()                       # 16/12: caja soltada y brazo fuera de la zona: el PLC puede seguir
     if ok:
         ok, fila = esperar(carpeta, ids[corte:], dormir, parar)
+    if ok and quedo:
+        if reintentos <= 0:
+            return 'fallo', 'la caja sigue en la CW: la pinza no la agarró'
+        imprimir('[ciclo] la caja sigue en la CW (no se agarró): se mide otra vez y se reintenta')
+        nueva = esperar_pose(LEER or pose_vision, estable_s=1., imprimir=imprimir, dormir=dormir, parar=parar)
+        if nueva is None:
+            return 'parado', 'parado antes de reintentar'
+        return retirar(carpeta, perfil, nueva, imprimir=imprimir, dormir=dormir, parar=parar, automatico=automatico, al_salir=al_salir,
+                       apertura=apertura, reintentos=reintentos - 1)
     if ok:
         return 'ok', 'en el recipiente'
     return ('parado' if parar() else 'fallo'), f'interrumpida en {fila and fila.get("id")} ({fila and fila.get("resultado")})'

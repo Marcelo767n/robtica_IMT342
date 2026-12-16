@@ -422,7 +422,7 @@ class Mover(Client):
             if execution != 'running' and not warned:
                 warned = True
                 echo('  AVISO: RAPID se detuvo (¿se soltó el habilitador?). Al pulsar Start de nuevo la orden continúa.')
-            self.sleep(.25)
+            self.sleep(getattr(self, 'sondeo_s', .25))
         raise Refused(f'Sin respuesta del robot a la orden {seq} en {timeout:.0f} s. '
                       'No enviar otra: revisar FlexPendant y ejecutar «estado».')
 

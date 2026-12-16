@@ -705,3 +705,12 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **16/12 ~01:30, AGARRE REAL con la cámara nueva** (ajuste con flechas, corrección x −18 · y −17, profundidad 50, guardado): agarró la caja
   pero solo de la esquina; el operador alineó a ojo porque en el ajuste no se puede bajar más que a 25 mm sobre la tapa. Lento. Con varias cajas
   del mismo tamaño la visión dice «fuera de rango» (sin diagnosticar). Siguiente sesión: `docs/PROMPT_SESION_SIGUIENTE.md`.
+- **16/12 01:45–02:35 (sin mover el robot; fotos de la mesa):** calibración rehecha con las 27 fotos de las 00:34. `puntas_pinza.py`: punta = extremo a lo
+  largo de cada dedo, las dos por separado. 46 de 52 puntas, ajuste 1,02 mm, reserva 1,22 mm (máx. 3,16), f 515,5, cámara en (559, 205, 776). La caja real
+  de la cinta mide 50,8 × 50,1 mm, bordes a 0,56 px (antes 47 × 43). «Fuera de medida» era esa calibración; además el área mínima (3979 px) rozaba la de la
+  caja (4684 px). Zona de la CW, pistón (frente Y 175,5 · X 523–560) y varilla (X 466–469, altura 328 SIN medir) vueltos a ubicar.
+- **Desfase de dedos:** con la cámara del 15/12 rehecha igual, la foto de las 19:39 a 75° da −1,4 mm (±1), no −5,4. Flechas en 0. Respaldo: `sesion_cw/respaldo_20261216_0220`.
+- **Varias cajas iguales** (imagen compuesta con la caja real): separadas, pegadas y tres en fila → toma la primera. PENDIENTE con cajas reales.
+- **Agarre junto al pistón** (cálculo): 210 de 210 combinaciones X 515–590 · Y 115–150 · giro ±40° libran el pistón a 60 o 32 mm.
+- **Celda en ROS 2** (`docs/CELDA_ROS2.md`), solo simulada: 10 cajas seguidas con el PLC simulado por TCP, 0 cortes. Tiempo estimado por caja ~60 s
+  (15/30/5 %) o ~50 s (`--rapido`, 20/45/8 %); el último real fue 76 s. PENDIENTE: todo con el robot real, incluido el autocentrado.

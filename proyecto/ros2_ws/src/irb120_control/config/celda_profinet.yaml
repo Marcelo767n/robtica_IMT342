@@ -55,8 +55,9 @@ celda_profinet:
     - nombre: pistón verde       # 15/12 22:50 medido con regla: la cabeza va de 1 a 5 cm sobre la cinta (Z 295) → Z 305-345.
       # 16/12 01:15: coordenadas de HOY (el robot se recalibró; los ArUco se ven girados ~+2,5° respecto de ayer). La pinza quedó centrada
       # sobre la caja en Y ≈ 127 y entre la caja y la cabeza verde hay 2–3 cm (usuario, regla): frente = 127 + 25 + 20 = Y 172. Antes Y 143.
-      x: [514, 571]
-      y: [172, 290]
+      # 16/12 02:30: MEDIDO con la cámara recalibrada (46 puntas, 1 mm): frente en Y 175,5–177,5 · X 523–560
+      x: [522, 562]
+      y: [175, 290]
       z: [300, 345]
       margen_mm: 5
     - nombre: varilla            # cruza la cinta en X ~ 466; Z 328 ESTIMADA, sin medir con regla
