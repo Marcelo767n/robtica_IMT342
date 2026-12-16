@@ -374,7 +374,7 @@ def _zonas(props, q0, perfil):
     from irb120_vision.perfil import cargar
     from irb120_vision.proponer_retiro import cargar_celda
     desfase = ((cargar(perfil)[0].get('agarre') or {}).get('desfase_dedos_mm')) or (0., 0.)
-    return S.revisar_zonas(q0, [s['q'] for p in props for s in p['secuencia'] if 'q' in s], cargar_celda().get('obstaculos'), desfase)
+    return S.revisar_zonas(q0, [s['q'] for p in props for s in p['secuencia'] if 'q' in s], S.obstaculos_hoy(Path(perfil).parent, cargar_celda().get('obstaculos')), desfase)
 
 
 def _varilla(props):

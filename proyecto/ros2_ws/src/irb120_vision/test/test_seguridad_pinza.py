@@ -30,6 +30,21 @@ class Zonas(unittest.TestCase):
         self.assertEqual(S.revisar_zonas(Q_ALTO_CHOQUE, [Q_ABAJO_CHOQUE], [], DESFASE), '')
 
 
+class PistonVisto(unittest.TestCase):
+    def test_es_la_cabeza_de_la_cinta_y_no_el_marco_del_robot(self):
+        from irb120_vision.calib_robot import CamaraRobot as CR, base_a_pixel
+        cam = CR(np.array([[515., 0, 320], [0, 515., 240], [0, 0, 1.]]), np.zeros(5),
+                 cv2.Rodrigues(np.array([[-1., 0, 0], [0, 1., 0], [0, 0, -1.]]))[0], np.array([[560.], [-200.], [776.]]))
+        im = np.full((480, 640, 3), (150, 220, 230), np.uint8)
+        cabeza = base_a_pixel(cam, np.array([[523., 172, 345], [560, 172, 345], [560, 190, 345], [523, 190, 345]]))
+        cv2.fillConvexPoly(im, np.rint(cabeza).astype(np.int32), (40, 160, 20))
+        cv2.rectangle(im, (590, 0), (639, 479), (100, 110, 10), -1)
+        z = S.piston_visto(im, cam)
+        self.assertAlmostEqual(z['y'][0], 172., delta=2.)
+        self.assertAlmostEqual(z['x'][0], 523., delta=2.)
+        self.assertIsNone(S.piston_visto(np.full_like(im, 200), cam))
+
+
 class Apertura(unittest.TestCase):
     def setUp(self):
         K = np.array([[695., 0, 320], [0, 695., 240], [0, 0, 1]])

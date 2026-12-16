@@ -68,6 +68,42 @@ def piston_recogido(img, fondo, minimo=PISTON_MIN):
                              f'el pistón NO está recogido (se ve el {100 * f:.0f} % de su cabeza en su sitio): está sobre la cinta')
 
 
+PISTON_ZONA_X, PISTON_ZONA_Y = (470., 620.), (130., 250.)      # dónde puede estar el centro de la cabeza (mm, base_link)
+PISTON_Z_MM = (300., 345.)     # la cabeza va de 1 a 5 cm sobre la cinta (regla, 15/12)
+
+
+def piston_visto(fondo, cam, margen_mm=5.):
+    """16/12 03:15: zona prohibida del pistón tal como está HOY, medida en la foto de la CW vacía (lo encontraron girado y 10 mm más metido en la
+    cinta que una hora antes). Toda la cabeza se lleva a las dos alturas (arriba y abajo) y se toma la caja que las contiene. → dict como los
+    de `obstaculos`, o None si no se ve."""
+    import cv2
+    from irb120_vision.calib_robot import pixel_a_plano
+    lab = cv2.cvtColor(cv2.GaussianBlur(fondo, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(float) - 128
+    n, et, st, ce = cv2.connectedComponentsWithStats((lab[..., 1] < -25.).astype(np.uint8))
+    # solo lo verde que está en el borde de la cinta donde trabaja el pistón: el marco azul del robot también da verde
+    cen = pixel_a_plano(cam, ce, PISTON_Z_MM[1])
+    ks = [k for k in range(1, n) if 300 <= st[k, 4] <= 4000 and PISTON_ZONA_X[0] < cen[k][0] < PISTON_ZONA_X[1]
+          and PISTON_ZONA_Y[0] < cen[k][1] < PISTON_ZONA_Y[1]]
+    if not ks:
+        return None
+    c = max(cv2.findContours((et == max(ks, key=lambda k: st[k, 4])).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
+    P = pixel_a_plano(cam, c.reshape(-1, 2).astype(float), PISTON_Z_MM[1])
+    (x0, y0), (x1, _) = P.min(0), P.max(0)
+    return {'nombre': 'pistón verde', 'x': [float(x0), float(x1)], 'y': [float(y0), float(y0) + 115.], 'z': list(PISTON_Z_MM), 'margen_mm': margen_mm}
+
+
+def obstaculos_hoy(carpeta, obstaculos):
+    """Los de celda_profinet.yaml, con el pistón donde lo ve la cámara (fondo_cw.png). Si no se ve, vale el del YAML."""
+    import cv2
+    from pathlib import Path
+    from irb120_vision.calib_robot import cargar_camara
+    fondo, cam = cv2.imread(str(Path(carpeta) / 'fondo_cw.png')), Path(carpeta) / 'camara_robot.yaml'
+    visto = piston_visto(fondo, cargar_camara(cam)) if fondo is not None and cam.is_file() else None
+    if visto is None:
+        return obstaculos
+    return [visto] + [o for o in obstaculos or [] if 'pistón' not in o['nombre']]
+
+
 def _rectificar(img, cam, q, l0=112., l1=158., esc=5.):
     """Vista de los dedos en el plano (y, largo) de la herramienta, a la altura de su arista superior; `esc` px/mm."""
     import cv2
