@@ -702,3 +702,6 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **16/12 01:15, pistón en las coordenadas de HOY:** entre la caja y la cabeza verde hay 2–3 cm (usuario) con la pinza centrada en Y ≈ 127 →
   frente del pistón Y 172 (antes 143), X 514–571; varilla ±5 mm. Simulado: hasta Y 127 se agarra a 40–45 mm bajo la tapa; más cerca del
   pistón, a 30 mm (pasa por encima). El recipiente (X 143 · Y −494) sigue en las coordenadas de ayer: mirar dónde suelta.
+- **16/12 ~01:30, AGARRE REAL con la cámara nueva** (ajuste con flechas, corrección x −18 · y −17, profundidad 50, guardado): agarró la caja
+  pero solo de la esquina; el operador alineó a ojo porque en el ajuste no se puede bajar más que a 25 mm sobre la tapa. Lento. Con varias cajas
+  del mismo tamaño la visión dice «fuera de rango» (sin diagnosticar). Siguiente sesión: `docs/PROMPT_SESION_SIGUIENTE.md`.
