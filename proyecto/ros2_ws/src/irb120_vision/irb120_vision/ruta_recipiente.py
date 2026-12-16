@@ -84,6 +84,21 @@ def vertical_ik(q_ini, z_punta, punta_mm=168., paso_mm=PASO_VERTICAL_MM):
     return qs
 
 
+def horizontal_ik(q_ini, dx, dy, paso_mm=8.):
+    """Posturas corriendo la pinza en horizontal (dx, dy) mm con la MISMA orientación y altura (IK encadenada)."""
+    from irb120_control.celda_profinet.retiro_vision import ik_panel
+    from irb120_control.panel.cinematica import pose_of
+    p0, n = pose_of(list(q_ini), 'tcp'), max(1, int(math.ceil(math.hypot(dx, dy) / paso_mm)))
+    qs, q = [], list(q_ini)
+    for k in range(1, n + 1):
+        qn, motivo = ik_panel([p0[0] + dx * k / n, p0[1] + dy * k / n, *p0[2:]], q)
+        if qn is None:
+            raise ErrorRuta(f'no se puede correr la caja: {motivo}')
+        qs.append([round(v, 3) for v in qn])
+        q = qn
+    return qs
+
+
 def brazo_a(xyz, q_ref, punta_mm=168., tol_mm=0.05, iteraciones=60):
     """16/12: postura con la MUÑECA FIJA (J4..J6 = los de q_ref) y J1..J3 tales que la punta quede en xyz (Newton numérico con
     la FK del proyecto). ErrorRuta si no converge o se sale de los límites."""

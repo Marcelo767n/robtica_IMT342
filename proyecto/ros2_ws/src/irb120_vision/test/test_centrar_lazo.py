@@ -23,11 +23,13 @@ class Lazo(unittest.TestCase):
         d, dichos, bajos = Path(tempfile.mkdtemp()), [], []
         for n in ('perfil.yaml', 'cinta_base.yaml', 'camara_robot.yaml', 'recuadro_cw.yaml'):
             shutil.copy(SESION / n, d)
-        r = M.Simulado([0.] * 6)
+        r, self.zs = M.Simulado([0.] * 6), []
         mover = r.mover
 
         def anotar(q, **k):
             p = M.fk_punta(q, 168.)[0]
+            if p[0] > 400.:
+                self.zs.append(p[2])
             if p[2] < 380. and p[0] > 400.:            # sobre la cinta, no en el recipiente
                 from irb120_control.panel.verificacion import fk_matriz
                 from irb120_vision.perfil import cargar
@@ -45,12 +47,21 @@ class Lazo(unittest.TestCase):
         return res, r, dichos, bajos
 
     def test_corrimiento_fijo_se_corrige_y_agarra(self):
-        for real, caja in (((3., -2., -.4), (550.3, 141.5, -34.2)), ((.1, -1.6, 1.1), (515.5, 141.5, 2.6))):
+        for real, caja, final in (((3., -2., -.4), (550.3, 141.5, -34.2), (550.3, 141.5)),
+                                  ((.1, -1.6, 1.1), (515.5, 141.5, 2.6), (515.5, 128.))):        # la segunda se aparta del pistón
             res, r, dichos, bajos = self.correr(real, caja)
             self.assertEqual(res[0], 'ok', dichos)
             self.assertEqual([round(v, 2) for v in r.q], [0.] * 6)
             self.assertTrue(bajos)
-            self.assertLess(np.linalg.norm(bajos[-1] - np.array(caja[:2])), .8, (caja, bajos[-1]))
+            self.assertLess(np.linalg.norm(bajos[-1] - np.array(final)), .8, (caja, bajos[-1]))
+
+    def test_caja_contra_el_piston_se_aparta_y_se_agarra_mas_abajo(self):
+        res, r, dichos, bajos = self.correr((-.1, -1.3, 1.), (543.5, 146.1, -4.1))
+        self.assertEqual(res[0], 'ok', dichos)
+        self.assertTrue(any('se corre 18 mm' in t for t in dichos), dichos)
+        self.assertEqual([round(v, 2) for v in r.q], [0.] * 6)
+        self.assertLess(np.linalg.norm(bajos[-1] - np.array([543.5, 128.])), .8)          # los dedos, sobre la caja ya apartada
+        self.assertAlmostEqual(min(self.zs), 348., delta=2.)                               # 15 mm más abajo que los 363 de la mesa
 
 
 if __name__ == '__main__':

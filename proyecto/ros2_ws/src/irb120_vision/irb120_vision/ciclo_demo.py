@@ -434,6 +434,63 @@ def sigue_en_la_cw(xy, dormir=time.sleep, lecturas=3):
 
 
 CENTRADO_VUELTAS = 3
+PROFUNDIDAD_BUENA = 47.      # 16/12 03:45 (mesa: «casi la agarraste, baja 1 o 1,5 cm más»): con 32 la pinza se la lleva floja
+Y_APARTADA_MM = (128., 122.) # dónde se deja la caja para poder bajar al lado de la cabeza verde. A Y 130 la pinza ya bajó a 50 mm (01:27)
+APARTAR_MAX_MM = 35.
+
+
+def plan_apartar(args, q_alto, caja_y, perfil, carpeta):
+    """La caja está contra el pistón y con el dedo por encima de la cabeza verde el agarre es flojo. Plan: agarrarla arriba, arrastrarla
+    hacia -Y sobre la cinta, abrir y subir; después se agarra de verdad, más abajo. `args`: argumentos del generador con la posición ya centrada.
+    → (secuencia, postura final, argumentos nuevos, dy) o (None, motivo). Todo se comprueba antes de mover."""
+    from irb120_vision import ruta_recipiente as RR
+    motivo = ''
+    arriba = args[:6] + args[6:8] + ['--desde-ultima', '--profundidad-mm', f'{PROFUNDIDAD_JUNTO_PISTON:g}']
+    x, y = float(args[1]), float(args[3])
+    previsto = _agarre_desde(arriba, q_alto, carpeta)
+    corte = next(i for i, p in enumerate(previsto) if p['id'].endswith('_cerrar'))
+    baja = [s for p in previsto[:corte] for s in p['secuencia'] if 'q' in s]
+    cerrar = previsto[corte]['secuencia'][0]
+    abrir = {'pinza': {'senal': cerrar['pinza']['senal'], 'valor': 1 - cerrar['pinza']['valor']}, 'pausa_s': 1.}
+    for y_meta in Y_APARTADA_MM:
+        dy = y_meta - caja_y
+        if not -APARTAR_MAX_MM <= dy < 0:
+            motivo = f'habría que correrla {-dy:.0f} mm'
+            continue
+        nuevos = ['--x', f'{x:.1f}', '--y', f'{y + dy:.1f}', *args[4:8], '--desde-ultima', '--profundidad-mm', f'{PROFUNDIDAD_BUENA:g}']
+        try:
+            arrastre = RR.horizontal_ik(baja[-1]['q'], 0., dy)
+            sube = RR.vertical_ik(arrastre[-1], M.fk_punta(q_alto, PUNTA_MM)[0][2], PUNTA_MM, 15.)
+            cerca = [p for p in _agarre_desde(nuevos, sube[-1], carpeta) if not p['id'].endswith(FUERA_DE_CW)]
+        except Exception as exc:
+            motivo = str(exc)
+            continue
+        sec = [{'q': s['q'], **({'lento': True} if i else {})} for i, s in enumerate(baja)] + [cerrar] \
+            + [{'q': q, 'lento': True} for q in arrastre] + [abrir] + [{'q': q} for q in sube]
+        sec = aligerar(q_alto, sec, *TOL_CERCA)
+        motivo = _zonas([{'secuencia': sec}], q_alto, perfil) or _zonas(cerca, sube[-1], perfil) or _varilla(cerca)
+        if not motivo:
+            return (sec, sube[-1], nuevos, dy), ''
+    return None, motivo
+
+
+def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep, parar=lambda: False):
+    """Ejecuta plan_apartar. → ('ok', detalle, argumentos nuevos) o ('fallo' | 'parado', detalle, base). Si no hay plan, sigue como antes."""
+    from irb120_vision.proponer_retiro import ultima_postura
+    q = ultima_postura(Path(carpeta) / M.RESULTADOS)[2]
+    plan, motivo = plan_apartar(base, q, caja_y, perfil, carpeta)
+    if plan is None:
+        imprimir(f'[ciclo] la caja no se puede apartar del pistón ({motivo}): se agarra arriba')
+        return 'ok', '', base
+    sec, _, nuevos, dy = plan
+    z = min(M.fk_punta(s['q'], PUNTA_MM)[0][2] for s in sec if 'q' in s)
+    ident = f'apartar{datetime.now().strftime("%H%M%S%f")[:8]}_caja'
+    imprimir(f'[ciclo] caja contra el pistón: se sujeta arriba, se corre {-dy:.0f} mm, y se agarra {PROFUNDIDAD_BUENA:g} mm bajo la tapa')
+    _escribir(carpeta, [{'id': ident, 'z_min': int(z) - 3, 'partida': list(q), 'nota': 'APARTAR la caja del pistón', 'secuencia': sec}])
+    ok, fila = esperar(carpeta, [ident], dormir, parar)
+    if not ok:
+        return ('parado' if parar() else 'fallo'), f'al apartar la caja ({fila and fila.get("motivo")})', base
+    return 'ok', '', nuevos
 
 
 def centrar(carpeta, perfil, base, pose, antes, *, imprimir=print, dormir=time.sleep, parar=lambda: False):
@@ -586,6 +643,10 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     if r != 'ok':
         v = '' if r == 'parado' else volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
         return r, detalle + (f' (el brazo queda en alto: {v})' if v else '')
+    if extra[1:] and float(extra[1]) < PROFUNDIDAD_BUENA - 6.:
+        r, detalle, base = apartar(carpeta, perfil, base, float(y), imprimir=imprimir, dormir=dormir, parar=parar)
+        if r != 'ok':
+            return r, detalle
     try:
         agarre, _ = generar(base + ['--paso-mm', str(PASO_AGARRE_MM)])
         motivo = _zonas([p for p in agarre if not p['id'].endswith(FUERA_DE_CW)], ultima_postura(ruta_res)[2], perfil)   # con la posición final
