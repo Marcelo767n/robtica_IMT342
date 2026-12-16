@@ -146,9 +146,11 @@ class AgarreLento(unittest.TestCase):
                   for n in ('verificar', 'bajar', 'agarrar', 'volver')]
         r = C.preparar_rapido(etapas, q0)
         por = {e['id'].rsplit('_', 1)[-1]: e['secuencia'] for e in r}
-        for n in ('bajar', 'agarrar'):
-            self.assertTrue(all(s.get('lento') for s in por[n] if 'q' in s), n)
-        for n in ('verificar', 'volver'):
+        bajar = [s for s in por['bajar'] if 'q' in s]
+        self.assertTrue(bajar[-1].get('lento'))          # el tramo que llega a la caja, lento
+        if len(bajar) > 1:
+            self.assertFalse(bajar[0].get('lento'))      # el de por el aire (si aligerar no lo unió), a la normal
+        for n in ('verificar', 'agarrar', 'volver'):
             self.assertFalse(any(s.get('lento') for s in por[n]), n)
 
     def test_cola_usa_velocidad_agarre(self):

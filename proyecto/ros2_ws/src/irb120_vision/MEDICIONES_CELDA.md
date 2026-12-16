@@ -667,3 +667,10 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   contraseña), con indicadores en vivo de Cámara, Robot, PLC y Caja. **Corrección del agarre** con flechas, mirando DE FRENTE al brazo
   (`sesion_cw/correccion_agarre.yaml`, ±15 mm, se suma a la posición medida antes de planear y de los frenos). Queda en 0: el corrimiento no se midió;
   ajustarlo tras ver una caja. `presentacion --calibrar-robot` = calibración completa (sin ArUco). PENDIENTE: probar en la mesa.
+- **15/12 22:45, ¿agarre desde arriba? (usuario):** simulado con las cajas rechazadas: con la pinza VERTICAL el brazo no alcanza (hombro–muñeca
+  0,66–0,69 m; máximo 0,58 m: la caja está al borde del alcance y la pinza mide 168 mm); a 30° no alcanza o el dedo vuelve a quedar junto al
+  pistón. La pinza en C (75°) es la única que llega. Para cajas en Y > 100 falta MEDIR la altura de la cabeza verde del pistón: la zona
+  prohibida la supone hasta Z 420 y el dedo de abajo baja a ~Z 345; si la cabeza es más baja, la zona se achica y entran más cajas.
+- **Tiempo (ciclo real 21:47, 85 s hasta el reposo):** verificar 13 s, prueba de apertura ~3 s, bajada 17 s (toda al 5 %), agarre 9, viaje 25,
+  salir 7, volver 10. Cambios: solo el tramo que llega a la caja al 5 % (el de 60 → 25 mm sobre la tapa, a la normal); prueba de apertura con
+  fotos en la 1.ª caja y cada 10 (DO7 físico se lee siempre); panel por defecto a 15 % (30 % por el aire). PENDIENTE: medir en la mesa.

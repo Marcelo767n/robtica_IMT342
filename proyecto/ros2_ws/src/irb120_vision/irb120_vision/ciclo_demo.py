@@ -197,10 +197,10 @@ def preparar_rapido(etapas, q0):
                 s['libre'] = bool(z > M.fk_punta(actual, PUNTA_MM)[0][2] + MARGEN_LENTO_MM)
             elif nombre in ('verificar', 'aprox', 'volver'):
                 s['libre'] = True
-        if nombre in ('bajar', 'agarrar'):                  # 16/12: llegando a la caja y agarrando, la velocidad más lenta
-            for s in e['secuencia']:
-                if 'q' in s:
-                    s['lento'] = True
+        if nombre == 'bajar':        # llegando a la caja, la velocidad más lenta; 15/12 22:45: el 1.er tramo (por el aire, de 60 a
+            qs_b = [s for s in e['secuencia'] if 'q' in s]   # 25 mm sobre la tapa) y la subida con la caja van a la normal
+            for s in qs_b[1:] if len(qs_b) > 1 else qs_b:
+                s['lento'] = True
         tol = TOL_CERCA if nombre in ('bajar', 'agarrar') else TOL_AIRE
         e['secuencia'] = aligerar(actual, e['secuencia'], *tol)
         qs = [s['q'] for s in e['secuencia'] if 'q' in s]
@@ -361,6 +361,8 @@ def _zonas(props, q0, perfil):
     return S.revisar_zonas(q0, [s['q'] for p in props for s in p['secuencia'] if 'q' in s], cargar_celda().get('obstaculos'), desfase)
 
 
+APERTURA_CADA = 10        # cajas entre pruebas de apertura con fotos
+_APERTURA = {'ok': False, 'cajas': 0}
 Y_MAX_PISTON_MM = 100.   # 15/12: calculado con las zonas de celda_profinet.yaml (X 520–545, yaw 0): Y 99 pasa, Y 102 no
 
 
@@ -420,13 +422,23 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
         return ('parado' if parar() else 'fallo'), f'verificación sin completar ({fila and fila.get("resultado")})'
     if apertura is None:                  # solo el robot FICTICIO se salta la comprobación (no hay pinza que mirar)
         apertura = False if M.ROBOT_ACTUAL.get('simulado') else probar_apertura
-    motivo = apertura(carpeta, dormir=dormir, parar=parar) if apertura is not False else ''
+    if apertura is not False and _APERTURA['ok'] and _APERTURA['cajas'] < APERTURA_CADA:
+        motivo = ''                    # 15/12 22:45: la prueba con fotos solo en la 1.ª caja (y cada APERTURA_CADA); DO7 se lee siempre
+        _APERTURA['cajas'] += 1
+        imprimir('[ciclo] apertura de la pinza ya comprobada en esta sesión')
+    else:
+        motivo = apertura(carpeta, dormir=dormir, parar=parar) if apertura is not False else ''
+        if apertura is not False:
+            _APERTURA.update(ok=not motivo, cajas=1)
+            if not motivo:
+                imprimir('[ciclo] la pinza abre ✔ (visto con la cámara)')
     if not motivo and apertura is not False:
         # otra vez, justo antes de bajar. Con la pinza encima se tapa parte de la cabeza verde (queda >= 30 %); extendido da 0 %
         motivo = revisar_piston(carpeta, minimo=0.15)
     if motivo:
         return 'fallo', f'NO se baja: {motivo}. El brazo queda en alto, sobre la caja'
-    imprimir('[ciclo] la pinza abre ✔ (visto con la cámara)' if apertura is not False else '[ciclo] apertura sin comprobar (ensayo)')
+    if apertura is False:
+        imprimir('[ciclo] apertura sin comprobar (ensayo)')
     try:
         agarre, _ = generar(base + ['--paso-mm', str(PASO_AGARRE_MM)])
     except Exception as exc:

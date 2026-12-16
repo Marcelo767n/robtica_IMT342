@@ -377,6 +377,7 @@
       // Paso 2: opciones
       const p2 = el('div', 'ct-paso'); p2.append(el('h4')); p2.firstChild.innerHTML = '<b>2</b>Elegir cómo';
       R.vel = document.createElement('select'); for (const v of [10, 15, 20]) { const o = el('option', '', 'velocidad ' + v + ' % (bajada y agarre 5 %)'); o.value = v; R.vel.append(o); }
+      R.vel.value = '15';            // 15/12 22:45: 15 % cerca, 30 % por el aire; la llegada a la caja va igual al 5 %
       R.cal = document.createElement('select');
       for (const [v, t] of [['aruco', 'Cámara: ubicar con ArUco (rápido)'], ['robot', 'Cámara: calibración completa con el brazo (~4 min)']]) { const o = el('option', '', t); o.value = v; R.cal.append(o); }
       const lp = el('label', 'op'); R.plc = document.createElement('input'); R.plc.type = 'checkbox'; lp.append(R.plc, document.createTextNode('Conectar con el PLC (el PLC avisa la caja detenida)'));
