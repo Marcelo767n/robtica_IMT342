@@ -41,6 +41,7 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh sistema --real  lo mismo en la mesa real (IRC5 con servidor v4, PLC, PS Eye); pide la contraseña RWS
     ./brazo.sh vision-transformadas --perfil P   matrices homogéneas cámara→base→caja→TCP, IK y verificación FK
     ./brazo.sh vision-evaluar-cw --perfil P --rafagas DIR   evalúa offline el detector CW + voto sobre ráfagas
+    ./brazo.sh listo                             ANTES DE PRESENTAR: espera cable y cámara, pone la IP y abre el panel
     ./brazo.sh celda-ros --plc                   CELDA EN NODOS ROS 2 (visión, robot, PLC, ciclo) con el equipo real
                                                  (--lento | --rapido · --baile: baila con la caja de camino al recipiente)
     ./brazo.sh celda-ros --ensayo --plc          la misma celda ROS 2 toda simulada (--launch: con ros2 launch)
@@ -320,6 +321,29 @@ case "$cmd" in
   plc-simulador)
     export PYTHONPATH="$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec /usr/bin/python3 -m irb120_control.plc.simulador "$@" ;;
+  listo)
+    # 16/12: ANTES DE PRESENTAR, un solo comando: espera el cable y la cámara, pone la IP de la PC y abre el panel. No mueve el robot.
+    ip_pc=192.168.125.69; cam=/dev/v4l/by-id/usb-OmniVision_Technologies__Inc._USB_Camera-B4.09.24.1-video-index0; dicho=""
+    while true; do
+      red="$(ls /sys/class/net | grep '^enx' | head -1 || true)"; falta=""
+      [[ -n "$red" ]] || falta="el adaptador USB de red"
+      [[ -e "$cam" ]] || falta="${falta:+$falta y }la cámara USB"
+      [[ -z "$falta" ]] && break
+      [[ "$falta" == "$dicho" ]] || echo "FALTA conectar: $falta. Espero aquí (Enter = abrir el panel igual)."
+      dicho="$falta"
+      if read -r -t 2; then break; fi
+    done
+    if [[ -n "$red" ]]; then
+      if ip -4 -o addr show | grep -q " $ip_pc/"; then echo "IP $ip_pc: ok"
+      else echo "Pongo la IP $ip_pc en $red (pide TU contraseña de Ubuntu):"; sudo ip link set "$red" up; sudo ip addr add "$ip_pc/24" dev "$red" || true; fi
+      for x in "192.168.125.1 robot" "192.168.125.30 PLC"; do
+        set -- $x; if ping -c 1 -W 2 "$1" >/dev/null 2>&1; then echo "$2 ($1): responde"; else echo "$2 ($1): NO responde (¿encendido, cable?)"; fi
+      done
+    fi
+    [[ -e "$cam" ]] && echo "cámara: conectada" || echo "cámara: NO está"
+    echo "Panel: http://127.0.0.1:8095 → Control. NO cierres esta terminal."
+    (sleep 5; xdg-open http://127.0.0.1:8095 >/dev/null 2>&1) &
+    exec "$here/brazo.sh" tablero --real ;;
   tablero)
     # Centro de control web (solo lectura): cámara con escaneos, robot y diálogo con el PLC. http://127.0.0.1:8095
     modo=simulado; args=()
