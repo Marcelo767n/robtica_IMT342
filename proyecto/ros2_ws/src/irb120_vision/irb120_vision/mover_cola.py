@@ -229,6 +229,16 @@ class Real:
         except Exception:
             return None
 
+    def selector_velocidad(self):
+        """% del selector de velocidad del FlexPendant (solo lectura), o None. Multiplica a pcVelPct: el 15/12 estaba bajo y pedir
+        30 % iba más lento que 10 % con el selector a 100 %."""
+        try:
+            from irb120_control.rws_mover import single
+            with self.m.lock:
+                return int(float(single(self.m.read('/rw/panel/speedratio'), 'speedratio')))
+        except Exception:
+            return None
+
     def mover(self, q, libre=False):
         vel = self.velocidad_libre if libre else self.velocidad
         with self.m.lock:
@@ -319,6 +329,12 @@ def problemas_robot():
         return r.problemas()
     except Exception as exc:
         return [f'sin lectura del robot: {exc}']
+
+
+def selector_robot():
+    """% del selector del FlexPendant del robot real, o None (simulado o sin lectura)."""
+    r = ROBOT_ACTUAL['robot']
+    return r.selector_velocidad() if hasattr(r, 'selector_velocidad') else None
 
 
 def automatica(texto):
@@ -730,6 +746,9 @@ def main(argv=None):
             robot.arrancar_si_hace_falta(entrada)
             for p in robot.problemas():
                 print('FALTA:', p)
+            sel = robot.selector_velocidad() if hasattr(robot, 'selector_velocidad') else None
+            print('Selector de velocidad del FlexPendant: ' + ('no se pudo leer' if sel is None else f'{sel} %'
+                  + ('' if sel >= 100 else f' → el robot irá al {args.velocidad * sel / 100:.0f} % real. Para el tiempo previsto, 100 %.')))
             lanzar_hilo()
             bucle(robot, carpeta, args.punta_mm, entrada=entrada)
     except KeyboardInterrupt:

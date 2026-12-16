@@ -77,6 +77,17 @@ class Inicio(unittest.TestCase):
             self.assertEqual(pasos, ['ciclo'] if llega else [])
             self.assertEqual(C.pinza_cerrada(d), not llega)
 
+    def test_con_plc_exige_el_selector_de_velocidad(self):
+        from unittest.mock import patch
+        from irb120_vision import presentacion as P
+        from irb120_vision import puente_plc as L
+        for sel, llega in ((40, False), (100, True), (None, True)):
+            d, pasos = self._cola([0.] * 6), []
+            with patch.object(P.M, 'selector_robot', lambda: sel), patch.object(L, 'correr', lambda *a, **k: pasos.append(1)), \
+                    patch.object(L, 'plc_simulado', lambda **k: None):
+                P.orquestar(d, d / 'perfil.yaml', simulado=True, plc=True, imprimir=lambda _: None)
+            self.assertEqual(bool(pasos), llega, sel)
+
     def test_vale_la_pinza_leida_aunque_el_registro_diga_otra_cosa(self):
         d = self._cola([0.] * 6, do7=0)
         with open(d / M.RESULTADOS, 'a') as f:

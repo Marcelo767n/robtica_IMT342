@@ -611,3 +611,8 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   recipiente (T_Retiro del PLC 99,999 s). El automático lee la pinza real (DO7) y **no empieza si el brazo no está en cero**. Con el PLC simulado: negras
   retiradas y blancas sin mover, 0 fallas. La ubicación por ArUco coincide a 0,2 mm con la calibración de las 19:33. PENDIENTE: mesa.
 - **15/12 20:30, viaje más alto (usuario: «a 20 cm»):** `z_viaje_mm` 560 → **620**; el fondo de la caja pasa a >= 258 mm sobre la cinta (cálculo, caja rígida). Si el brazo no llega a 600 se rechaza. `--pinza-vacia` abre la pinza al empezar.
+- **15/12 20:21–20:23, PRIMER CICLO AUTOMÁTICO REAL COMPLETO, sin «si»** (`presentacion --velocidad 15 --velocidad-viaje 30 --pinza-vacia`): caja negra en
+  X 542,6 · Y 106,2 · yaw 4,9° → agarre a Z 354,6 (40 mm bajo la tapa) → viaje a Z 620 sin tocar el motor → caja DENTRO del recipiente (usuario) → vuelta a cero.
+  El registro tiene UNA caja. Tiempos: verificar 15 s, bajar 18, agarrar 9, viaje 48, soltar 1, salir 15, volver 21 = **128 s** (107 s hasta salir).
+- **Más lento que lo estimado (72 s):** los tiempos cuadran con el selector de velocidad del FlexPendant a ~40 % (deducido, no leído; otra persona usó el
+  robot antes). La cola ahora lo lee (`/rw/panel/speedratio`) y lo avisa; con `--plc` no empieza por debajo de 70 %. PENDIENTE comprobar esa lectura.

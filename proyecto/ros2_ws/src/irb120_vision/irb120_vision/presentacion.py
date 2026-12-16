@@ -13,7 +13,9 @@ import urllib.request
 from pathlib import Path
 
 from irb120_vision import ciclo_demo
+from irb120_vision import mover_cola as M
 
+SELECTOR_MIN_PLC = 70     # 15/12: con el selector a ~40 % el retiro tardó 107 s; T_Retiro del PLC, máximo 99,999 s
 AQUI = Path(__file__).resolve()
 BRAZO = next((p / 'brazo.sh' for p in AQUI.parents if (p / 'brazo.sh').is_file()), None)
 URL = 'http://127.0.0.1:8091'
@@ -115,6 +117,11 @@ def orquestar(carpeta, perfil, *, parar=lambda: False, imprimir=print, simulado=
         imprimir(f'[presentación] NO EMPIEZA: {motivo}')
         return 'fallo'
     imprimir('[presentación] brazo en el reposo ✔')
+    sel = M.selector_robot()
+    if plc and sel is not None and sel < SELECTOR_MIN_PLC:
+        imprimir(f'[presentación] NO EMPIEZA: el selector de velocidad del FlexPendant está al {sel} %: el retiro no entra en los 100 s '
+                 f'que espera el PLC. Súbelo al 100 % (mínimo {SELECTOR_MIN_PLC} %) y vuelve a lanzar.')
+        return 'fallo'
     if ciclo_demo.pinza_cerrada(base):
         if not pinza_vacia:
             imprimir('[presentación] NO EMPIEZA: la pinza está CERRADA. Si está vacía, vuelve a lanzar con --pinza-vacia (la abre sola).')
