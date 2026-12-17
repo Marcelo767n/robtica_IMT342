@@ -136,6 +136,7 @@ class VistaAruco:
         self.registrados = set(marcadores) if registrados is None else set(registrados)
         self.cuadros, self.n, self.mov, self.texto, self.consejo = deque(maxlen=CUADROS_RECALIBRAR), 0, '', '', ''
         self.lock = threading.Lock()
+        self.lente = None            # (K, dist) del ajuste con varias vistas, si los marcadores la traen
 
     def procesar(self, bgr):
         """Anota el cuadro y actualiza texto y consejo. Devuelve la imagen anotada."""
@@ -168,7 +169,8 @@ class VistaAruco:
             return f'NO se recalibró: no existe {NOMBRE_CAMARA} (hace falta la K de la calibración con el robot)'
         crudo = np.median(np.stack(cuadros), 0).astype(np.uint8)
         try:
-            cam, cal, inf = calibrar(crudo, self.marcadores, self.cam.K, self.cam.dist, self.z_cinta_mm, A.RMS_MAX_PX, RESERVA_MAX_MM)
+            K, dist = self.lente or (self.cam.K, self.cam.dist)
+            cam, cal, inf = calibrar(crudo, self.marcadores, K, dist, self.z_cinta_mm, A.RMS_MAX_PX, RESERVA_MAX_MM, A.leer_zona(self.base))
             if getattr(self, 'escribir', True):
                 A.escribir_calibracion(self.base, cam, cal, self.z_cinta_mm, crudo)
         except (ValueError, OSError) as exc:
@@ -196,7 +198,10 @@ def crear_vista(base):
         datos = yaml.safe_load(ruta_cam.read_text(encoding='utf-8')) or {}
         cam, z = CamaraRobot.desde_dict(datos), float(datos.get('z_cinta_mm', z))
     ref = cv2.imread(str(base / 'referencia_camara.png'), cv2.IMREAD_GRAYSCALE)
-    return VistaAruco(base, marcadores, cam, z, ref)
+    vista = VistaAruco(base, marcadores, cam, z, ref)
+    if cam is not None and marcadores:
+        vista.lente = A.cargar_lente(reg, cam.K, cam.dist)
+    return vista
 
 
 class FuenteImagenes:

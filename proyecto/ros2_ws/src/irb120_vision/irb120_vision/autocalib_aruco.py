@@ -7,7 +7,7 @@ Se acepta solo con rms <= 1,5 px y reserva <= 5 mm (`a_cinta`); mientras tanto e
 La sesión cambia su calibración con `SesionCW.aplicar_calibracion` y escribe los archivos con `guardar` (origen `aruco_auto`).
 """
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import time
 
 import cv2
@@ -15,7 +15,7 @@ import numpy as np
 import yaml
 
 from . import aruco_cw as A
-from .calib_robot import NOMBRE_CAMARA, CamaraRobot
+from .calib_robot import NOMBRE_CAMARA, CamaraRobot, base_a_pixel
 from .cinta_base import CalibracionCinta
 
 CADA_CUADROS = 15            # detección en reposo
@@ -26,6 +26,7 @@ RMS_MAX_PX = 1.5
 RESERVA_MAX_MM = 5.
 ESPERA_DEMANDA_S = 10.       # tras pedirlo, tiempo máximo esperando marcadores estables
 ENTRE_INTENTOS_S = 2.
+DERIVA_MAX_PX = 1.2          # 17/12: los ArUco registrados corridos más que esto (mediana) = la cámara se movió
 ENTRE_AUTOMATICAS_S = 30.    # solo si el motivo es «verificación no fiable» (la cámara no está movida)
 
 
@@ -51,10 +52,10 @@ def estables(historial, registrados, n=DETECCIONES_MIN, jitter_px=JITTER_MAX_PX)
     return out
 
 
-def calibrar(crudo, marcadores, K, dist, z_cinta_mm, rms_max_px=RMS_MAX_PX, max_mm=RESERVA_MAX_MM):
+def calibrar(crudo, marcadores, K, dist, z_cinta_mm, rms_max_px=RMS_MAX_PX, max_mm=RESERVA_MAX_MM, zona_mm=None):
     """(CamaraRobot, CalibracionCinta, informe) desde un cuadro con >= 3 marcadores. ValueError (o CalibracionRechazada) si no cumple."""
     cam, inf = A.recalibrar(K, marcadores, crudo, dist, max_rms_px=rms_max_px)
-    return cam, A.a_cinta(cam, z_cinta_mm, inf, max_mm), inf
+    return cam, A.a_cinta(cam, z_cinta_mm, inf, max_mm, zona_mm), inf
 
 
 def _iso():
@@ -71,6 +72,8 @@ class AutoCalibAruco:
         self.z_cinta_mm, self.resolucion, self.cada, self.reloj = float(z_cinta_mm), tuple(resolucion), int(cada), reloj
         self.hist, self.cuadros = deque(maxlen=DETECCIONES_MIN), deque(maxlen=DETECCIONES_MIN)
         self._desde, self.demanda_hasta, self.t_intento, self.t_ok = 10 ** 9, 0., -1e9, -1e9
+        self.zona_mm = None                    # zona de la CW (mm): ahí se ajusta la homografía
+        self.cam, self.movida = None, None     # cámara en uso y veredicto de los ArUco (None = no se ven bastantes para saberlo)
         self.estado = {'vistos': [], 'registrados': sorted(marcadores), 'ultima': None, 'rms_px': rms_px, 'centro_mm': centro_mm,
                        'estado': 'ok', 'origen': origen, 'calibrados': [], 'detalle': ''}
 
@@ -86,8 +89,11 @@ class AutoCalibAruco:
         cam = CamaraRobot.desde_dict(datos)
         if list(cam.resolucion) != list(calib.resolucion_px):
             raise ValueError(f'la cámara calibrada mide {cam.resolucion} y la cinta {calib.resolucion_px}')
-        return cls(base, A.cargar_marcadores(ruta_m), cam.K, cam.dist, datos.get('z_cinta_mm', calib.z_cinta_mm), cam.resolucion,
-                   str(datos.get('origen', 'robot')), cam.rms_px, [float(v) for v in cam.centro_mm])
+        K, dist = A.cargar_lente(ruta_m, cam.K, cam.dist)
+        ac = cls(base, A.cargar_marcadores(ruta_m), K, dist, datos.get('z_cinta_mm', calib.z_cinta_mm), cam.resolucion,
+                 str(datos.get('origen', 'robot')), cam.rms_px, [float(v) for v in cam.centro_mm])
+        ac.cam, ac.zona_mm = cam, A.leer_zona(base)
+        return ac
 
     def pedir(self):
         """El operador pide recalibrar ya: durante `ESPERA_DEMANDA_S` se espera a tener marcadores estables."""
@@ -99,6 +105,19 @@ class AutoCalibAruco:
     def _estado(self, estado, detalle='', **extra):
         self.estado = {**self.estado, 'estado': estado, 'detalle': detalle, **extra}
 
+    def deriva_px(self, det):
+        """Cuánto están corridos los marcadores vistos respecto de la calibración en uso (mediana entre marcadores), o None con menos de 2.
+        17/12: mide la cámara directamente; la correlación de imagen confundía manos, cajas y el brazo con un movimiento, y no veía < 3 px."""
+        if self.cam is None or len(det) < 2:
+            return None
+        return float(np.median([np.linalg.norm(base_a_pixel(self.cam, self.marcadores[i]) - c, axis=1).mean() for i, c in det.items()]))
+
+    def corregir(self, mov):
+        """La medida de movimiento de la sesión con el veredicto de los ArUco, que manda cuando existe."""
+        if mov is None or self.movida is None or (mov.movida == self.movida and mov.fiable):
+            return mov
+        return replace(mov, movida=self.movida, fiable=True)
+
     def paso(self, crudo, mov=None):
         """Un cuadro crudo y la última medida de movimiento (o None). Devuelve un `Resultado` si hay que cambiar de calibración."""
         ahora = self.reloj()
@@ -107,8 +126,8 @@ class AutoCalibAruco:
             self.demanda_hasta = 0.
             if self.estado['estado'].startswith('esperando'):
                 self._estado('rechazada: no se vieron marcadores quietos a tiempo', self.estado['detalle'])
-        movida = mov is not None and bool(mov.movida)
-        dudosa = mov is not None and not mov.fiable
+        movida = bool(self.movida) if self.movida is not None else mov is not None and bool(mov.movida)
+        dudosa = self.movida is None and mov is not None and not mov.fiable
         activo = demanda or movida or dudosa
         self._desde += 1
         if self._desde < (CADA_CUADROS_ACTIVO if activo else self.cada):
@@ -117,7 +136,13 @@ class AutoCalibAruco:
         det = {i: c for i, c in A.detectar(crudo).items() if i in self.marcadores}
         self.hist.append(det)
         self.cuadros.append(crudo.copy())
-        self.estado = {**self.estado, 'vistos': sorted(det)}
+        deriva = self.deriva_px(det)
+        if deriva is not None or self.movida is False:
+            self.movida = None if deriva is None else deriva > max(DERIVA_MAX_PX, 2. * (self.estado['rms_px'] or 0.))
+        self.estado = {**self.estado, 'vistos': sorted(det), 'deriva_px': None if deriva is None else round(deriva, 2)}
+        if self.movida is not None:
+            movida, dudosa = self.movida, False
+            activo = demanda or movida
         if not activo:
             if self.estado['estado'].startswith('esperando'):
                 self._estado('ok')          # una «rechazada» se queda a la vista hasta el siguiente intento
@@ -132,7 +157,7 @@ class AutoCalibAruco:
         self.t_intento = ahora
         mediana = np.median(np.stack(list(self.cuadros)), 0).astype(np.uint8)
         try:
-            cam, cal, inf = calibrar(mediana, self.marcadores, self.K, self.dist, self.z_cinta_mm)
+            cam, cal, inf = calibrar(mediana, self.marcadores, self.K, self.dist, self.z_cinta_mm, zona_mm=self.zona_mm)
         except Exception as exc:   # ValueError, CalibracionRechazada o un fallo de OpenCV: se rechaza y se sigue
             self.demanda_hasta = 0.
             self._estado(f'rechazada: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}')
@@ -140,7 +165,8 @@ class AutoCalibAruco:
         self.demanda_hasta, self.t_ok = 0., ahora
         self.hist.clear()
         self.cuadros.clear()
-        self._estado('ok', '', ultima=_iso(), rms_px=float(inf['rms_px']), centro_mm=[float(v) for v in cam.centro_mm], origen='aruco_auto',
+        self.cam, self.movida = cam, False
+        self._estado('ok', '' if inf.get('movido') is None else f'el marcador {inf["movido"]} se movió de su sitio: no se usa', ultima=_iso(), rms_px=float(inf['rms_px']), centro_mm=[float(v) for v in cam.centro_mm], origen='aruco_auto',
                      calibrados=list(inf['ids']), reserva_mm=float(cal.errores['reserva_mm_max']))
         return Resultado(cam, cal, inf, mediana)
 

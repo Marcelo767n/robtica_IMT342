@@ -46,6 +46,8 @@ def color_vision(url=URL_VISION, timeout=1.):
 
 def interpretar_color(d):
     """Lo mismo a partir del estado de la visión ya leído (tópico /celda/vision/estado)."""
+    if d.get('acomodando'):              # 17/12: con la cámara moviéndose no se contesta un color: se espera a que se ubique
+        return None, None, 'la cámara se movió: ubicándola con los ArUco'
     dec = d.get('decision')
     if dec == 'blanco':
         return 'blanco', None, 'blanco'
@@ -231,7 +233,8 @@ class CeldaPlc:
 class Retiro:
     """Un retiro en un hilo (ciclo_demo.retirar)."""
 
-    def __init__(self, carpeta, perfil, imprimir, parar):
+    def __init__(self, carpeta, perfil, imprimir, parar, seguir=lambda: ''):
+        self.seguir = seguir                 # '' o por qué no empezar otro intento (emergencia, PLC sin enlace)
         self.carpeta, self.perfil, self.imprimir, self.parar = carpeta, perfil, imprimir, parar
         self._estado, self._hilo = None, None
 
@@ -245,7 +248,7 @@ class Retiro:
         def correr():
             try:
                 self._estado = ciclo_demo.retirar(self.carpeta, self.perfil, pose, imprimir=self.imprimir, parar=self.parar,
-                                                  al_salir=soltada)
+                                                  al_salir=soltada, limite_s=ciclo_demo.REINTENTO_MAX_S, seguir=self.seguir)
             except Exception as exc:          # nunca dejar la celda colgada en «retiro»
                 self._estado = ('fallo', f'{type(exc).__name__}: {exc}')
         self._hilo = threading.Thread(target=correr, daemon=True, name='retiro')
@@ -269,7 +272,8 @@ def correr(carpeta, perfil, *, parar=lambda: False, imprimir=print, color=color_
     tr = Transporte(al_recibir, modo='servidor', host=host, puerto=puerto, guardian_s=vigencia_s, largo=LARGO,
                     decodificar=TramaPlc.unpack).iniciar()
     imprimir(f'[plc] esperando al PLC en {host}:{tr.puerto} (el PLC es el cliente; IP de esta PC en DB_ConfigCom)')
-    retiro = Retiro(carpeta, perfil, imprimir, parar)
+    retiro = Retiro(carpeta, perfil, imprimir, parar,
+                    lambda: 'sin enlace con el PLC' if not enlace.vivo else 'emergencia' if ultima['plc'].get('PLC_Emergencia') else '')
     listo = {'v': (True, '')}
 
     def vigilar_robot():                    # RWS cada ROBOT_CADA_S, fuera del tic de 100 ms

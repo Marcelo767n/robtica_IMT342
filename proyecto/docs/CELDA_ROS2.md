@@ -47,3 +47,31 @@ intermedios. Con la v4 el brazo se detiene en cada punto. Instalar: celda cerrad
 **Baile** (`--baile` o la casilla del panel; `baile.py`): con la caja ya en alto, una o dos rutinas al azar (balanceo, saludo, reverencia, ola, ocho)
 antes de seguir al recipiente. Revisa todo el recorrido (caja, dedos y muñeca: altura mínima, lejos de la cámara, inclinación ≤ 45°) y el tiempo: si la
 caja se soltaría pasados 85 s, va directo. No toca la pinza. Lo que cuelgue por encima (cables, estructura) no está medido: mirarlo la primera vez.
+
+## Cámara que se mueve, color y agarre que insiste (17/12, tras la presentación; SIN probar en la mesa)
+
+**Qué pasó el 16/12 a las 19:41–19:45.** La primera caja salió bien. Después la cámara se movió de verdad (hasta 60 mm en la CW para el mismo
+píxel) y la visión se recalibró 10 veces. Cada vez: el recuadro seguía en los píxeles viejos, el fondo de la CW vacía se tiraba y el tamaño máximo
+era el de una cámara 80 mm más alta. Sin fondo, la cinta iluminada pasaba por «blanco»: `mezcla`, `area_grande`, `relleno`.
+
+| Antes | Ahora |
+|---|---|
+| ArUco medidos desde una sola vista, papel plano, lente sin distorsión: 0,6–1,1 px con la cámara en otro sitio | `vision-refinar-aruco`: ajuste con todas las fotos guardadas (lente, marcador doblado): 0,29 px en fotos que no se usaron |
+| Homografía ajustada a toda la imagen (1,2 mm en la CW) | Ajustada en la CW (0,3 mm) |
+| Recuadro, áreas y margen fijos en píxeles | Se calculan con la perspectiva desde `zona_base_mm` y la caja de 50 × 50 × 90 (`zona_cw.py`) |
+| Fondo descartado si la cámara se corre > 15 px | Se lleva a la cámara nueva y se renueva solo en cuanto la CW se ve vacía 1 s |
+| «Blanco» con límites fijos | Se compara con el papel de los ArUco (`luz_aruco.py`): la cinta con brillo nunca es blanca |
+| «¿Se movió?» por correlación de imagen (la confundían manos y el brazo) | Por los propios ArUco; un marcador despegado se descarta solo (con 4 a la vista) |
+| Mientras se ubicaba podía contestar un color | No contesta hasta quedar ubicada |
+| Un intento y FALLA | Hasta 6 intentos: no centrada, cerró en el aire o la caja sigue en la CW → a cero, mide otra vez y repite |
+
+**La pinza cerró en el aire** se ve con la cámara apenas levanta (`agarre_visto.py`): sin caja los dedos se acercan 10,5 mm (medido el 16/12); con
+caja deberían ser 2–3 (calculado, **PENDIENTE de medir**). Si no ve los dedos, sigue como antes y lo comprueba en el recipiente.
+
+**Con PLC** no se empieza otro intento pasados 50 s (el PLC espera 100) ni con emergencia o sin enlace: queda en FALLA, como antes. No se reintentan
+los errores del robot, la pinza que no abre ni las paradas.
+
+**En la mesa, en este orden:** 1) sujetar bien la cámara: el programa la sigue, pero un soporte flojo cuesta segundos en cada movimiento;
+2) `celda-ros --plc` y una negra; anotar «los dedos se cerraron … mm»; 3) mover la cámara 2–3 cm a propósito, esperar 3 s y repetir con negra y blanca;
+4) sacar la caja mientras baja (manos fuera del alcance: con una varilla) para ver el segundo intento. Si se calibra con el brazo, después de mover la
+cámara a 4 sitios correr `./brazo.sh vision-refinar-aruco --perfil … --escribir`.

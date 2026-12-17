@@ -33,7 +33,7 @@ class TapaNegra(unittest.TestCase):
 
     def test_se_confirma_con_la_medida_de_la_tapa(self):
         ms, e = self._medir(90)
-        self.assertEqual({m.origen for m in ms}, {'tapa'})
+        self.assertLessEqual({m.origen for m in ms}, {'tapa', 'cuadrado'})         # 16/12: primero se prueba el cuadrado de 50
         self.assertTrue(e.confirmada, e.motivos)
         self.assertLess(abs(e.pose.centro_base_mm[0] - 564.) + abs(e.pose.centro_base_mm[1] - 97.), 2.5)
 

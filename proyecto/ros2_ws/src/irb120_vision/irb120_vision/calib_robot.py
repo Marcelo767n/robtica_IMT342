@@ -289,13 +289,15 @@ def _error_modelo(cal, tabla):
         f['error_cinta_mm'] = float(math.hypot(p[0] - f['X'], p[1] - f['Y']))
 
 
-def a_calibracion_cinta(cam, z_cinta_mm, ajuste, reserva, max_mm=5., region_px=None, notas='', fecha=None):
+def a_calibracion_cinta(cam, z_cinta_mm, ajuste, reserva, max_mm=5., region_px=None, notas='', fecha=None, solo_region=False):
     """Convierte la cámara completa en una CalibracionCinta 'medida' (misma que `calibrar-cinta`) para el pipeline existente.
 
     ajuste, reserva: (puntos3d, pixeles[, etiquetas]). H = homografía píxel → plano Z = z_cinta por mínimos cuadrados
     sobre una cuadrícula de píxeles de `region_px` (u0, v0, u1, v1; por defecto la imagen menos un 5 % de margen) con el
     rayo ya sin distorsión; camara_mm = centro óptico. El modelo de cinta no representa la distorsión del lente: la
     discrepancia máxima con el modelo completo (a z_cinta y a z_cinta+50) queda en `cal.discrepancia` y en las notas.
+    `solo_region`: el modelo de cinta solo se juzga dentro de `region_px` (17/12: con lente con distorsión la homografía es exacta en la CW
+    y no lejos de ella, donde nadie la usa); fuera cuenta el error de la cámara completa.
     Rechaza (CalibracionRechazada, con la tabla) si el peor error de reserva —del modelo completo o del de cinta— supera max_mm.
     """
     ancho, alto = cam.resolucion
@@ -317,6 +319,10 @@ def a_calibracion_cinta(cam, z_cinta_mm, ajuste, reserva, max_mm=5., region_px=N
            for u, dat in (('ajuste', ajuste), ('reserva', reserva))}
     tabla = val['ajuste']['tabla'] + val['reserva']['tabla']
     _error_modelo(tmp, tabla)
+    if solo_region:
+        for f in tabla:
+            if not (region[0] <= f['u'] <= region[2] and region[1] <= f['v'] <= region[3]):
+                f['error_cinta_mm'] = f['error_mm']
     e = {u: [f['error_cinta_mm'] for f in tabla if f['uso'] == u] for u in ('ajuste', 'reserva')}
     if len(e['reserva']) < 2:
         raise ValueError(f'faltan puntos de reserva: hay {len(e["reserva"])}, se necesitan al menos 2 para validar')

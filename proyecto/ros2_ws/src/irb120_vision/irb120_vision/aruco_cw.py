@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 import yaml
 
-from .calib_robot import NOMBRE_CAMARA, CamaraRobot, a_calibracion_cinta, cargar_camara, guardar_camara, _preparar, _balance
+from .calib_robot import NOMBRE_CAMARA, CamaraRobot, a_calibracion_cinta, base_a_pixel, cargar_camara, guardar_camara, _preparar, _balance
 from .cinta_base import NOMBRE_CALIBRACION, NOMBRE_REFERENCIA
 
 NOMBRE_MARCADORES = 'marcadores_aruco.yaml'
@@ -30,6 +30,7 @@ MARCADORES_MIN_REGISTRO = 3   # 12/12: en la mesa solo caben 3; con 3 bien repar
 MARCADORES_MIN_RECALIBRAR = 3
 RMS_MAX_PX = 2.
 RANSAC_PX = 4.
+MOVIDO_MIN_PX = 1.5                # un marcador a más de esto de donde lo ponen los demás se movió
 GRUPO_ALTURA_MM = 6.               # marcadores a menos de esta altura y GRUPO_ANGULO_DEG de inclinación se tratan como coplanares
 GRUPO_ANGULO_DEG = 4.
 LADO_TOLERANCIA_MM = 3.            # |lado medido − nominal| por encima de esto se avisa (marcador impreso a otra escala o mal detectado)
@@ -155,8 +156,8 @@ def registrar(cam, imagenes_bgr, lado_mm=LADO_MM, alturas=None):
     return marcadores, {'tabla': tabla, 'lado_mm': lado_mm, 'rms_cam_px': cam.rms_px}
 
 
-def guardar_marcadores(marcadores, ruta, informe=None, cam=None, fecha=None):
-    """marcadores_aruco.yaml (escritura atómica, copia .bak si ya existía)."""
+def guardar_marcadores(marcadores, ruta, informe=None, cam=None, fecha=None, lente=None):
+    """marcadores_aruco.yaml (escritura atómica, copia .bak si ya existía). `lente` = (K, dist, notas) del ajuste con varias vistas."""
     ruta = Path(ruta)
     por_id = {t['id']: t for t in (informe or {}).get('tabla', [])}
     datos = {'fecha': fecha or time.strftime('%Y-%m-%dT%H:%M:%S'), 'diccionario': 'DICT_4X4_50', 'lado_mm': float((informe or {}).get('lado_mm', LADO_MM)),
@@ -164,12 +165,20 @@ def guardar_marcadores(marcadores, ruta, informe=None, cam=None, fecha=None):
              'marcadores': {int(i): {'esquinas_mm': [[float(v) for v in p] for p in E], 'altura_mm': float(E[:, 2].mean()),
                                      'inclinacion_deg': float(por_id.get(i, {}).get('inclinacion_deg', 0.)), 'lado_mm': _lado_medio(E)}
                             for i, E in sorted(marcadores.items())}}
+    if lente is not None:
+        datos['lente'] = {'K': [[float(v) for v in f] for f in np.asarray(lente[0])], 'dist': [float(v) for v in np.ravel(lente[1])], 'notas': str(lente[2])}
     if ruta.exists():
         shutil.copy2(ruta, ruta.with_name(ruta.name + '.bak'))
     tmp = ruta.with_name(ruta.name + '.tmp')
     tmp.write_text(yaml.safe_dump(datos, allow_unicode=True, default_flow_style=None, sort_keys=False), encoding='utf-8')
     os.replace(tmp, ruta)
     return ruta
+
+
+def cargar_lente(ruta, K=None, dist=None):
+    """(K, dist) que van con esos marcadores (ajuste con varias vistas); sin ellas, las que se pasan (las de camara_robot.yaml)."""
+    le = (yaml.safe_load(Path(ruta).read_text(encoding='utf-8')) or {}).get('lente')
+    return (K, dist) if not le else (np.array(le['K'], float).reshape(3, 3), np.array(le['dist'], float))
 
 
 def cargar_marcadores(ruta):
@@ -205,6 +214,26 @@ def _rms(K, dist, rv, tv, X, uv):
     return float(np.sqrt(np.mean(np.sum((pr - uv) ** 2, 1))))
 
 
+def marcador_movido(K, dist, marcadores, vistos):
+    """Id del marcador que ya no está donde se registró (se despegó, se dobló), o None. Con 4 o más a la vista: si sin uno los demás cuadran
+    mucho mejor y ese queda lejos, es él; con 3 no se puede saber cuál."""
+    ids = sorted(vistos)
+    if len(ids) < 4:
+        return None
+    junta = lambda q: (np.vstack([marcadores[i] for i in q]), np.vstack([vistos[i] for i in q]))
+    X, uv = junta(ids)
+    rv, tv, _ = _pnp(K, dist, X, uv)
+    todos, mejor = _rms(K, dist, rv, tv, X, uv), None
+    for i in ids:
+        X, uv = junta([j for j in ids if j != i])
+        rv, tv, _ = _pnp(K, dist, X, uv)
+        r, fuera = _rms(K, dist, rv, tv, X, uv), _rms(K, dist, rv, tv, marcadores[i], vistos[i])
+        if mejor is None or r < mejor[0]:
+            mejor = (r, fuera, i)
+    r, fuera, i = mejor
+    return i if r < .5 * todos and fuera > max(MOVIDO_MIN_PX, 5. * r) else None
+
+
 def recalibrar(K, marcadores, bgr, dist=None, max_rms_px=RMS_MAX_PX):
     """Pose de la cámara (K fija) desde una imagen con >= 3 marcadores registrados. Devuelve (CamaraRobot, informe).
 
@@ -215,6 +244,8 @@ def recalibrar(K, marcadores, bgr, dist=None, max_rms_px=RMS_MAX_PX):
     vistos = {i: c for i, c in detectar(bgr).items() if i in marcadores}
     if len(vistos) < MARCADORES_MIN_RECALIBRAR:
         raise ValueError(f'se ven {len(vistos)} marcadores registrados ({sorted(vistos)}); se necesitan al menos {MARCADORES_MIN_RECALIBRAR}')
+    movido = marcador_movido(K, dist, marcadores, vistos)
+    uv_movido = None if movido is None else vistos.pop(movido)
     ids = sorted(vistos)
     X = np.vstack([marcadores[i] for i in ids])
     uv = np.vstack([vistos[i] for i in ids])
@@ -243,15 +274,38 @@ def recalibrar(K, marcadores, bgr, dist=None, max_rms_px=RMS_MAX_PX):
         res_X.append(centro_3d)
         res_uv.append(centro_pix)
         res_et.append(f'm{i}')
-    return cam, {'rms_px': rms, 'ids': ids, 'tabla': tabla, 'descartados': [t['id'] for t in tabla if t['esquinas_ok'] < 4], 'centro_mm': cam.centro_mm,
+    if movido is not None:                          # no entra en el ajuste ni en la reserva, pero se informa cuánto se corrió
+        E = marcadores[movido]
+        xy = _corte_plano(cam, _centro_pixel(uv_movido)[None], *_plano(E))[0]
+        tabla.append({'id': movido, 'esquinas_ok': 0, 'error_centro_mm': float(np.hypot(*(xy[:2] - E.mean(0)[:2]))),
+                      'error_px': _rms(K, dist, rv, tv, E, uv_movido), 'altura_mm': float(E[:, 2].mean())})
+    return cam, {'rms_px': rms, 'ids': ids, 'movido': movido, 'tabla': tabla, 'descartados': [t['id'] for t in tabla if t['esquinas_ok'] < 4], 'centro_mm': cam.centro_mm,
                  'ajuste': (X[dentro], uv[dentro], [f'm{e}' for e in et[dentro]]), 'reserva': (np.array(res_X), np.array(res_uv), res_et)}
 
 
-def a_cinta(cam, z_cinta_mm, informe, max_mm=5.):
+def region_cw(cam, zona_mm, z_cinta_mm, alto_mm=90., margen_px=25.):
+    """(u0, v0, u1, v1) que ocupan la zona de la CW y las cajas sobre ella, o None si no se sabe la zona o queda muy chica."""
+    if zona_mm is None:
+        return None
+    z = np.asarray(zona_mm, float)
+    uv = np.vstack([base_a_pixel(cam, np.c_[z, np.full(len(z), h)]) for h in (z_cinta_mm, z_cinta_mm + alto_mm)])
+    w, h = cam.resolucion
+    (u0, v0), (u1, v1) = np.maximum(uv.min(0) - margen_px, 0), np.minimum(uv.max(0) + margen_px, (w - 1, h - 1))
+    return (float(u0), float(v0), float(u1), float(v1)) if u1 - u0 > 80 and v1 - v0 > 80 else None
+
+
+def leer_zona(base):
+    """`zona_base_mm` de recuadro_cw.yaml (o None)."""
+    ruta = Path(base) / 'recuadro_cw.yaml'
+    return (yaml.safe_load(ruta.read_text(encoding='utf-8')) or {}).get('zona_base_mm') if ruta.is_file() else None
+
+
+def a_cinta(cam, z_cinta_mm, informe, max_mm=5., zona_mm=None):
     """CalibracionCinta 'medida' a partir de la cámara recalibrada: ajuste = esquinas de los marcadores, reserva = centros dejados fuera.
 
     Lo valida `a_calibracion_cinta` (CalibracionRechazada si el error de reserva supera max_mm)."""
-    return a_calibracion_cinta(cam, z_cinta_mm, informe['ajuste'], informe['reserva'], max_mm, None,
+    region = region_cw(cam, zona_mm, z_cinta_mm)           # la homografía se ajusta donde se usa: en la CW
+    return a_calibracion_cinta(cam, z_cinta_mm, informe['ajuste'], informe['reserva'], max_mm, region, solo_region=region is not None,
                                notas=f'aruco: marcadores {informe["ids"]}, rms {informe["rms_px"]:.2f} px')
 
 
@@ -338,14 +392,17 @@ def aruco(args):
     h, w = cuadros[0].shape[:2]
     if (w, h) != tuple(anterior.resolucion):
         raise ValueError(f'la imagen mide {w}x{h} y la cámara calibrada {anterior.resolucion[0]}x{anterior.resolucion[1]}')
-    cam, inf = recalibrar(K, cargar_marcadores(ruta_m), cuadros[len(cuadros) // 2], anterior.dist)
+    K, dist = cargar_lente(ruta_m, K, anterior.dist)
+    cam, inf = recalibrar(K, cargar_marcadores(ruta_m), cuadros[len(cuadros) // 2], dist)
+    if inf['movido'] is not None:
+        print(f'AVISO: el marcador {inf["movido"]} ya no está donde se registró: no se usa.')
     print(tabla_recalibracion(inf))
     if inf['descartados']:
         print(f'AVISO: RANSAC descartó esquinas de los marcadores {inf["descartados"]} (¿movidos o mal detectados?); no cuentan en el ajuste.')
     c = cam.centro_mm
     print(f'Cámara: rms {inf["rms_px"]:.2f} px, centro óptico (X, Y, Z) = ({c[0]:.0f}, {c[1]:.0f}, {c[2]:.0f}) mm'
           + (f' (antes {anterior.centro_mm[0]:.0f}, {anterior.centro_mm[1]:.0f}, {anterior.centro_mm[2]:.0f})' if anterior is not None else ''))
-    cal = a_cinta(cam, z_cinta, inf, args.max_mm)
+    cal = a_cinta(cam, z_cinta, inf, args.max_mm, leer_zona(base))
     e = cal.errores
     print(f"Cinta: ajuste medio {e['ajuste_mm_medio']:.2f} mm, máx {e['ajuste_mm_max']:.2f} mm ({e['n_ajuste']} esquinas). "
           f"Reserva: medio {e['reserva_mm_medio']:.2f} mm, máx {e['reserva_mm_max']:.2f} mm ({e['n_reserva']} centros).")

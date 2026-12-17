@@ -730,3 +730,16 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   11–17 mm de la varilla, cuya altura (328) sigue ESTIMADA. Tiempos del modelo contra el registro: recipiente 16,0/16 s, salir 5,0/5, volver 6,8/7.
   Velocidades nuevas, módulo v6 y baile en `docs/CELDA_ROS2.md`. PENDIENTE: todo en la mesa.
 
+## 17/12: cámara movida durante la presentación (fotos del 16/12, sin mesa)
+
+- Marcadores en 11 posiciones de cámara, error en fotos reservadas: 0,85 → 0,29 px (peor 1,12 → 0,60). Lente: focal 529,8 px, k1 −0,062. El papel del
+  marcador 3 está doblado (esquinas hasta 1 px corridas, siempre igual).
+- Puntas de la pinza de la calibración con el brazo (52): 2,18 → 2,15 px. Foto de las 19:40 (no usada): corrimiento de los dedos −1,32 → −1,19 mm. Sin
+  distorsión de lente los ArUco cuadran igual pero los dedos salen 6 mm corridos: por eso k1 va libre y se comprueba con las puntas.
+- Cinta vacía que pasa por «blanca» con el balance fijo: 14–69 % según la vista. Menos azul que el papel: cinta 0,20–0,40 (mediana), papel 0,02–0,11.
+- CW vacía con un fondo de otra posición de la cámara (132 pares de fotos reales, trasladado): 42 → 118 «nada», ninguna «blanco» (antes 12). Los 14 restantes salen
+  «no seguro» o «parcial» hasta que el fondo se renueva.
+- Repetición de las 9 posiciones con cajas dibujadas en perspectiva: color correcto 0/27 con el código de la presentación, 27/27 con el nuevo;
+  posición de la negra: media 0,8 mm, máximo 1,8 mm. La caja es un dibujo: falta repetirlo con cajas de verdad.
+- Ráfagas etiquetadas del 13/12: sin cambios (blanco 99/99, cartón nunca negro ni blanco).
+- Apertura vista por la cámara (19:40): abierta −6,1 mm, cerrada sin caja −16,6 mm.

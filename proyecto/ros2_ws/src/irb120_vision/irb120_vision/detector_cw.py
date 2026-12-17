@@ -47,6 +47,8 @@ import math
 import cv2
 import numpy as np
 
+from . import luz_aruco
+
 K3, K7, K5 = (np.ones((n, n), np.uint8) for n in (3, 7, 5))
 ENTEROS = ('votos', 'cuadros_ausente', 'parada_cuadros', 'fondo_vacio_cuadros')
 
@@ -260,13 +262,17 @@ class _DetectorAntiguo:
 
 
 class DetectorCW:
-    def __init__(self, params, fondo_bgr=None, confiado=False):
+    def __init__(self, params, fondo_bgr=None, confiado=False, blanco_papel=None, aproximado=False):
         """16/12: `confiado` = el operador confirmó que la foto es de la CW VACÍA («Fondo: CW vacía»): no se revisa si «ya trae una
         caja» (con luz fuerte la cinta clara pasa por blanca y el fondo se descartaba).
         `fondo_bgr`: foto cruda de la cámara fija con la CW VACÍA (referencia_camara.png); activa la presencia por
         sustracción de fondo (ver el bloque al inicio del módulo). Sin ella (o si no cabe el polígono) el detector queda en
         modo antiguo: solo ve lo negro y lo blanco. El fondo se copia: el detector lo va adaptando solo con la CW vacía."""
         self.p = params
+        # 17/12: color del papel de los ArUco en esta cámara (luz_aruco.py): distingue la cinta con brillo de una caja blanca
+        self.blanco_papel = None if blanco_papel is None else np.asarray(blanco_papel, float)
+        self.cinta_fondo = self.sobre_cinta = None
+        self.aproximado = bool(aproximado)     # el fondo viene de otra posición de la cámara: solo es fiel en el plano de la cinta
         self.lut = None if params.balance_bgr is None else np.stack(
             [np.clip(np.arange(256) * b, 0, 255).round().astype(np.uint8) for b in params.balance_bgr], 1).reshape(1, 256, 3)
         self.pol = None
@@ -286,6 +292,9 @@ class DetectorCW:
                 if self.aviso_fondo is None:
                     self.fondo = tuple(c.copy() for c in lab)
                     self._forma_fondo = fondo_bgr.shape[:2]
+                    if self.blanco_papel is not None:
+                        self.cinta_fondo = self._cinta(fondo_bgr, lab[1], g)[0]
+                        self.sobre_cinta = cv2.morphologyEx((self.cinta_fondo & g['an']).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8)) > 0
         if self.pol is not None and self.fondo is None:
             self._antiguo = _DetectorAntiguo(params, fondo_bgr)
 
@@ -330,7 +339,20 @@ class DetectorCW:
         lab = cv2.cvtColor(cv2.GaussianBlur(rec, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
         return lab[..., 0] * (100 / 255), lab[..., 1] - 128, lab[..., 2] - 128
 
-    def _primer_plano(self, L, a, b, g):
+    def _cinta(self, bgr, a, g):
+        """(píxeles con color de cinta de madera, con brillo o sin él; píxeles sin amarillo; de esos, los claros: papel o caja blanca)."""
+        am_ok, claro = luz_aruco.rapido(bgr[g['y0']:g['y1'], g['x0']:g['x1']], self.blanco_papel)
+        return am_ok & (claro > luz_aruco.CLARO_CINTA * luz_aruco.ESCALA) & (np.abs(a) < 14), ~am_ok, ~am_ok & (claro > .5 * luz_aruco.ESCALA)
+
+    def _solo_cinta(self, fg, m):
+        """Con el fondo aproximado: lo que está a otra altura que la cinta (guardas, marcadores, la mesa) se corre por la perspectiva y parece un
+        objeto. Se queda lo que pisa la cinta, entero. → (manchas, píxeles de primer plano)."""
+        n, et, st, _ = cv2.connectedComponentsWithStats(m)
+        pisa = np.bincount(et[self.sobre_cinta], minlength=n)
+        queda = [i for i in range(1, n) if pisa[i] >= .25 * st[i, 4]]
+        m = np.where(np.isin(et, queda), m, 0).astype(np.uint8)
+        return m, int((fg & ((m > 0) | self.sobre_cinta)).sum())
+    def _primer_plano(self, L, a, b, g, cinta=None, claro=None):
         """Máscara de primer plano y diagnóstico. Con fondo: ΔE en Lab con compensación de luz y sin sombras."""
         p = self.p
         Lf, af, bf = self.fondo
@@ -344,6 +366,9 @@ class DetectorCW:
         sombra = (ratio >= 0.55) & (ratio <= 0.97) & (dab < p.sombra_croma_max)
         self._dE = dE
         fg = (dE > p.dE_umbral) & ~sombra & an
+        if cinta is not None and self.cinta_fondo is not None:
+            fg &= ~(cinta & self.cinta_fondo)          # el brillo de la lámpara se corre con la cámara: cinta sobre cinta no es un objeto
+            fg |= claro & self.cinta_fondo & an        # y una caja blanca sobre la cinta quemada por la lámpara, sí, aunque brillen igual
         if p.cinta_croma_min > 0:
             # 15/12: con el PLC la cinta AVANZA y el tramo que queda en la CW tiene otro tono que el de la foto del fondo: salía como
             # objeto (4800 px) y «hay algo más que la caja» reiniciaba la pose de la negra. Madera sobre madera no es un objeto.
@@ -443,9 +468,15 @@ class DetectorCW:
         g = self._geometria(bgr.shape[1], bgr.shape[0])
         L, a, b = self._lab(bgr, g)
         C = np.hypot(a, b)
-        fg0 = self._primer_plano(L, a, b, g)
+        cinta = claro = None
+        if self.blanco_papel is not None:
+            cinta, papel, claro = self._cinta(bgr, a, g)
+            C = np.where(papel | (L < p.L_negro_max + 15), C, np.maximum(C, p.croma_blanco_max + 1.))     # madera clara: nunca «blanco»
+        fg0 = self._primer_plano(L, a, b, g, cinta, claro)
         fg_n = int(fg0.sum())
         m = cv2.morphologyEx(cv2.morphologyEx(fg0.astype(np.uint8) * 255, cv2.MORPH_OPEN, K5), cv2.MORPH_CLOSE, K7)
+        if self.aproximado and self.sobre_cinta is not None:
+            m, fg_n = self._solo_cinta(fg0, m)
         if p.avance_px is not None:
             from .fila_cajas import quitar_las_de_atras
             neutro = ((L < p.L_negro_max) & (C < p.croma_negro_max)) | ((L > p.L_blanco_min) & (C < p.croma_blanco_max))

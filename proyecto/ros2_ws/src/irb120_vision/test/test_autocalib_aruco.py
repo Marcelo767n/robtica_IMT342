@@ -128,7 +128,8 @@ class TestAuto(unittest.TestCase):
         self.assertIsNotNone(correr(a, self.imgs1, DUDOSA))
         reloj.t += 5.
         self.assertIsNone(correr(a, self.imgs1, DUDOSA))          # < 30 s desde la última aceptada
-        self.assertIsNotNone(correr(a, self.imgs1, MOVIDA))       # movida de verdad: sí
+        self.assertIsNone(correr(a, self.imgs1, MOVIDA))          # 17/12: los ArUco siguen en su sitio: fue una mano o una caja
+        self.assertIsNotNone(correr(a, [imagen(CAM0, seed=s) for s in range(3)], QUIETA))       # movida de verdad: sí, lo diga quien lo diga
 
     def test_guardar_con_bak_y_origen(self):
         with TemporaryDirectory() as d:

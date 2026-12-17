@@ -749,6 +749,12 @@ class MedidorPose:
             if t is not None:
                 m.pose = replace(m.pose, centro_base_mm=(t[0], t[1], m.pose.centro_base_mm[2]))
                 m.datos['tapa_mm'] = round(t[2], 2)
+            if m.pose.modulo_yaw == 90:
+                from . import cuadrado_tapa
+                r = cuadrado_tapa.afinar(crudo, cal, (m.pose.dims_mm[0] + m.pose.dims_mm[1]) / 2., *m.pose.centro_base_mm[:2], m.pose.yaw_deg, m.pose.z_tapa_mm)
+                if r is not None:
+                    m.pose = replace(m.pose, centro_base_mm=(r['x'], r['y'], m.pose.centro_base_mm[2]), yaw_deg=float(_envolver(r['yaw'], 90)))
+                    m.datos['cuadrado'] = r
         if m.pose is not None:
             self._dentro(m, crudo)
         if res.primer_plano_px and res.area_px and res.primer_plano_px > c.primer_plano_max * res.area_px:

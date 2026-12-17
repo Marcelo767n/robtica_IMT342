@@ -51,6 +51,7 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh presentacion --ensayo             el mismo ciclo simulado, sin robot ni cámara
     ./brazo.sh vision-inicio --perfil P          ARRANQUE: revisa red, cámara y ArUco y hace lo que toque (preparar o recalibrar)
     ./brazo.sh vision-preparar --perfil P        CADA VEZ: ubica la cámara con los ArUco (sin robot) y abre la visión
+    ./brazo.sh vision-refinar-aruco --perfil P [--escribir]   corrige los ArUco y la lente con las fotos ya guardadas (sin cámara ni robot)
     ./brazo.sh vision-recalibrar --perfil P      recalibra la cámara con el robot en UN comando (cola abierta, CW vacía)
     ./brazo.sh vision-guardar-postura dejar --perfil P   guarda la postura actual (leída por la cola) como dejar
                                (carpetas <fecha>_<etiqueta>/cuadro_*.png): clase por cuadro, decisión, cambios
@@ -602,6 +603,10 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.verificar_cuentas "$@" ;;
+  vision-refinar-aruco)
+    export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
+    export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.refinar_aruco "$@" ;;
   vision-aruco-vivo)
     export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"

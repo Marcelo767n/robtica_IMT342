@@ -218,7 +218,11 @@ def preparar(n, perfil, a):
 
 def con_plc(n, perfil):
     """La celda con el PLC: un tic cada 100 ms hasta /celda/parar."""
-    retiro = PP.Retiro(n.carpeta, perfil, n.decir, n.parado.is_set)
+    def seguir():                # 17/12: otro intento de agarre solo con el PLC vivo y sin emergencia
+        if not (n.fresco('plc') and n.datos['plc'].get('enlace')):
+            return 'sin enlace con el PLC'
+        return 'emergencia' if (n.datos['plc'].get('senales') or {}).get('PLC_Emergencia') else ''
+    retiro = PP.Retiro(n.carpeta, perfil, n.decir, n.parado.is_set, seguir)
     n.celda = PP.CeldaPlc(n.color, retiro.lanzar, retiro.estado, n.decir, robot_listo=n.robot_listo)
     n.decir('[celda] LISTO con PLC: el PLC detiene la caja y el robot actúa')
     antes = None

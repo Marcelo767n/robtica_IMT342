@@ -57,6 +57,8 @@ def pose_vision(url=URL_VISION, timeout=2., exigir_medida=True):
 
 def interpretar_pose(d, exigir_medida=True):
     """Lo mismo a partir del estado de la visión ya leído (HTTP /estado o el tópico /celda/vision/estado)."""
+    if d.get('acomodando'):
+        return None, 'la cámara se movió: ubicándola con los ArUco'
     if d.get('clase') not in ('negro', 'blanco') or d.get('decision') != d.get('clase'):
         return None, f'esperando caja ({d.get("clase")}/{d.get("motivo")})'
     rob, p, ag = d.get('robusta') or {}, d.get('pose') or {}, d.get('agarre') or {}
@@ -71,10 +73,10 @@ def interpretar_pose(d, exigir_medida=True):
     return (float(p['x']), float(p['y']), float(p['yaw'])), f'{d["clase"]} X {p["x"]:.1f} Y {p["y"]:.1f} yaw {p["yaw"]:.1f}'
 
 
-def esperar_pose(leer=pose_vision, estable_s=ESTABLE_S, imprimir=print, dormir=time.sleep, parar=lambda: False):
-    """Espera una pose confirmada que no cambie (TOL) durante `estable_s`."""
-    previa, desde, ultimo, t_vista = None, None, '', None
-    while not parar():
+def esperar_pose(leer=pose_vision, estable_s=ESTABLE_S, imprimir=print, dormir=time.sleep, parar=lambda: False, max_s=None):
+    """Espera una pose confirmada que no cambie (TOL) durante `estable_s`. None si hay que parar o si pasan `max_s`."""
+    previa, desde, ultimo, t_vista, t0 = None, None, '', None, time.monotonic()
+    while not parar() and (max_s is None or time.monotonic() - t0 < max_s):
         pose, texto = leer()
         if texto != ultimo:
             imprimir(f'[ciclo] {texto}')
@@ -314,7 +316,7 @@ def fuera_de_reposo(q):
 Z_VUELTA_SOLA_MM = 440.     # por encima de la caja (tapa 385) y de la varilla: desde aquí se puede subir recto sin tocar nada
 
 
-def volver_a_cero(carpeta, *, imprimir=print, dormir=time.sleep, parar=lambda: False):
+def volver_a_cero(carpeta, *, imprimir=print, dormir=time.sleep, parar=lambda: False, z_min=Z_VUELTA_SOLA_MM):
     """16/12 03:35: lleva a cero un brazo que quedó EN ALTO sobre la CW con la pinza abierta (un freno impidió bajar). Sube recto con la muñeca
     quieta y va a cero. → '' o el motivo por el que no se mueve."""
     from irb120_vision import ajuste_agarre as AJ
@@ -328,7 +330,7 @@ def volver_a_cero(carpeta, *, imprimir=print, dormir=time.sleep, parar=lambda: F
     x, y, z = M.fk_punta(q, PUNTA_MM)[0]
     if pinza_cerrada(carpeta):
         return 'la pinza está cerrada (¿caja agarrada?)'
-    if z < Z_VUELTA_SOLA_MM or x < 400. or not -60. < y < 260.:
+    if z < z_min or x < 400. or not -60. < y < 260.:
         return f'el brazo no está en alto sobre la CW (punta X {x:.0f} Y {y:.0f} Z {z:.0f}): llévalo a cero con el FlexPendant'
     imprimir('[ciclo] el brazo sube recto y vuelve a cero')
     return '' if AJ._a_la_espera(carpeta, dormir, parar) else 'no llegó a cero'
@@ -436,7 +438,11 @@ def sigue_en_la_cw(xy, dormir=time.sleep, lecturas=3):
     return votos * 2 > lecturas
 
 
-CENTRADO_VUELTAS = 3
+CENTRADO_VUELTAS = 4
+REINTENTOS = 5               # 17/12 (usuario: «que se reajuste siempre hasta que agarre la caja»): intentos de más por caja
+REINTENTO_MAX_S = 50.        # con PLC: no se empieza otro intento más tarde que esto (un intento tarda ~45 s y el PLC espera 100)
+REMEDIR_MAX_S = 25.          # lo que se espera a que la cámara vuelva a confirmar la caja entre intentos
+Z_TRAS_AGARRE_MM = 405.      # tras cerrar en el aire la punta queda a ~420: por encima de la caja (385), se puede subir recto
 Y_APARTADA_MM = (128., 122.) # dónde se deja la caja para poder bajar al lado de la cabeza verde. A Y 130 la pinza ya bajó a 50 mm (01:27)
 APARTAR_MAX_MM = 35.
 
@@ -516,14 +522,16 @@ def centrar(carpeta, perfil, base, pose, antes, *, imprimir=print, dormir=time.s
     from irb120_vision.perfil import cargar
     from irb120_vision.proponer_retiro import ultima_postura
     carpeta = Path(carpeta)
-    cam = cargar_camara(carpeta / 'camara_robot.yaml')
     desfase = ((cargar(perfil)[0].get('agarre') or {}).get('desfase_dedos_mm')) or (0., 0.)
     caja = tuple(pose)
     x, y, yaw = caja
     for vuelta in range(CENTRADO_VUELTAS):
         dormir(0.4)                                         # que deje de vibrar
         q, ds, texto = ultima_postura(carpeta / M.RESULTADOS)[2], [], ''
-        for _ in range(3):
+        cam = cargar_camara(carpeta / 'camara_robot.yaml')  # 17/12: en cada vuelta; si la cámara se corrió, la visión ya la ubicó de nuevo
+        for k in range(8):                                  # 17/12: hasta 8 fotos para juntar 3 buenas (antes 3 y a ciegas si fallaban)
+            if len(ds) >= 3:
+                break
             foto = foto_vista()
             d, t = Z.desvio(foto, antes, cam, q, desfase[1]) if foto is not None else (None, 'sin foto')
             ds, texto = (ds + [d], texto) if d is not None else (ds, t)
@@ -607,10 +615,66 @@ def _baile(etapas, q0, transcurrido_s, carpeta, perfil, velocidades):
     return etapas, motivo
 
 
+def _agarro(carpeta, perfil, dormir):
+    """(True | False | None, texto): ¿la cámara ve una caja entre los dedos, recién levantada? None = no se puede saber (se sigue)."""
+    from irb120_vision import agarre_visto as G
+    from irb120_vision.calib_robot import cargar_camara
+    from irb120_vision.perfil import cargar
+    from irb120_vision.proponer_retiro import ultima_postura
+    if M.ROBOT_ACTUAL.get('simulado'):
+        return None, 'ensayo'
+    desfase = ((cargar(perfil)[0].get('agarre') or {}).get('desfase_dedos_mm')) or (0., 0.)
+    dormir(0.3)
+    fotos = [foto_vista() for _ in range(G.FOTOS)]
+    c = G.cierre_mm(fotos, cargar_camara(Path(carpeta) / 'camara_robot.yaml'), ultima_postura(Path(carpeta) / M.RESULTADOS)[2], desfase[1])
+    v = G.vacia(c)
+    return (None if v is None else not v), 'no se ven los dedos' if c is None else f'los dedos se cerraron {c:.1f} mm'
+
+
+def _abrir_y_volver(carpeta, *, imprimir, dormir, parar):
+    """La pinza cerró en el aire: abre, sube recto y vuelve a cero para que la cámara vea la caja. → '' o el motivo."""
+    ident = f'abrir{datetime.now().strftime("%H%M%S%f")[:9]}_vacia'
+    _escribir(Path(carpeta), [{'id': ident, 'pinza': {'senal': 'DO7', 'valor': 0}, 'nota': 'la pinza cerró sin caja: abrir'}])
+    ok, fila = esperar(Path(carpeta), [ident], dormir, parar)
+    if not ok:
+        return f'la pinza no abrió ({fila and fila.get("motivo")})'
+    return volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar, z_min=Z_TRAS_AGARRE_MM)
+
+
 def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True, al_salir=None, apertura=None,
-            reintentos=1):
-    """Una caja: lee la postura, verificación en alto, agarre y recipiente (etapas agrupadas). Lo usan el ciclo con cámara y el
-    puente con el PLC. → ('ok' | 'fallo' | 'pinza_cerrada' | 'parado', detalle)."""
+            reintentos=REINTENTOS, limite_s=None, seguir=lambda: ''):
+    """Una caja, con todos los intentos que hagan falta (17/12). Cada intento vuelve a MEDIR la caja desde cero: si la pinza no quedó centrada, cerró
+    en el aire o la caja sigue en la CW, el brazo vuelve al reposo, la cámara mide otra vez y se repite. Un error del robot, la pinza que no
+    abre o una parada NO se reintentan. `limite_s`: no se empieza otro intento después (el PLC deja de esperar). `seguir()`: '' o por qué no
+    reintentar (emergencia). → ('ok' | 'fallo' | 'pinza_cerrada' | 'parado', detalle)."""
+    t0, n = time.monotonic(), 0
+    while True:
+        r, detalle = _intento(carpeta, perfil, pose, imprimir=imprimir, dormir=dormir, parar=parar, automatico=automatico, al_salir=al_salir,
+                              apertura=apertura)
+        if r != 'reintentar':
+            return r, detalle
+        if parar():
+            return 'parado', detalle
+        van = time.monotonic() - t0
+        motivo = seguir() or ('' if n < reintentos else f'van {n + 1} intentos') \
+            or ('' if limite_s is None or van < limite_s else f'van {van:.0f} s y el PLC no espera otro intento')
+        if motivo:
+            return 'fallo', detalle + (f'. No se reintenta: {motivo}' if reintentos else '')
+        n += 1
+        imprimir(f'[ciclo] {detalle}. Intento {n + 1}: se mide la caja otra vez')
+        nueva = esperar_pose(LEER or pose_vision, estable_s=1., imprimir=imprimir, dormir=dormir, parar=parar, max_s=REMEDIR_MAX_S)
+        if nueva is None:
+            return ('parado', 'parado antes de reintentar') if parar() else ('fallo', f'{detalle}, y la cámara ya no confirma la caja en {REMEDIR_MAX_S:g} s')
+        motivo = seguir()
+        if motivo:
+            return 'fallo', f'{detalle}. No se reintenta: {motivo}'
+        pose = nueva
+
+
+def _intento(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True, al_salir=None, apertura=None):
+    """Un intento: lee la postura, verificación en alto, agarre y recipiente (etapas agrupadas). Lo usan el ciclo con cámara y el
+    puente con el PLC. → ('ok' | 'reintentar' | 'fallo' | 'pinza_cerrada' | 'parado', detalle). 'reintentar' solo con la pinza abierta, la caja
+    en la CW y el brazo en el reposo."""
     carpeta, t0 = Path(carpeta), time.monotonic()
     ok, fila = leer_brazo(carpeta, dormir=dormir, parar=parar)      # también lee la pinza de verdad
     if not ok:
@@ -660,7 +724,7 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     if not motivo and not M.ROBOT_ACTUAL.get('simulado'):
         motivo = revisar_piston(carpeta)
     if motivo:
-        return 'fallo', motivo
+        return 'reintentar', motivo                  # el brazo no se movió
     # 15/12 22:55 (usuario: «no aceleres tanto en la aproximación») y 16/12 («mucho tarda»): por el aire a la velocidad de viaje; el último
     # tramo, el que llega encima de la caja, a la normal
     if automatico:
@@ -685,24 +749,25 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
             _APERTURA.update(ok=not motivo, cajas=1)
             if not motivo:
                 imprimir('[ciclo] la pinza abre ✔ (visto con la cámara)')
+    abre = not motivo
     if not motivo and apertura is not False:
         # otra vez, justo antes de bajar. Con la pinza encima se tapa parte de la cabeza verde (queda >= 30 %); extendido da 0 %
         motivo = revisar_piston(carpeta, minimo=0.15)
     if motivo:
         v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
-        return 'fallo', f'NO se baja: {motivo}. ' + ('El brazo volvió a cero' if not v else f'El brazo queda en alto: {v}')
+        return ('reintentar' if abre and not v else 'fallo'), f'NO se baja: {motivo}. ' + ('El brazo volvió a cero' if not v else f'El brazo queda en alto: {v}')
     if apertura is False:
         imprimir('[ciclo] apertura sin comprobar (ensayo)')
     r, detalle, base = centrar(carpeta, perfil, base, (x, y, yaw), antes, imprimir=imprimir, dormir=dormir, parar=parar)
     if r != 'ok':
         v = '' if r == 'parado' else volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
-        return r, detalle + (f' (el brazo queda en alto: {v})' if v else '')
+        return ('reintentar' if r == 'fallo' and not v else r), detalle + (f' (el brazo queda en alto: {v})' if v else '')
     n = len(extra)
     sin = base[:len(base) - n] if n else base        # ya centrada (unos mm corrida): la profundidad elegida antes puede no caber en el sitio final
     extra, motivo = _elegir_profundidad(sin, opciones[opciones.index(extra):], sujetar[0], ultima_postura(ruta_res)[2], carpeta, perfil)
     if motivo:
         v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
-        return 'fallo', f'NO se baja: {motivo}. ' + ('El brazo volvió a cero' if not v else f'El brazo queda en alto: {v}')
+        return ('reintentar' if abre and not v else 'fallo'), f'NO se baja: {motivo}. ' + ('El brazo volvió a cero' if not v else f'El brazo queda en alto: {v}')
     base = sin + extra
     if extra[1:] and float(extra[1]) <= sujetar[0]:
         r, detalle, base = apartar(carpeta, perfil, base, float(y), imprimir=imprimir, dormir=dormir, parar=parar)
@@ -725,27 +790,30 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
             except Exception as exc:              # un adorno no detiene la celda
                 texto = f'sin baile: {exc}'
             imprimir('[ciclo] ' + texto)
-    _escribir(carpeta, etapas)
     imprimir('[ciclo] agarre y recipiente en ' + str(len(etapas)) + ' etapas: '
              + ' → '.join(p['id'].rsplit('_', 1)[-1] for p in etapas)
              + ('' if automatico else '. Si no quedó centrada, «no» a «bajar».'))
     ids = [p['id'] for p in etapas]
     corte = next((k + 1 for k, i in enumerate(ids) if i.endswith('_salir')), len(ids))
-    ok, fila = esperar(carpeta, ids[:corte], dormir, parar)
+    alto = next((k + 1 for k, i in enumerate(ids) if i.endswith('_agarrar')), 0) if automatico else 0
+    _escribir(carpeta, etapas[:alto] or etapas)
+    ok, fila = esperar(carpeta, ids[:alto or corte], dormir, parar)
+    if ok and alto:                                         # 17/12: con la caja recién levantada la cámara ve si está entre los dedos
+        tiene, texto = _agarro(carpeta, perfil, dormir)
+        if tiene is False:
+            v = _abrir_y_volver(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
+            return ('fallo' if v else 'reintentar'), f'la pinza cerró sin la caja ({texto})' + (f' (el brazo queda en alto: {v})' if v else '')
+        if tiene:
+            imprimir(f'[ciclo] caja agarrada ✔ ({texto})')
+        _escribir(carpeta, etapas[alto:])
+        ok, fila = esperar(carpeta, ids[alto:corte], dormir, parar)
     quedo = ok and sigue_en_la_cw((x0, y0), dormir)          # el brazo está sobre el recipiente: la CW se ve entera
     if ok and not quedo and al_salir is not None and corte < len(ids):
         al_salir()                       # 16/12: caja soltada y brazo fuera de la zona: el PLC puede seguir
     if ok:
         ok, fila = esperar(carpeta, ids[corte:], dormir, parar)
     if ok and quedo:
-        if reintentos <= 0:
-            return 'fallo', 'la caja sigue en la CW: la pinza no la agarró'
-        imprimir('[ciclo] la caja sigue en la CW (no se agarró): se mide otra vez y se reintenta')
-        nueva = esperar_pose(LEER or pose_vision, estable_s=1., imprimir=imprimir, dormir=dormir, parar=parar)
-        if nueva is None:
-            return 'parado', 'parado antes de reintentar'
-        return retirar(carpeta, perfil, nueva, imprimir=imprimir, dormir=dormir, parar=parar, automatico=automatico, al_salir=al_salir,
-                       apertura=apertura, reintentos=reintentos - 1)
+        return 'reintentar', 'la caja sigue en la CW: la pinza no la agarró'
     if ok:
         return 'ok', 'en el recipiente'
     return ('parado' if parar() else 'fallo'), f'interrumpida en {fila and fila.get("id")} ({fila and fila.get("resultado")})'

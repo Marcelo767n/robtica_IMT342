@@ -14,6 +14,7 @@ import yaml
 
 from .cinta_base import (NOMBRE_CALIBRACION, NOMBRE_PUNTOS, NOMBRE_REFERENCIA, CalibracionCinta, DetectorMovimiento, agregar_punto,
                          leer_puntos, mascara_exclusion)
+from . import aruco_cw, luz_aruco, zona_cw
 from .detector_cw import DetectorCW, ParametrosCW, VotoCW
 from .encuadre import Sesion, servir
 from .pose_caja import (Caja, ConfigAgarre, cajas_desde_perfil, crear_resolver_ik, esquinas_caja, estimar_pose, motivos_bloqueo,
@@ -26,7 +27,8 @@ PERIODO_POSE_S = 0.2
 PERIODO_MOVIMIENTO_S = 1.0
 NOMBRE_FONDO_CW = 'fondo_cw.png'   # foto cruda de la CW VACÍA (botón «Fondo: CW vacía»); la autocalibración no la toca
 CAMBIO_CALIB_MIN_MM = 1.0          # una recalibración ArUco que mueve la CW menos que esto no se aplica (solo ruido)
-DESPLAZAMIENTO_FONDO_MAX_PX = 15.0  # hasta aquí el fondo de la CW se traslada con la cámara; más, deja de valer
+DESPLAZAMIENTO_FONDO_MAX_PX = 15.0  # sin calibración con la que comparar: hasta aquí el fondo de la CW se traslada con la cámara
+VACIA_S, MIRAR_VACIA_S, FOTOS_FONDO = 1., .1, 5   # CW vacía y cámara quieta este tiempo: se renueva solo un fondo aproximado
 COLORES = {'negro': ((20, 20, 20), (255, 255, 255)), 'blanco': ((255, 255, 255), (20, 20, 20)),
            'no_seguro': ((0, 140, 255), (0, 0, 0)), 'parcial': ((0, 220, 255), (0, 0, 0)),
            'nada': ((170, 170, 170), (0, 0, 0))}
@@ -264,11 +266,20 @@ def trasladar(bgr, d):
 
 class SesionCW(Sesion):
     def __init__(self, fuente, params, base, calib=None, cajas=None, cfg_agarre=None, referencia=None, simulado=False, autocalib=None, fondo_bgr=None,
-                 robusta=True, fondo_confiado=False):
+                 robusta=True, fondo_confiado=False, zona_mm=None):
         """`calib` (CalibracionCinta) activa la pose de la caja; `referencia` es la imagen gris de la cámara fija;
         `autocalib` (AutoCalibAruco) recalibra con los ArUco cuando la cámara se mueve. `robusta` (True, False o ConfigRobusta):
         pose refinada + planta + consenso de N medidas (pose_robusta.py); sus motivos se suman a los de `listo`."""
         super().__init__(fuente, {}, base)
+        # 17/12: la zona de la CW en mm de base_link. Con ella el recuadro, el tamaño esperado de la caja y el fondo siguen a la cámara
+        self.zona_mm = None if calib is None or zona_mm is None else np.asarray(zona_mm, float)
+        self.cajas, self.margen_base, self.blanco = cajas or [Caja('cubo_50', 50, 50, 50)], params.margen_px, None
+        if fondo_bgr is not None and autocalib is not None:
+            self.blanco = luz_aruco.blanco_papel(fondo_bgr, aruco_cw.detectar(fondo_bgr))
+        self.fondo_origen = None if fondo_bgr is None or calib is None else (fondo_bgr, calib, self.blanco)   # foto y cámara con que se tomó
+        self.fondo_aprox, self._vacia = autocalib is not None and fondo_bgr is None, []
+        self._t_vacia = self._t_mira = 0.
+        params = self._a_la_camara(params, calib)
         self.params, self.base = params, Path(base)
         self.grabacion = None   # ráfaga cruda en curso: {'dir', 'restantes', 'cada'} (botón «Grabar 10 s»)
         self.fondo_bgr = fondo_bgr          # foto cruda de la CW VACÍA: fondo de la sustracción de presencia del detector
@@ -279,7 +290,6 @@ class SesionCW(Sesion):
         self.pagina = PAGINA_CW
         self.res, self.info, self.ms, self.areas, self.dim, self.error_poligono = None, {}, 0., None, None, None
         self.calib, self.simulado = calib, simulado
-        self.cajas = cajas or [Caja('cubo_50', 50, 50, 50)]
         self.cfg_agarre = cfg_agarre or ConfigAgarre()
         self.referencia = referencia
         self.suavizador = SuavizadorPose(5)
@@ -301,6 +311,64 @@ class SesionCW(Sesion):
         self._nueva_robusta()
         self.mov_det = self._crear_movimiento()
 
+    def _a_la_camara(self, params, calib):
+        """`params` con el recuadro, las áreas y el margen que corresponden a `calib`; sin zona en mm quedan como están."""
+        if self.zona_mm is None or calib is None:
+            return params
+        try:
+            return zona_cw.parametros(params.con(margen_px=self.margen_base), calib, self.zona_mm, self.cajas[0])
+        except ValueError as exc:
+            self._msg(f'AVISO: {exc}')
+            return params
+
+    def _renovar_fondo(self, crudo, res):
+        """17/12: el fondo llevado a una cámara nueva es aproximado (el brillo cambia de sitio). En cuanto la CW se ve vacía y la cámara está
+        quieta, se toma uno bueno sin pedir nada. `cw_vacia` no usa el fondo: no puede equivocarse por culpa de él."""
+        if not self.fondo_aprox or self.blanco is None or self.autocalib is None or self.params.poligono_px is None:
+            return
+        ahora = time.monotonic()
+        if ahora - self._t_mira < MIRAR_VACIA_S:
+            return
+        self._t_mira = ahora
+        if self.autocalib.movida or not luz_aruco.cw_vacia(crudo, self.blanco, self.params.poligono_px):
+            self._vacia.clear()
+            return
+        if not self._vacia:
+            self._t_vacia = ahora
+        self._vacia = [*self._vacia, crudo.copy()][-FOTOS_FONDO:]
+        if ahora - self._t_vacia < VACIA_S or len(self._vacia) < FOTOS_FONDO:
+            return
+        foto = np.median(np.stack(self._vacia), 0).astype(np.uint8)
+        self._vacia.clear()
+        self._poner_fondo(foto, 'Fondo de la CW vacía renovado solo tras moverse la cámara')
+
+    def _poner_fondo(self, foto, texto):
+        blanco = luz_aruco.blanco_papel(foto, aruco_cw.detectar(foto)) if self.autocalib is not None else None
+        with self.cond:
+            self.blanco = blanco if blanco is not None else self.blanco
+            self.fondo_bgr, self.fondo_confiado, self.fondo_aprox = foto, True, False
+            self.fondo_origen = None if self.calib is None else (foto, self.calib, self.blanco)
+            self.detector, self.voto = self._detector(self.params), VotoCW(self.params)
+            self._nueva_robusta()
+        self._guardar_seguimiento(texto)
+
+    def _guardar_seguimiento(self, texto):
+        """Recuadro y fondo a los archivos que leen el ciclo y la comprobación del pistón (nunca en simulación)."""
+        if self.autocalib is not None and self.autocalib.escribir:
+            try:
+                if self.zona_mm is not None:
+                    guardar_recuadro(self.base, {'poligono_px': self.params.poligono_px, 'area_min_px': self.params.area_min_px,
+                                                 'area_max_px': self.params.area_max_px})
+                if self.fondo_bgr is not None:
+                    ruta, tmp = self.base / NOMBRE_FONDO_CW, self.base / 'fondo_cw_nuevo.tmp.png'
+                    if ruta.is_file():
+                        shutil.copy2(ruta, ruta.with_name('fondo_cw_anterior.png.bak'))
+                    cv2.imwrite(str(tmp), self.fondo_bgr)
+                    os.replace(tmp, ruta)
+            except OSError as exc:
+                texto += f' (no se guardó: {exc})'
+        self._msg(texto)
+
     def _nueva_robusta(self):
         """Medidor + consenso nuevos (cambia la calibración, los parámetros o el fondo; o se reinicia la fuente)."""
         self._robusto = None
@@ -317,6 +385,11 @@ class SesionCW(Sesion):
             return None
 
     def _aplicar(self, params):
+        if self.zona_mm is not None:                     # recuadro dibujado a mano: esa es la zona desde ahora
+            self.zona_mm = zona_cw.zona_de_poligono(self.calib, params.poligono_px)
+            if self.autocalib is not None:
+                self.autocalib.zona_mm = self.zona_mm
+            params = self._a_la_camara(params, self.calib)
         with self.cond:
             self.params, self.detector, self.voto = params, self._detector(params), VotoCW(params)
             self.res, self.info = None, {}
@@ -347,6 +420,10 @@ class SesionCW(Sesion):
                 pose, agarre, mov, err_pose = self._paso_pose(crudo, res, info, sello) if det is self.detector else (None,) * 4
                 if self._paso_autocalib(crudo, mov):          # calibración nueva: lo calculado con la anterior ya no vale
                     pose, agarre, mov, err_pose = None, None, self.mov, self.error_pose
+                    res, info = None, {}
+                elif self.autocalib is not None:
+                    mov = self.autocalib.corregir(mov)
+                    self._renovar_fondo(crudo, res)
                 ok, jpg = cv2.imencode('.jpg', anotar(crudo, self.params.poligono_px, res, info, self.calib, pose, det.lut,
                                                       self._datos_dibujo(pose)),
                                        [cv2.IMWRITE_JPEG_QUALITY, 80])
@@ -379,7 +456,7 @@ class SesionCW(Sesion):
         if res is None:
             return False
         cambio = cambio_calibracion_mm(self.calib, res.cal, self.params.poligono_px)
-        if cambio is not None and cambio < CAMBIO_CALIB_MIN_MM:
+        if cambio is not None and cambio < CAMBIO_CALIB_MIN_MM and (self.autocalib.movida is None or cambio < .3):
             # 13/12: el soporte vibra ~3 px y cada aviso de «movida» rehacía la calibración y borraba la pose; si la CW
             # queda donde estaba (< 1 mm), solo se renueva la referencia de movimiento
             ref = cv2.cvtColor(res.crudo, cv2.COLOR_BGR2GRAY)
@@ -398,16 +475,32 @@ class SesionCW(Sesion):
         (cuadro BGR crudo) como referencia nueva. Solo la llama el hilo del bucle."""
         ref = cv2.cvtColor(crudo, cv2.COLOR_BGR2GRAY)
         with self.cond:
-            self.calib, self.referencia, self.error_pose = cal, ref, None
-            d = desplazamiento_xy(self.fondo_bgr, crudo)
-            if d is not None and 0.5 < float(np.hypot(*d)) <= DESPLAZAMIENTO_FONDO_MAX_PX:
+            vieja, self.calib, self.referencia, self.error_pose = self.calib, cal, ref, None
+            self.params = self._a_la_camara(self.params, cal)
+            blanco = luz_aruco.blanco_papel(crudo, aruco_cw.detectar(crudo)) if self.autocalib is not None else None
+            self.blanco = blanco if blanco is not None else self.blanco
+            self._vacia.clear()
+            d = None
+            if vieja is not None and self.fondo_origen is not None:
+                # 17/12: la foto de la CW vacía se lleva a la cámara nueva por el plano de la cinta, siempre desde la original (antes se
+                # tiraba si la cámara se corría > 15 px, y sin ella la cinta con brillo pasaba por una caja blanca)
+                foto, con, blanco0 = self.fondo_origen
+                luz = None if blanco0 is None or blanco is None else np.clip(np.asarray(blanco) / np.maximum(blanco0, 1.), .5, 2.)
+                self.fondo_bgr, self.fondo_aprox, self.fondo_confiado = zona_cw.llevar_fondo(foto, con, cal, luz), True, True
+                self.detector, self.voto = self._detector(self.params), VotoCW(self.params)
+            else:
+                d = desplazamiento_xy(self.fondo_bgr, crudo)
+            if self.fondo_aprox and self.fondo_bgr is not None:
+                pass
+            elif d is not None and 0.5 < float(np.hypot(*d)) <= DESPLAZAMIENTO_FONDO_MAX_PX:
                 # movimiento pequeño del soporte: se traslada el fondo de la CW vacía en vez de perderlo (13/12)
                 self.fondo_bgr = trasladar(self.fondo_bgr, d)
                 self.detector, self.voto = self._detector(self.params), VotoCW(self.params)
                 self._msg(f'Fondo de la CW trasladado ({d[0]:+.1f}, {d[1]:+.1f}) px con la cámara')
             elif d is None or float(np.hypot(*d)) > DESPLAZAMIENTO_FONDO_MAX_PX:
                 # 13/12: antes el fondo se reemplazaba por este cuadro aunque hubiera un cubo o una mano en CW
-                self.fondo_bgr, self.fondo_confiado, self.detector = None, False, DetectorCW(self.params, None)
+                self.fondo_bgr, self.fondo_confiado, self.fondo_aprox = None, False, True
+                self.detector, self.voto = self._detector(self.params), VotoCW(self.params)
                 self._msg('AVISO: la cámara se movió; el fondo de la CW ya no vale (solo se detecta negro/blanco). '
                           'Deja la CW VACÍA y pulsa «Fondo: CW vacía».')
             self.pose = self.agarre = self.sello_pose = None
@@ -415,6 +508,8 @@ class SesionCW(Sesion):
             self.mov_det = self._crear_movimiento()
             self.mov = self.mov_det.medir(ref) if self.mov_det is not None else None
             self.t_mov = time.monotonic()
+        if self.fondo_aprox and self.fondo_bgr is not None:
+            self._guardar_seguimiento('La cámara se movió: recuadro, tamaño de caja y fondo llevados a la posición nueva')
         self.suavizador.reiniciar()
         self.t_pose = 0.
         for aviso in self.al_recalibrar:
@@ -555,7 +650,8 @@ class SesionCW(Sesion):
             self.mensaje = f"Ráfaga guardada: {g['dir']} ({g['n']} cuadros)"
 
     def _detector(self, params):
-        return DetectorCW(params, self.fondo_bgr, confiado=getattr(self, 'fondo_confiado', False))
+        return DetectorCW(params, self.fondo_bgr, confiado=getattr(self, 'fondo_confiado', False), blanco_papel=getattr(self, 'blanco', None),
+                          aproximado=getattr(self, 'fondo_aprox', False))
 
     def capturar_fondo(self):
         """Toma el cuadro actual como fondo de la CW VACÍA (lo decide el operador) y lo guarda en fondo_cw.png (.bak)."""
@@ -575,9 +671,12 @@ class SesionCW(Sesion):
         if ruta.is_file():
             shutil.copy2(ruta, ruta.with_name(f"fondo_cw_{time.strftime('%Y%m%d_%H%M%S')}.png.bak"))
         cv2.imwrite(str(ruta), crudo)
-        det = DetectorCW(self.params, crudo, confiado=True)   # 16/12: el operador dijo que la CW está vacía
+        blanco = luz_aruco.blanco_papel(crudo, aruco_cw.detectar(crudo)) if self.autocalib is not None else None
+        det = DetectorCW(self.params, crudo, confiado=True, blanco_papel=blanco)   # 16/12: el operador dijo que la CW está vacía
         with self.cond:
+            self.blanco, self.fondo_aprox = blanco, False
             self.fondo_bgr, self.fondo_confiado, self.detector, self.voto = crudo, True, det, VotoCW(self.params)
+            self.fondo_origen = None if self.calib is None else (crudo, self.calib, blanco)
         return (f'AVISO: {det.aviso_fondo}' if det.aviso_fondo else f'Fondo de la CW vacía guardado en {ruta}')
 
     def pedir_grabacion(self, etiqueta, segundos=10., fps=10.):
@@ -683,6 +782,9 @@ class SesionCW(Sesion):
                  'ik': None if calib is None else (self.error_ik or 'ok'),
                  'camara_movida': None if snap['movimiento'] is None else snap['movimiento'].movida,
                  'camara_xy_supuesta': None if calib is None else calib.camara_xy_supuesta, 'rviz': self.enviador is not None,
+                 'acomodando': bool((snap['movimiento'] is not None and snap['movimiento'].movida)
+                                   or (self.autocalib is not None and self.autocalib.movida)),
+                 'fondo': 'sin fondo' if self.fondo_bgr is None else 'aproximado' if self.fondo_aprox else 'bueno',
                  'aruco': None if self.autocalib is None else dict(self.autocalib.estado),
                  'celda': None if self.celda is None else self.celda(), 'token': self.token_confirmar,
                  'pose': None if pose is None else {
@@ -801,6 +903,13 @@ def _crear_autocalib(args, base, calib):
     return None
 
 
+def _zona(base, params, calib, autocalib):
+    """Zona de la CW en mm: la de recuadro_cw.yaml o, si no está, la del recuadro en píxeles. None sin ArUco (la cámara no se puede seguir)."""
+    if calib is None or autocalib is None or params.poligono_px is None:
+        return None
+    return leer_recuadro(base).get('zona_base_mm') or zona_cw.zona_de_poligono(calib, params.poligono_px)
+
+
 def vista_cw(args):
     from .camara import CamaraV4L2
     from .perfil import cargar
@@ -846,7 +955,7 @@ def vista_cw(args):
     autocalib = _crear_autocalib(args, base, calib)
     fondo_confiado = fondo_bgr is not None and (base / NOMBRE_FONDO_CW).is_file()   # 16/12: el de «Fondo: CW vacía»
     sesion = SesionCW(fuente, params, base, calib, cajas_desde_perfil(perfil), ConfigAgarre.desde_perfil(perfil), referencia, simulado,
-                      autocalib, fondo_bgr, fondo_confiado=fondo_confiado)
+                      autocalib, fondo_bgr, fondo_confiado=fondo_confiado, zona_mm=_zona(base, params, calib, autocalib))
     puente = None
     if rviz:
         from .puente_rviz import PuenteRviz   # rclpy solo aquí: sin --rviz no hace falta ROS
