@@ -101,6 +101,7 @@ def refinar(vs, marcadores, K, dist, puntas, zona=None, z_tapa=385.):
         raise ValueError(f'no mejora en las fotos reservadas ({inf["antes_px"]:.2f} → {inf["ahora_px"]:.2f} px): se deja como está')
     _, cam_v = _error(vs[0][1], marcadores, K, dist)
     _, cam_n = _error(vs[0][1], R['marcadores'], R['K'], R['dist'])
+    inf['centro_mm'] = [float(v) for v in cam_n.centro_mm]
     if puntas is not None:
         robusto = lambda cam: float(np.sqrt(np.mean(np.minimum(np.linalg.norm(base_a_pixel(cam, puntas[0]) - puntas[1], axis=1), 4.) ** 2)))
         inf['puntas_antes_px'], inf['puntas_ahora_px'] = robusto(cam_v), robusto(cam_n)
@@ -156,7 +157,8 @@ def main(argv=None, imprimir=print):
     A.guardar_marcadores(marc_n, destino, {'tabla': [{'id': i, 'inclinacion_deg': V.inclinacion(E)} for i, E in marc_n.items()], 'lado_mm': datos.get('lado_mm', 50.)},
                          lente=(R['K'], R['dist'], notas))
     nuevo = yaml.safe_load(Path(destino).read_text(encoding='utf-8'))
-    nuevo['calibracion_origen'] = datos.get('calibracion_origen') or {}          # sigue siendo la del brazo: ata las puntas a esa vista
+    # sigue siendo la calibración del brazo (ata las puntas a esa vista), con el centro de la cámara que da la lente nueva
+    nuevo['calibracion_origen'] = {**(datos.get('calibracion_origen') or {}), 'centro_mm': inf['centro_mm']}
     Path(destino).write_text(yaml.safe_dump(nuevo, allow_unicode=True, default_flow_style=None, sort_keys=False), encoding='utf-8')
     imprimir(f'Marcadores y lente guardados en {destino}. La cámara se ubica de nuevo sola al arrancar.')
     return 0
