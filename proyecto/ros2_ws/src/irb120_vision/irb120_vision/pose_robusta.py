@@ -778,7 +778,17 @@ class MedidorPose:
                 return False
             P = np.asarray(cal.pixel_a_base(max(cs, key=cv2.contourArea).reshape(-1, 2).astype(float), z), np.float32)
             (x, y), _, g = cv2.minAreaRect(P)
-            r = cuadrado_tapa.ajustar(crudo, cal, L, x, y, g, z)
+            # 17/12 (mesa): con la cámara más baja la silueta suma dos costados negros y su centro queda ~12 mm lejos de la tapa: fuera de la
+            # ventana de búsqueda. La base, vista en el plano de la tapa, es la tapa encogida hacia la cámara (factor k): el centro de la
+            # silueta queda a medio camino entre las dos, así que la tapa está en (2·silueta − C·(1 − k)) / (1 + k)
+            C = np.asarray(cal.camara_mm, float)
+            k = (C[2] - z) / (C[2] - cal.z_cinta_mm)
+            xt, yt = (2. * np.array([x, y]) - C[:2] * (1. - k)) / (1. + k)
+            r = None
+            for x0, y0 in ((xt, yt), (x, y)):
+                r = cuadrado_tapa.ajustar(crudo, cal, L, x0, y0, g, z)
+                if r is not None:
+                    break
             if r is None:
                 continue
             m.origen = 'cuadrado'

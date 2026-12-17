@@ -22,8 +22,8 @@ CAJA = (531., 96., 2.)
 
 class Cierre(unittest.TestCase):
     def test_vacia_o_con_caja(self):
-        self.assertTrue(G.vacia(10.5))          # medido el 16/12 19:40 sin caja
-        self.assertFalse(G.vacia(2.5))          # una caja de 50 no deja cerrar más
+        self.assertTrue(G.vacia(8.5))           # 17/12 en la mesa, sin caja
+        self.assertFalse(G.vacia(4.6))          # 17/12 en la mesa, con la caja
         self.assertIsNone(G.vacia(None))
 
     def test_necesita_dos_fotos(self):
@@ -44,7 +44,7 @@ class CamaraMoviendose(unittest.TestCase):
 
 @unittest.skipIf(SESION is None, 'sin la sesión de la visión')
 class Insistir(unittest.TestCase):
-    def correr(self, agarro, centrar=None, sigue=(False,) * 9, **kw):
+    def correr(self, agarro, centrar=None, sigue=(False,) * 9, leer=CAJA, caja=CAJA, **kw):
         """→ (resultado, robot, textos, veces que se cerró la pinza, llamadas a al_salir)."""
         d, dichos, cierres, salio = Path(tempfile.mkdtemp()), [], [], []
         for n in ('perfil.yaml', 'cinta_base.yaml', 'camara_robot.yaml', 'recuadro_cw.yaml'):
@@ -59,7 +59,7 @@ class Insistir(unittest.TestCase):
             return escribir(carpeta, props)
         parches = [mock.patch.dict(M.ROBOT_ACTUAL, {'simulado': False}), mock.patch.object(C, 'FOTO', lambda: np.zeros((480, 640, 3), np.uint8)),
                    mock.patch.object(Z, 'desvio', lambda *a: ((0., 0., 0.), 'fijo')), mock.patch.object(C, 'revisar_piston', lambda *a, **k: ''),
-                   mock.patch.object(C, 'LEER', lambda: (CAJA, 'negro')), mock.patch.object(C, '_agarro', mock.Mock(side_effect=agarro)),
+                   mock.patch.object(C, 'LEER', lambda: (leer, 'negro')), mock.patch.object(C, '_agarro', mock.Mock(side_effect=agarro)),
                    mock.patch.object(C, 'sigue_en_la_cw', mock.Mock(side_effect=sigue)), mock.patch.object(C, '_escribir', anotar)]
         if centrar is not None:
             real, pasos = C.centrar, iter(centrar)
@@ -67,7 +67,7 @@ class Insistir(unittest.TestCase):
         for p in parches:
             p.start()
         try:
-            res = C.retirar(d, d / 'perfil.yaml', CAJA, imprimir=dichos.append, apertura=lambda *a, **k: '', al_salir=lambda: salio.append(1), **kw)
+            res = C.retirar(d, d / 'perfil.yaml', caja, imprimir=dichos.append, apertura=lambda *a, **k: '', al_salir=lambda: salio.append(1), **kw)
         finally:
             for p in parches:
                 p.stop()
@@ -80,6 +80,13 @@ class Insistir(unittest.TestCase):
         self.assertEqual([round(v, 2) for v in r.q], [0.] * 6)
         self.assertTrue(any('Intento 2' in t for t in dichos), dichos)
         self.assertTrue(any('caja agarrada' in t for t in dichos), dichos)
+
+    def test_si_la_caja_no_se_aparto_se_agarra_donde_esta(self):
+        caja = (543.5, 146.1, -4.1)                       # contra el pistón: se intenta apartar, pero la cámara la ve en el mismo sitio
+        res, r, dichos, cierres, _ = self.correr([(True, '')], leer=caja, caja=caja)
+        self.assertEqual(res[0], 'ok', dichos)
+        self.assertTrue(any('se corrió 0 de' in t for t in dichos), dichos)
+        self.assertEqual(cierres, 2)                      # la sujeción de arriba y el agarre: los dos en la caja, no 20 mm al costado
 
     def test_sin_centrar_vuelve_a_medir(self):
         res, _, dichos, cierres, _ = self.correr([(True, '')], centrar=[('fallo', 'NO se baja: la pinza sigue corrida', [])])

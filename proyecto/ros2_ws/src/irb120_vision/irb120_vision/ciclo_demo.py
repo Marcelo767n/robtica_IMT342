@@ -441,6 +441,7 @@ def sigue_en_la_cw(xy, dormir=time.sleep, lecturas=3):
 CENTRADO_VUELTAS = 4
 REINTENTOS = 5               # 17/12 (usuario: «que se reajuste siempre hasta que agarre la caja»): intentos de más por caja
 REINTENTO_MAX_S = 50.        # con PLC: no se empieza otro intento más tarde que esto (un intento tarda ~45 s y el PLC espera 100)
+MIRAR_APARTADA_S = 4.        # lo que se espera a ver dónde quedó la caja tras apartarla del pistón
 REMEDIR_MAX_S = 25.          # lo que se espera a que la cámara vuelva a confirmar la caja entre intentos
 Z_TRAS_AGARRE_MM = 405.      # tras cerrar en el aire la punta queda a ~420: por encima de la caja (385), se puede subir recto
 Y_APARTADA_MM = (128., 122.) # dónde se deja la caja para poder bajar al lado de la cabeza verde. A Y 130 la pinza ya bajó a 50 mm (01:27)
@@ -509,7 +510,25 @@ def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep,
     ok, fila = esperar(carpeta, [ident], dormir, parar)
     if not ok:
         return ('parado' if parar() else 'fallo'), f'al apartar la caja ({fila and fila.get("motivo")})', base
-    return 'ok', '', nuevos
+    # 17/12 (mesa): 3 de 4 veces la caja NO se movió (Y 147,8 → 147,1) y la pinza bajaba igual 20 mm a la izquierda, donde «debía» estar,
+    # y cerraba en el aire. Se mira dónde quedó de verdad; solo si la cámara no la confirma se supone que se movió.
+    pose = None
+    if not M.ROBOT_ACTUAL.get('simulado') and LEER is not None:
+        dormir(0.8)
+        pose = esperar_pose(LEER, estable_s=.6, imprimir=lambda *_: None, dormir=dormir, parar=parar, max_s=MIRAR_APARTADA_S)
+    if pose is None:
+        imprimir('[ciclo] no se pudo ver dónde quedó la caja: se agarra donde debía quedar')
+        return 'ok', '', nuevos
+    x2, y2, yaw2 = pose
+    imprimir(f'[ciclo] la caja quedó en X {x2:.1f} Y {y2:.1f} (se corrió {caja_y - y2:.0f} de {-dy:.0f} mm): se agarra ahí')
+    sin = ['--x', f'{x2:.1f}', '--y', f'{y2:.1f}', '--yaw', f'{yaw2:.1f}', *base[6:8], '--desde-ultima']
+    sujetar, hondas = profundidades(perfil)
+    extra, motivo = _elegir_profundidad(sin, [['--profundidad-mm', f'{v:g}'] for v in (*hondas, *sujetar)], sujetar[0],
+                                        ultima_postura(Path(carpeta) / M.RESULTADOS)[2], carpeta, perfil)
+    if motivo:
+        v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar, z_min=Z_TRAS_AGARRE_MM)
+        return ('fallo' if v else 'reintentar'), f'la caja quedó donde no se puede agarrar ({motivo})', base
+    return 'ok', '', sin + extra
 
 
 def centrar(carpeta, perfil, base, pose, antes, *, imprimir=print, dormir=time.sleep, parar=lambda: False):
