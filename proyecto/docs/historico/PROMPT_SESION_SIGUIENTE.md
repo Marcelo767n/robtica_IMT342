@@ -6,7 +6,7 @@ Copiar y pegar en una sesión nueva de Claude Code abierta en `~/Documentos/robt
 
 Proyecto ABB IRB 120 + celda de cajas (UCB, IMT-342/343). Repo `~/Documentos/robtica_IMT342`, proyecto en `proyecto/`, rama **`vision`**
 (trabajar en el checkout principal, no en ramas `claude/*`; commits sin coautoría de Claude y sin push). Respóndeme en español y corto.
-Antes de nada lee: `proyecto/CLAUDE.md`, la memoria del proyecto (estado-proyecto), `proyecto/docs/PRUEBAS_FINALES_2026-12-16.md` y las
+Antes de nada lee: `proyecto/CLAUDE.md`, la memoria del proyecto (estado-proyecto), `proyecto/docs/historico/PRUEBAS_FINALES_2026-12-16.md` y las
 últimas entradas de `proyecto/ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md` (16/12 00:07–01:35).
 
 Seguridad (no negociable): las contraseñas las escribo yo; Ctrl-C en la PC no detiene el robot (Stop o paro de emergencia); no apagar el

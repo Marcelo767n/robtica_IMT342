@@ -1,7 +1,7 @@
 # Traspaso a Claude en Windows · lado PLC (TIA Portal) de la celda de clasificación de cajas
 
 > **Cómo usar este archivo:** en el PC con Windows y TIA Portal, abre Claude Code en la carpeta del repositorio
-> y pega todo este documento como primer mensaje (o dile «lee `proyecto/docs/TRASPASO_WINDOWS_TIA_PORTAL.md` y
+> y pega todo este documento como primer mensaje (o dile «lee `proyecto/docs/historico/TRASPASO_WINDOWS_TIA_PORTAL.md` y
 > sigue sus instrucciones»). Está escrito para que una sesión nueva, sin memoria de lo anterior, pueda trabajar.
 
 ---
@@ -330,7 +330,7 @@ Para cada caso: resultado esperado, resultado observado, conformidad, y una foto
   ```
   git fetch origin
   git checkout proyectoPLC
-  git checkout origin/proyectoRobot -- proyecto/docs/CELDA_PROFINET.md proyecto/docs/celda_profinet proyecto/docs/TRASPASO_WINDOWS_TIA_PORTAL.md proyecto/plc_s7_1200
+  git checkout origin/proyectoRobot -- proyecto/docs/CELDA_PROFINET.md proyecto/docs/celda_profinet proyecto/docs/historico/TRASPASO_WINDOWS_TIA_PORTAL.md proyecto/plc_s7_1200
   git commit -m "Contrato de la celda y herramientas traídos de proyectoRobot"
   ```
 

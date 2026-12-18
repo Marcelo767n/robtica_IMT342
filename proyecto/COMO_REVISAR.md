@@ -4,6 +4,7 @@ Cuatro pasos, de lo más rápido a lo más profundo. Todas las rutas son relativ
 
 ## 1. Leer el informe
 
+- **Informe final (artículo IEEE, 5 páginas):** [entregables/informe_final/informe_final_robotica.pdf](entregables/informe_final/informe_final_robotica.pdf) (fuente y datos: [informe_final/](informe_final/README.md)).
 - Informe de los Hitos 3/4: [entregables/hito3_4/informe_hito3_4.pdf](entregables/hito3_4/informe_hito3_4.pdf) (fuente: [hito3/informe/informe_hito3.tex](hito3/informe/informe_hito3.tex)).
 - Hitos anteriores: [informe IEEE del Hito 2](entregables/hito2/informe_hito2_ieee.pdf) y [entregables del Hito 1](entregables/hito1/pdf/Guia_Practica_Hito1_IRB120_6_Juntas_CORREGIDA.pdf).
 - Resumen del estado y de las limitaciones: [README.md](README.md) (final) y [docs/CONTEXTO_Y_OBJETIVOS.md](docs/CONTEXTO_Y_OBJETIVOS.md).
@@ -20,6 +21,8 @@ Cuatro pasos, de lo más rápido a lo más profundo. Todas las rutas son relativ
 | Arquitectura | [docs/MAPA_ROS2.md](docs/MAPA_ROS2.md) · [COMO_FUNCIONA.md](docs/conexion_abb/COMO_FUNCIONA.md) |
 
 ## 3. Reproducir sin robot
+
+La celda completa, simulada: `cd ros2_ws && ./brazo.sh celda-ros --ensayo --plc`. Los números del informe final: `make -C informe_final figuras`.
 
 Requisitos: Ubuntu con ROS 2 Jazzy, `~/ros_py312`, `numpy`, `requests`, `customtkinter` y TeX (ver [README.md](README.md#cómo-ejecutar)).
 
@@ -45,4 +48,4 @@ Autoevaluación completa, con brechas honestas por dominio (no es una nota): [hi
 | 4 · Seguridad, reproducibilidad y fallos (20 %) | [checklist_seguridad.md](hito3/docs/checklist_seguridad.md), [checklist_P6_P7.md](hito3/docs/checklist_P6_P7.md), [bitácora](docs/bitacora/README.md), [RESPALDO_Y_RESTAURACION.md](docs/conexion_abb/RESPALDO_Y_RESTAURACION.md) | Mínimo parcial: sin GO firmado |
 | 5 · Defensa individual y documentación (10 %) | [COMO_FUNCIONA.md](docs/conexion_abb/COMO_FUNCIONA.md), [MOVER_DESDE_PC.md](docs/conexion_abb/MOVER_DESDE_PC.md), [CONTEXTO_Y_OBJETIVOS.md](docs/CONTEXTO_Y_OBJETIVOS.md) | Depende de cada integrante; responsables por tarea sin asignar |
 
-Las brechas que el equipo reconoce (GO sin firmar, tolerancias sin aprobar, v5/`MoveL` sin probar en el IRC5, PLC solo simulado, TCP físico sin medir) están detalladas en la autoevaluación y en la sección «Estado y limitaciones» de [README.md](README.md#estado-y-limitaciones).
+Las brechas que el equipo reconoce (GO sin firmar, tolerancias sin aprobar, v5/`MoveL` sin probar en el IRC5, TCP físico sin medir con calibrador) están detalladas en la autoevaluación y en la sección «Estado y limitaciones» de [README.md](README.md#estado-y-limitaciones).

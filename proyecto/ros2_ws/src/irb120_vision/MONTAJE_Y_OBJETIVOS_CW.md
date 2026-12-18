@@ -4,7 +4,7 @@ El primer ensayo cubre cajas detenidas en la zona frente a CW. El flujo es cáma
 
 ## Calibrar con AprilGrid
 
-Imprime [AprilGrid CW para A4](../../../output/pdf/aprilgrid_cw_a4.pdf) al 100 %, mide ambas barras de 100 mm, el lado negro de un marcador y su separación. Fija la hoja sobre un respaldo plano. El patrón tiene 5 × 4 AprilTag 36h11, IDs 0–19, lados negros de 24 mm y separación libre de 8 mm. Cada etiqueta tiene identidad y orden propios. Esto permite usar vistas parciales con varias etiquetas, además de tomas completas. En las fotos de intrínsecos varía el tamaño y la inclinación en los dos ejes y conserva resolución y enfoque. El RMS por vista ayuda a detectar fotos borrosas y problemas de ajuste. [Guía de patrones de Kalibr](https://github.com/ethz-asl/kalibr/wiki/Calibration-targets)
+Imprime [AprilGrid CW para A4](../../../docs/imagenes/aprilgrid_cw_a4.pdf) al 100 %, mide ambas barras de 100 mm, el lado negro de un marcador y su separación. Fija la hoja sobre un respaldo plano. El patrón tiene 5 × 4 AprilTag 36h11, IDs 0–19, lados negros de 24 mm y separación libre de 8 mm. Cada etiqueta tiene identidad y orden propios. Esto permite usar vistas parciales con varias etiquetas, además de tomas completas. En las fotos de intrínsecos varía el tamaño y la inclinación en los dos ejes y conserva resolución y enfoque. El RMS por vista ayuda a detectar fotos borrosas y problemas de ajuste. [Guía de patrones de Kalibr](https://github.com/ethz-asl/kalibr/wiki/Calibration-targets)
 
 Desde `proyecto/ros2_ws`:
 

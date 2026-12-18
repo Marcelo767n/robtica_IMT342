@@ -1,12 +1,14 @@
 # Evidencias fotográficas del equipo ABB
 
-Catálogo revisado el **20 de octubre de 2026**. Se conservan los 14 archivos originales y sus nombres. Las fotos registran el equipo y las pantallas en el momento de la captura; no prueban el estado actual del controlador ni una conexión desde Linux.
+Catálogo revisado el **20 de octubre de 2026**. Se conservan los 14 archivos originales y sus nombres; las fotos de la pinza y la celda se añadieron en diciembre. Las fotos registran el equipo y las pantallas en el momento de la captura; no prueban el estado actual del controlador ni una conexión desde Linux.
 
 | Carpeta | Contenido |
 | --- | --- |
 | `equipo/` | Robot, FlexPendant, gabinete, etiquetas y regulador de tensión. |
 | `flexpendant/` | Opciones instaladas, configuración de red y pantallas del sistema. |
 | `conexiones/` | Vista de conectores y detalle del puerto de servicio. |
+| `pinza/` | Pinza SMC con los dedos impresos, medida con regla (9/12/2026). |
+| `celda/` | Robot, cintas y cámara en la mesa (9/12/2026). |
 
 ## Datos confirmados por lectura de las fotos
 

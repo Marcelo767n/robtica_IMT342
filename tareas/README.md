@@ -1,5 +1,6 @@
-# 📝 Tareas
+# Tareas
 
-En esta carpeta se almacenarán las tareas asignadas durante la materia de **Robótica**.  
-
-Cada archivo corresponderá a una tarea distinta y se documentará en formato Markdown.
+| Carpeta | Contenido |
+|---|---|
+| [`tarea1/`](tarea1/) | Guía, solución en Python (`tarea1.py`) e informe (`tarea_robotica.pdf`) |
+| [`tarea2/`](tarea2/) | Guía de clase, `ejercicio2.py` y `ejercicio3.ipynb` |

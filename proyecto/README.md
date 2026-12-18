@@ -3,35 +3,29 @@
 Modelo cinemático, simulación en ROS 2 y control del brazo **ABB IRB 120** real desde una PC Linux.
 Universidad Católica Boliviana, 2-2026. Equipo: Dayana Andrade, Mirko Ayala y Marcelo Navarro.
 
-> **Estado final (26/11/2026).** El IRB 120 físico se controla desde la PC dentro de **RViz**: el ángulo o la pose
-> pedidos pasan por la cinemática inversa propia (Pieper), se verifican con la FK propia y con el controlador, y se
-> envían por RWS a un servidor RAPID propio (`LabJointRws`); el **gemelo digital** sigue al robot. La FK propia coincide
-> con la pose que informa el IRC5 con un error de posición mediano de 7,5e-8 m. Entre el 16 y el 19/11 se registraron
-> **265 órdenes reales, 264 con llegada confirmada** (error de llegada máximo 0,186° y mediano ≤ 0,010° por sesión). El panel
-> «IRB 120» de RViz ofrece las pestañas «Mover» y «Trayectorias» (trayectorias guardadas, movimientos vistosos,
-> bucle continuo, vista previa y grabación de puntos). La validación del Hito 3 es reproducible sin robot
-> (`python3 -m hito3.validacion`, 34 casos). Limitaciones al final de esta página: sin GO de laboratorio firmado,
-> RAPID v5 sin probar en el IRC5, celda PLC solo simulada.
-> [Cómo revisar](COMO_REVISAR.md) · [Cómo funciona](docs/conexion_abb/COMO_FUNCIONA.md) · [Mapa ROS 2](docs/MAPA_ROS2.md)
+> **Estado (18/12/2026).** El IRB 120 real localiza cajas con una cámara, las toma y las lleva a un recipiente, coordinado con un PLC y
+> con la celda en nodos ROS 2. La cinemática (FK, IK de Pieper, Jacobiano, dinámica) es propia, sin MoveIt.
+> **Empezar por el [informe final](informe_final/informe_final.pdf)** (5 páginas, formato IEEE).
 
-## Celda IMT-343 con visión artificial (avance al 12/12/2026, rama `vision`)
+## Resultados con el robot real
 
-Clasificación de cajas negras y blancas: una cámara PS Eye cenital ve la caja parada en CW, decide el color y calcula
-su pose; el PLC S7-1200 recibe el color por TCP y, si es negra, el IRB 120 la retira con la pinza.
-
-| parte | estado |
+| Qué | Resultado |
 | --- | --- |
-| Detección de color y pose (OpenCV) | Probada con fotos reales: 33/33 imágenes; pose a ≤ 1 mm y 1° en la cámara simulada |
-| Calibración cámara → base | **Medida en la mesa** con el robot como patrón (PnP), reserva 0,50 / 0,82 mm; cadena de matrices homogéneas en [docs/TRANSFORMADAS_CAMARA_BASE.md](docs/TRANSFORMADAS_CAMARA_BASE.md) |
-| Recalibración si se mueve la cámara | 3 ArUco fijos; **probada en la mesa** (1,2 mm frente a la calibración con robot) |
-| Robot guiado por visión | **Probado en la mesa:** la pinza bajó a la altura de agarre entre los dedos sin tocar el cubo, en dos posiciones |
-| Agarre con la caja girada | Corregido y probado en simulación (dedos paralelos a las caras); falta la mesa |
-| Pinza (abrir/cerrar desde el robot) | **No funciona aún:** ninguna salida del robot cambia el aire de la electroválvula |
-| Ciclo completo PLC + visión + robot | Probado en simulación (`brazo sistema`); con el PLC real solo la comunicación (8/12) |
+| Llegada en 990 órdenes (16 y 17/12) | mediana 0,006°, máximo 0,167° en el peor eje |
+| FK propia frente al controlador IRC5 | 7,5e-8 m de mediana (la mayor de las dos posturas) |
+| Calibración cámara–robot | reserva 0,48 mm de media, 0,99 mm máximo |
+| Cajas negras llevadas al recipiente | 7 de 18 leídas, contando la puesta en marcha; mejor serie: 4 seguidas |
+| Tiempo hasta soltar la caja | 54 a 130 s (la guía pedía menos de 8 s de ciclo) |
 
-Arranque: `./brazo.sh sistema` (simulación) o `./brazo.sh sistema --real` — ver
-[docs/SISTEMA_CELDA_VISION.md](docs/SISTEMA_CELDA_VISION.md). Cifras y fechas en
-[ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md](ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md).
+Cómo funciona y cómo se arranca la celda: [docs/CELDA_ROS2.md](docs/CELDA_ROS2.md) · hoja rápida:
+[docs/ARRANQUE_PRESENTACION.md](docs/ARRANQUE_PRESENTACION.md) · cifras por fecha:
+[MEDICIONES_CELDA.md](ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md) · [cómo revisar](COMO_REVISAR.md).
+
+```bash
+cd ros2_ws
+./brazo.sh celda-ros --ensayo --plc      # toda la celda simulada, sin robot, cámara ni PLC
+./brazo.sh tablero --real                # panel web (http://127.0.0.1:8095) para la celda real
+```
 
 ## Qué se hizo en cada hito
 
@@ -40,12 +34,13 @@ Arranque: `./brazo.sh sistema` (simulación) o `./brazo.sh sistema --real` — v
 | **1 · Modelo y simulación** | URDF del IRB 120 con pinza, derivado de los parámetros DH; panel Qt con la pose de RViz frente a la función analítica (ΔE < 1e-6 m) | [`ros2_ws/src/irb120_hito1`](ros2_ws/src/irb120_hito1/README.md) · [docs](docs/hito1/README.md) · [entregables](entregables/hito1/) |
 | **2 · Cinemática y dinámica** | Pipeline en Python puro: Pieper (8 ramas) → validación FK → trayectoria LSPB → Jacobiano y singularidades → dinámica 1R. Notebook, informe IEEE y presentación interactiva | [`hito2/`](hito2/README.md) · [informe](docs/hito2/README.md) · [entregables](entregables/hito2/README.md) |
 | **3 y 4 · Robot real** (unificados por el docente como ECI-3/4) | Lectura RWS del IRC5 y gemelo digital en RViz; validación de la FK propia contra el controlador; control real desde RViz por RWS + módulo RAPID `LabJointRws` (v4 probada en el robot; v5 con una orden por tramo y `MoveL`, instalable pero sin probar); panel de RViz con «Mover» y «Trayectorias»; planificador con elección articular/lineal y reglas del Hito 2 más estrictas; Estudio CustomTkinter (análisis, gráficas, matemática en LaTeX); validación FK/IK/J con niveles de evidencia S0–S3 | [`ros2_ws/src/irb120_conexion`](ros2_ws/src/irb120_conexion/README.md) · [`irb120_control`](ros2_ws/src/irb120_control/README.md) · [`irb120_rviz_panel`](ros2_ws/src/irb120_rviz_panel/README.md) · [`hito3/`](hito3/docs/README.md) · [docs](docs/hitos_3_4/README.md) |
-| Extensión (no integrada) | Celda con PLC Siemens S7-1200 como cliente de órdenes: nodos ROS 2 independientes y fuentes SCL; probada solo con un PLC simulado | [PLC_S7_1200.md](docs/PLC_S7_1200.md) · [`plc_s7_1200/`](plc_s7_1200/README.md) |
+| **Final · Celda con visión** | Calibración cámara–robot, detección y pose de la caja, agarre y descarga autónomos, celda en nodos ROS 2 con el PLC S7-1200 real | [`irb120_vision`](ros2_ws/src/irb120_vision/README.md) · [CELDA_ROS2.md](docs/CELDA_ROS2.md) · [`plc_s7_1200/`](plc_s7_1200/README.md) · [informe](informe_final/README.md) |
 
 ## Entregables
 
 | Hito | Informe | Presentación | Notebook / datos |
 |---|---|---|---|
+| **Final** | [**Informe final IEEE**](entregables/informe_final/informe_final_robotica.pdf) · [fuente](informe_final/README.md) | — | [`informe_final/datos`](informe_final/datos/) |
 | 1 | [Manual PDF](entregables/hito1/pdf/Guia_Practica_Hito1_IRB120_6_Juntas_CORREGIDA.pdf) | [Defensa PPTX](entregables/hito1/presentation/Defensa_Hito1_IRB120_6_Juntas_FINAL.pptx) | [`ros2_ws/src/irb120_hito1`](ros2_ws/src/irb120_hito1/README.md) |
 | 2 | [Informe IEEE](entregables/hito2/informe_hito2_ieee.pdf) · [fuente](docs/hito2/informe_ieee/README.md) | [Presentación interactiva](entregables/hito2/Hito2_en_vivo.html) | [Notebook todo en uno](entregables/hito2/Hito2_IRB120_todo_en_uno.ipynb) · [guía de la entrega](entregables/hito2/README.md) |
 | 3 y 4 | [informe_hito3_4.pdf](entregables/hito3_4/informe_hito3_4.pdf) · [fuente LaTeX](hito3/informe/informe_hito3.tex) | Por preparar (demo en vivo con `brazo sesion`) | Evidencia y validación en [`hito3/`](hito3/docs/README.md) (resultados, manifiestos, 34 casos) |
@@ -97,27 +92,33 @@ Mapa completo de nodos y tópicos: [docs/MAPA_ROS2.md](docs/MAPA_ROS2.md) (image
 proyecto/
 ├── README.md · COMO_REVISAR.md   portada y guía corta para el docente
 ├── model_manifest.yaml           versiones, modelos, evidencias y pendientes (Gate 0)
+├── informe_final/                artículo IEEE final, sus datos y el análisis que los genera
 ├── ros2_ws/                      código ROS 2 y script brazo.sh
 │   └── src/
 │       ├── irb120_hito1/         Hito 1: URDF, mallas, simulación y panel Qt
 │       ├── irb120_hito2/         Hito 2 como nodos ROS (versión secundaria)
 │       ├── irb120_conexion/      lectura RWS, gemelo digital, validación FK
-│       ├── irb120_control/       envío al robot (RWS + RAPID), panel Python, trayectorias, Estudio, PLC, visión
+│       ├── irb120_control/       envío al robot (RWS + RAPID), panel, tablero web, trayectorias, Estudio, PLC
+│       ├── irb120_vision/        cámara, calibración, pose de la caja, agarre y nodos de la celda (celda_ros/)
+│       ├── irb120_celda_msgs/    acción ROS 2 de la celda (Secuencia)
 │       └── irb120_rviz_panel/    panel «IRB 120» dentro de RViz (C++, pestañas Mover y Trayectorias)
 ├── hito2/                        Hito 2: paquete irb120 (cinemática, dinámica), notebooks, presentación
 ├── hito3/                        Hitos 3/4: validación FK/IK/J (validacion/), resultados, datos, manifiestos,
 │                                 pruebas, documentación de evidencia (docs/) e informe (informe/)
-├── plc_s7_1200/                  fuentes SCL/UDT para TIA Portal (extensión, sin compilar)
+├── plc_s7_1200/                  programa del PLC: bloques de TIA Portal, fuentes SCL/UDT y HMI
+├── PARA_USB/                     módulo RAPID listo para cargar con el FlexPendant
 ├── salidas/                      lo que genera la ejecución; trayectorias/ guarda las trayectorias (NN_nombre.json)
 ├── scripts/                      utilidades de diagnóstico y CAD
 ├── docs/                         documentación (índice en docs/README.md)
 │   ├── conexion_abb/             conexión y control del robot real, evidencias
 │   ├── bitacora/                 registro de las sesiones con el robot
+│   ├── celda_profinet/           contrato PLC ↔ PC ↔ robot
 │   ├── hito1/ · hito2/ · hitos_3_4/
+│   ├── historico/                traspasos y planes superados
 │   └── organizacion/             historial de la organización de carpetas (histórico)
-├── entregables/                  lo entregado en cada hito (hito1/, hito2/, hito3_4/)
+├── entregables/                  lo entregado (hito1/, hito2/, hito3_4/, informe_final/)
 ├── material_docente/             guías, rúbricas y criterios publicados por el docente (hito_2, semana 12, semana 14)
-├── fotos/                        fotos del robot, FlexPendant y conexiones
+├── fotos/                        robot, FlexPendant, conexiones, pinza y celda
 ├── referencias/                  bibliografía
 └── archivo/                      versiones anteriores (solo consulta)
 ```
@@ -165,8 +166,9 @@ python3 -m hito3.validacion                # validación FK/IK/J del Hito 3 (des
 
 - **Sin GO/NO-GO firmado.** Ninguna sesión con el robot tiene la firma del responsable del laboratorio; el movimiento en AUTO sin habilitador no cuenta con aceptación escrita. El nivel de evidencia sostenible es S3 técnico por registros, no S3 autorizado ([niveles](hito3/docs/niveles_evidencia.md)).
 - **Tolerancias pendientes de aprobación** por el docente (FK/IK/J); la comparación física cubre sobre todo J1–J3 y quedan 25 muestras FUERA sin explicar.
-- **TCP físico sin medir** (`tcp_verified_on_robot: false`): se usa 150 mm por decisión de diseño.
+- **TCP**: los Hitos 1 a 3 usan 150 mm por decisión de diseño; la celda usa 168 mm hasta las puntas de los dedos (CAD de la pinza). Falta medirlo con calibrador.
 - **RAPID v5 / `MoveL` sin probar en el IRC5**: el módulo se instala, pero su sintaxis no pudo compilarse sin el controlador. Lo probado en el robot es la v4 (`brazo sesion --v4`).
-- **Celda IMT-343**: comunicación PLC ↔ PC probada con el PLC real (8/12); visión, calibración y acercamiento del robot probados en la mesa (12/12); el ciclo completo solo en simulación y la pinza aún no se acciona desde el robot (ver la tabla de la celda arriba).
+- **Celda**: funciona con los equipos reales, pero no de forma fiable todavía (7 de 18). La última corrección (17/12) está sin probar en la mesa, y el soporte de la cámara se mueve.
+- **Error abierto (17/12, 19:14)**: un retiro terminó en `IndexError`; no se reprodujo en simulación con la misma caja.
 - La ruta RWS + RAPID ejecuta una orden a la vez; no es control en tiempo real. EGM y `ros2_control` no se probaron.
 - Los registros `jsonl` de las sesiones no están versionados; las bitácoras del 18 y 19/11 se reconstruyeron de ellos.

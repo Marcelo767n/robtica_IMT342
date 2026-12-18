@@ -188,7 +188,7 @@ Con PLC real: poner la IP de la PC en `IpPC`; abrir el puerto 2000 TCP en el fir
 
 ## Celda de clasificación (proyecto final IMT-343)
 
-- Traspaso para trabajar en Windows con TIA Portal: [`../docs/TRASPASO_WINDOWS_TIA_PORTAL.md`](../docs/TRASPASO_WINDOWS_TIA_PORTAL.md)
+- Traspaso para trabajar en Windows con TIA Portal: [`../docs/TRASPASO_WINDOWS_TIA_PORTAL.md`](../docs/historico/TRASPASO_WINDOWS_TIA_PORTAL.md)
 - Diagnóstico TCP de la mesa para Ubuntu: [`herramientas/recibir_plc.py`](herramientas/recibir_plc.py)
 - Emulador de respuestas del robot para pruebas de secuencia: `herramientas/pc_robot_simulado.py`
 - Los archivos `FB_IRB120_PC.scl`, `UDT_IRB120_*.udt` y `OB1_ejemplo.scl` son del diseño TCP anterior (otro telegrama).

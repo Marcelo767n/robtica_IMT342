@@ -1,48 +1,26 @@
-# 📘 Robótica
+# Robótica · IMT-342
 
-Este repositorio contiene todo el material de la materia de **Robótica**, organizado en carpetas para clases, tareas y proyecto final.
+Universidad Católica Boliviana «San Pablo», Tarija · Semestre II-2026
+Equipo: Dayana Andrade, Mirko Ayala y Marcelo Navarro
 
----
+## Proyecto: celda robótica con ABB IRB 120 guiado por visión
 
-## 📂 Estructura de Carpetas
-├── clases
-│   └── (aquí irán los apuntes y materiales de cada clase)
-├── tareas
-│   └── (aquí se guardarán las tareas asignadas)
-└── proyecto
-└── (aquí estará todo lo relacionado con el proyecto final)
+Un ABB IRB 120 real localiza cajas con una cámara, calcula cómo tomarlas con cinemática propia y las lleva a un recipiente. La celda corre en
+ROS 2 y se coordina con un PLC S7-1200.
 
----
+![Celda: robot, cámara cenital y vista de la cámara durante un agarre](proyecto/informe_final/figuras/celda.jpg)
 
-## 📚 Clases
+| Para… | Abrir |
+|---|---|
+| Leer el informe final (artículo IEEE, 5 páginas) | [informe_final_robotica.pdf](proyecto/entregables/informe_final/informe_final_robotica.pdf) |
+| Conocer el proyecto y ejecutarlo | [proyecto/README.md](proyecto/README.md) |
+| Revisarlo paso a paso (docente) | [proyecto/COMO_REVISAR.md](proyecto/COMO_REVISAR.md) |
+| Ver todo lo entregado por hito | [proyecto/entregables/](proyecto/entregables/README.md) |
 
-La carpeta `clases` contendrá los apuntes y materiales de cada sesión.
+## Carpetas
 
----
-
-## 📝 Tareas
-
-La carpeta `tareas` almacenará las tareas realizadas durante el curso.
-
----
-
-## 🚀 Proyecto Final
-
-La carpeta [`proyecto`](proyecto/README.md) contiene el proyecto integrador: **control del brazo ABB IRB 120 real
-desde ROS 2** (Hitos 1 a 4), con su código, documentación, evidencias y entregables.
-
-- Portada y estado final: [proyecto/README.md](proyecto/README.md)
-- Guía para revisar: [proyecto/COMO_REVISAR.md](proyecto/COMO_REVISAR.md)
-- Informe final de los Hitos 3 y 4: [proyecto/entregables/hito3_4/informe_hito3_4.pdf](proyecto/entregables/hito3_4/informe_hito3_4.pdf)
-- Guía del proyecto final del docente: [proyecto/material_docente/Guia_PFI.pdf](proyecto/material_docente/Guia_PFI.pdf)
-
-Para ejecutarlo: `cd proyecto/ros2_ws && ./brazo.sh ayuda` (o el atajo `brazo`, desde cualquier carpeta).
-El historial del proyecto se importó del repositorio anterior `robotica-IMT342` (carpeta `2-2026/IMT342/equipo/proyecto`).
-
----
-
-## ✅ Objetivo del Repositorio
-
-Este repositorio servirá como **bitácora digital** para organizar y dar seguimiento a todo el contenido de la materia de Robótica.  
-Cada clase, tarea y proyecto quedará documentado de manera clara y accesible.
-
+```text
+├── proyecto/   proyecto final: código, hitos, informes y documentación
+├── clases/     diapositivas y guías del curso
+└── tareas/     tareas resueltas
+```

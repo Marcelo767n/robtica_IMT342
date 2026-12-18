@@ -2,6 +2,16 @@
 
 Índice por propósito. Los enlaces son relativos a esta carpeta. Portada del proyecto: [../README.md](../README.md); guía para el docente: [../COMO_REVISAR.md](../COMO_REVISAR.md). Los documentos marcados **histórico** se conservan como registro y quedaron superados por los vigentes.
 
+## 0. Empezar aquí
+
+| Documento | Contenido |
+|---|---|
+| [Informe final](../informe_final/README.md) | Artículo IEEE del proyecto, con sus datos y figuras |
+| [CELDA_ROS2.md](CELDA_ROS2.md) | Celda vigente: nodos ROS 2, pasos de una caja, velocidades y cámara que se mueve |
+| [ARRANQUE_PRESENTACION.md](ARRANQUE_PRESENTACION.md) | Hoja de arranque de la celda real |
+| [TRANSFORMADAS_CAMARA_BASE.md](TRANSFORMADAS_CAMARA_BASE.md) | Calibración y cadena cámara → base → caja → TCP |
+| [CELDA_PROFINET.md](CELDA_PROFINET.md) · [celda_profinet/](celda_profinet/README.md) | Contrato PLC ↔ PC ↔ robot |
+
 ## 1. Operar el robot
 
 | Documento | Contenido |
@@ -20,7 +30,7 @@
 | [conexion_abb/COMO_FUNCIONA.md](conexion_abb/COMO_FUNCIONA.md) | Arquitectura PC a IRC5 (RWS, RAPID, RViz), protocolos y fallos corregidos |
 | [MAPA_ROS2.md](MAPA_ROS2.md) · [grafo_ros2.svg](grafo_ros2.svg) | Mapa de nodos y tópicos ROS 2 (`brazo nodos` lo muestra en vivo) |
 | [ARQUITECTURA_TRAYECTORIAS.md](ARQUITECTURA_TRAYECTORIAS.md) | Planificador, reglas de seguridad (tolerancias), Estudio CustomTkinter y entrada de visión |
-| [PLC_S7_1200.md](PLC_S7_1200.md) | **Extensión simulada**: contrato de telegramas y nodos de la celda con PLC S7-1200 (no integrada con el PLC real). Fuentes SCL: [../plc_s7_1200/README.md](../plc_s7_1200/README.md) |
+| [PLC_S7_1200.md](PLC_S7_1200.md) | Primer contrato de telegramas con el S7-1200 (noviembre, simulado). El vigente es [CELDA_PROFINET.md](CELDA_PROFINET.md). Fuentes SCL: [../plc_s7_1200/README.md](../plc_s7_1200/README.md) |
 | [conexion_abb/README.md](conexion_abb/README.md) | Decisión de conexión y preparación |
 | [conexion_abb/GUIA_PUENTE_ROS2.md](conexion_abb/GUIA_PUENTE_ROS2.md) | Guía del puente ROS 2 |
 | [conexion_abb/PREPARAR_EGM_FISICO.md](conexion_abb/PREPARAR_EGM_FISICO.md) | Preparación del control EGM (no probado; la ruta vigente es RWS + RAPID) |
@@ -60,4 +70,5 @@
 | [hitos_3_4/CONTEXTO_REVISADO_2026-10-30.md](hitos_3_4/CONTEXTO_REVISADO_2026-10-30.md) | Contexto verificado al 30/10 |
 | [hito2/evaluacion_hito2_2026-10-20.md](hito2/evaluacion_hito2_2026-10-20.md), [verificacion_correcciones_hito2_2026-10-20.md](hito2/verificacion_correcciones_hito2_2026-10-20.md) y `hito2/revision_2026-10-20/` | Revisiones del Hito 2 anteriores a las correcciones |
 | [organizacion/README.md](organizacion/README.md) | Historial de la reorganización de carpetas del 20/10 |
+| [historico/README.md](historico/README.md) | Traspasos y planes de la celda (diciembre), superados |
 | `conexion_abb/fuentes/`, [`../archivo/`](../archivo/) | Copias de documentación de terceros y versiones anteriores (solo consulta) |

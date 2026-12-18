@@ -30,7 +30,7 @@ Las rutas de esta tabla parten de `ros2_ws/src/irb120_vision`.
 - [camara.py](irb120_vision/camara.py) maneja la captura V4L2. [mesa.omnivision.ejemplo.yaml](config/mesa.omnivision.ejemplo.yaml) es el perfil de ejemplo de la cámara conectada, y [mesa.ejemplo.yaml](config/mesa.ejemplo.yaml) es la plantilla genérica. Ambos se copian a una carpeta de sesión para ajustarlos con el fondo, la región de interés y los umbrales del puesto.
 - [segmentacion.py](irb120_vision/segmentacion.py) y [fotometria.py](irb120_vision/fotometria.py) contienen la segmentación clásica y la clasificación de color. [vision_demo.yaml](config/vision_demo.yaml) y [fixtures/demo](fixtures/demo/) contienen la demostración sintética.
 - [banco_calibracion.py](irb120_vision/banco_calibracion.py), [intrinsecos.py](irb120_vision/intrinsecos.py) y [calibracion.py](irb120_vision/calibracion.py) implementan la calibración óptica, la estimación cámara–base y la conversión geométrica. Las referencias se registran con [referencias_aprilgrid.csv](config/referencias_aprilgrid.csv) o [correspondencias_rgb.csv](config/correspondencias_rgb.csv).
-- La [guía de calibración](CALIBRACION_CAMARA_BASE.md), la [guía de montaje y objetivos](MONTAJE_Y_OBJETIVOS_CW.md) y el [AprilGrid imprimible](../../../output/pdf/aprilgrid_cw_a4.pdf) están preparados para la toma de datos en el laboratorio.
+- La [guía de calibración](CALIBRACION_CAMARA_BASE.md), la [guía de montaje y objetivos](MONTAJE_Y_OBJETIVOS_CW.md) y el [AprilGrid imprimible](../../../docs/imagenes/aprilgrid_cw_a4.pdf) están preparados para la toma de datos en el laboratorio.
 
 ## Verificación realizada
 

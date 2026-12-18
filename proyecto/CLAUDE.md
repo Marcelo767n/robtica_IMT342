@@ -1,5 +1,7 @@
 # Proyecto ABB IRB 120 · IMT-342 — instrucciones para Claude
 
+> 18/12: todo vive en `main`. Informe final en `informe_final/`; traspasos y planes viejos en `docs/historico/`; fotos de la pinza y la celda en `fotos/`.
+
 Proyecto de curso (UCB, 2-2026): control del ABB IRB 120 real desde ROS 2 Jazzy. Equipo: Dayana Andrade, Mirko Ayala
 y Marcelo Navarro. Estado y entregables: [README.md](README.md); contexto detallado:
 [docs/CONTEXTO_Y_OBJETIVOS.md](docs/CONTEXTO_Y_OBJETIVOS.md); guía para el docente: [COMO_REVISAR.md](COMO_REVISAR.md).
@@ -59,7 +61,7 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
 - **La celda corre en nodos ROS 2** (02:35): [docs/CELDA_ROS2.md](docs/CELDA_ROS2.md). `./brazo.sh celda-ros --plc` o INICIAR en
   `./brazo.sh tablero --real` (ya sin `--sin-ros`). Probada solo en simulación. `presentacion` queda como respaldo.
 
-- Traspaso: [docs/TRASPASO_2026-12-16.md](docs/TRASPASO_2026-12-16.md). Uso: [docs/PRESENTACION_2026-12-16.md](docs/PRESENTACION_2026-12-16.md).
+- Traspaso: [docs/historico/TRASPASO_2026-12-16.md](docs/historico/TRASPASO_2026-12-16.md). Uso: [docs/historico/PRESENTACION_2026-12-16.md](docs/historico/PRESENTACION_2026-12-16.md).
 - **Decisión del usuario (16/12): la celda corre automática, sin «si»**, con una sola confirmación al iniciar (botón INICIAR del
   tablero o `./brazo.sh presentacion`). Las comprobaciones de la cola siguen y cualquier fallo detiene el ciclo.
 - Primer ciclo real con cámara hecho el 15/12 (con «si»). El modo automático, la ruta al recipiente con la muñeca quieta y la
@@ -68,7 +70,7 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
 ## Estado al 15 de diciembre de 2026
 
 - **Próxima sesión: probar el brazo con la cámara.** Guion, qué está probado y dónde está cada cosa:
-  [docs/PROMPT_NUEVA_SESION_BRAZO.md](docs/PROMPT_NUEVA_SESION_BRAZO.md). El robot aún no agarró nunca el cubo.
+  [docs/historico/PROMPT_NUEVA_SESION_BRAZO.md](docs/historico/PROMPT_NUEVA_SESION_BRAZO.md). El robot aún no agarró nunca el cubo.
 - **Bloqueo del robot (13/12) sin confirmar que esté resuelto:** cuentarrevoluciones mal contados. Primero
   `./brazo.sh diagnostico-irc5` (solo lectura), marcas de los 6 ejes a la vista y verificación en alto con `--solo-aprox`.
 - **Mejoras del 15/12, solo probadas en simulación:** verificación y agarre con la misma inclinación, `--devolver` (la caja vuelve a su
@@ -95,7 +97,7 @@ Sin robot, la sesión completa se prueba con `brazo sesion --simulado`.
 ## Estado al 12 de diciembre de 2026: visión + robot probados en la mesa; sistema final listo en simulación
 
 Rama: **`vision`** (no fusionada; sin push). Prompt listo para una sesión nueva centrada en el brazo:
-[docs/PROMPT_NUEVA_SESION_BRAZO.md](docs/PROMPT_NUEVA_SESION_BRAZO.md). Leer primero, en este orden:
+[docs/historico/PROMPT_NUEVA_SESION_BRAZO.md](docs/historico/PROMPT_NUEVA_SESION_BRAZO.md). Leer primero, en este orden:
 [docs/SISTEMA_CELDA_VISION.md](docs/SISTEMA_CELDA_VISION.md) (cómo se arranca todo),
 [docs/TRANSFORMADAS_CAMARA_BASE.md](docs/TRANSFORMADAS_CAMARA_BASE.md) (calibración y cadena cámara → base → caja →
 TCP → IK, con números) y la bitácora con cifras
@@ -132,7 +134,7 @@ TCP → IK, con números) y la bitácora con cifras
 - **PENDIENTE (mesa real; la pinza quedó RESUELTA el 13/12: es DO7):** la pinza no abre ni cierra desde el robot (DO0–DO15 de la d652 escritas sin efecto en el
   aire, pero solo se leyó el valor LÓGICO). Un documento compartido dice que es **DO7**: primero
   `brazo pinza diagnostico --senal DO7 --red DeviceNet --dispositivo d652` (valor físico y estado de la unidad); ver
-  [compartidos/REVISION_Integracion_ABB_TIA_Vision.md](compartidos/REVISION_Integracion_ABB_TIA_Vision.md); postura `dejar` y zona prohibida; 4.º ArUco donde el
+  [docs/celda_profinet/REVISION_Integracion_ABB_TIA_Vision.md](docs/celda_profinet/REVISION_Integracion_ABB_TIA_Vision.md); postura `dejar` y zona prohibida; 4.º ArUco donde el
   brazo no tape (hoy tapa el ID 3 sobre la caja); probar el agarre girado nuevo; PLC con el programa real; segunda
   cámara frontal en CW (recomendada); `t_retiro` del PLC.
 - Reglas: una coordenada de visión nunca mueve el robot sola; con robot real cada movimiento o secuencia lleva el «si» del

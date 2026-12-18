@@ -14,7 +14,7 @@ Las cifras dicen de dónde salen: *medido* (instrumento y quién), *leído de fo
 - Negro: el robot lo recoge y, al terminar, se avisa al PLC. Blanco: se avisa al PLC.
 - Lo que importa: el color, las coordenadas en `base_link` y cómo puede agarrarlo la pinza.
 - **Todas las posiciones salen de la cámara calibrada.** El escaneo 3D del iPhone
-  (`proyecto/scaneo/`) queda solo como referencia visual.
+  (`proyecto/archivo/escaneo_3d/`) queda solo como referencia visual.
 
 ### Cámara
 
@@ -237,7 +237,7 @@ dibujar el recuadro si se mueve. Sin probar en vivo con la PS Eye (el 11/12 no e
 4. `brazo sesion --simulado` y `brazo vision cw --perfil F.yaml --rviz --simulado`: comprobar en RViz.
 5. Con el robot real: solo con el sí del usuario en el momento, el docente presente y la zona libre.
 
-### Pinza del equipo (CAD `proyecto/scaneo/Gripper.rar`, 11/12)
+### Pinza del equipo (CAD `proyecto/archivo/escaneo_3d/Gripper.rar`, 11/12)
 
 - Piezas y posiciones extraídas de los archivos de SolidWorks: acople de 8 lóbulos (Ø 72 mm), soporte en
   U, SMC MHZ2-20S (50 × 27,6 × 62,3 mm), dedos y garras (24 × 89 × 20 mm). Malla en
@@ -560,7 +560,7 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   quedan como respaldo de la secuencia del PLC.
 - **16/12, botón INICIAR del tablero** (vista Control): verifica IP, pings IRC5/PLC, cámara, RAM, procesos, RWS (módulo v4, AUTO, motores,
   RAPID) y la casilla del operador; lanza el servicio `presentacion` con la contraseña por stdin (no se guarda). Probado sin robot ni
-  cámara: no deja iniciar y explica cada punto. Traspaso: `docs/TRASPASO_2026-12-16.md` (incluye el plan LSPB por EGM).
+  cámara: no deja iniciar y explica cada punto. Traspaso: `docs/historico/TRASPASO_2026-12-16.md` (incluye el plan LSPB por EGM).
 - **16/12 (sin robot ni PLC): celda con PLC** (decisión del usuario: el PLC avisa «caja detenida» y recién entonces actúa el robot).
   `puente_plc.py`: servidor TCP 2000 con el telegrama de 4 B del 8/12 (reusa `plc.transporte` y `celda_profinet.telegrama`), color de
   la vista CW (negra solo con pose confirmada y agarre posible; sin decisión en 10 s → no segura) y retiro con `ciclo_demo.retirar`.
@@ -569,7 +569,7 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **16/12, cuadre con `proyectoPLC`:** ninguna rama (local ni GitHub) tiene commits del PLC que no estén en `vision`. Proyecto TIA vigente:
   `comunicacion_SIM_2026-12-08/comunicacion_SIM.ap20`. `DB_Receta`: T_Vigilancia 10 s (solo cintas), T_Robot 15 s (el puente contesta
   < 10 s), **T_Retiro 60 s: no alcanza** → 300000 ms en Ajustes. Retiro acortado: bajada al agarre de a 10 mm y recipiente de a 20 mm
-  (37 movimientos por caja, antes ~60); el puente registra cuánto tarda cada retiro. Plan de pruebas: `docs/PRUEBAS_FINALES_2026-12-16.md`.
+  (37 movimientos por caja, antes ~60); el puente registra cuánto tarda cada retiro. Plan de pruebas: `docs/historico/PRUEBAS_FINALES_2026-12-16.md`.
 - **16/12, primera prueba con el PLC real conectado (sin mover el robot):** enlace TCP ACTIVO al primer intento; 13 cajas leídas
   (blancas y no seguras) con respuesta y acuse correctos. Pero el PLC estaba en **MODO CÍCLICO** (`PLC_ModoCiclico = 1`: el robot no
   retira nunca, CX/CW devuelven la caja) y RAPID corría **otro programa** (`ServidorAutomatico`) mientras el puente daba `RB_Listo = 1`.
@@ -704,7 +704,7 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   pistón, a 30 mm (pasa por encima). El recipiente (X 143 · Y −494) sigue en las coordenadas de ayer: mirar dónde suelta.
 - **16/12 ~01:30, AGARRE REAL con la cámara nueva** (ajuste con flechas, corrección x −18 · y −17, profundidad 50, guardado): agarró la caja
   pero solo de la esquina; el operador alineó a ojo porque en el ajuste no se puede bajar más que a 25 mm sobre la tapa. Lento. Con varias cajas
-  del mismo tamaño la visión dice «fuera de rango» (sin diagnosticar). Siguiente sesión: `docs/PROMPT_SESION_SIGUIENTE.md`.
+  del mismo tamaño la visión dice «fuera de rango» (sin diagnosticar). Siguiente sesión: `docs/historico/PROMPT_SESION_SIGUIENTE.md`.
 - **16/12 01:45–02:35 (sin mover el robot; fotos de la mesa):** calibración rehecha con las 27 fotos de las 00:34. `puntas_pinza.py`: punta = extremo a lo
   largo de cada dedo, las dos por separado. 46 de 52 puntas, ajuste 1,02 mm, reserva 1,22 mm (máx. 3,16), f 515,5, cámara en (559, 205, 776). La caja real
   de la cinta mide 50,8 × 50,1 mm, bordes a 0,56 px (antes 47 × 43). «Fuera de medida» era esa calibración; además el área mínima (3979 px) rozaba la de la

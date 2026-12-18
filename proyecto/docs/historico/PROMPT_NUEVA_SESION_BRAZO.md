@@ -13,7 +13,7 @@ OBJETIVO DE HOY: que el robot real agarre el cubo negro guiado por la cámara y 
 
 LEE PRIMERO, y nada más hasta que lo necesites:
 1. proyecto/CLAUDE.md: «Estado al 15 de diciembre» y «Seguridad con el robot real».
-2. proyecto/docs/PROMPT_NUEVA_SESION_BRAZO.md: las tablas de abajo (dónde está cada cosa, qué está probado y qué no).
+2. proyecto/docs/historico/PROMPT_NUEVA_SESION_BRAZO.md: las tablas de abajo (dónde está cada cosa, qué está probado y qué no).
 3. proyecto/ros2_ws/src/irb120_vision/MEDICIONES_CELDA.md: solo la sección «13 de diciembre».
 Después `git status` y `git branch --show-current` (debe ser `vision`).
 
