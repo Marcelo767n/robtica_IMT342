@@ -116,15 +116,14 @@ class Insistir(unittest.TestCase):
         self.assertTrue(any('Intento 2' in t for t in dichos), dichos)
         self.assertTrue(any('caja agarrada' in t for t in dichos), dichos)
 
-    @mock.patch.object(C, 'APARTAR', True)
     def test_si_la_caja_no_se_aparto_se_agarra_donde_esta(self):
         caja = (543.5, 146.1, -4.1)                       # contra el pistón: se intenta apartar, pero la cámara la ve en el mismo sitio
         res, r, dichos, cierres, _ = self.correr([(True, '')], leer=caja, caja=caja)
         self.assertEqual(res[0], 'ok', dichos)
         self.assertTrue(any('se corrió 0 de' in t for t in dichos), dichos)
-        self.assertEqual(cierres, 2)                      # la sujeción de arriba y el agarre: los dos en la caja, no 20 mm al costado
+        self.assertEqual(cierres, 3)                      # dos veces intenta apartarla y, como sigue ahí, se la lleva de arriba
+        self.assertTrue(any('se puede caer' in t for t in dichos), dichos)
 
-    @mock.patch.object(C, 'APARTAR', True)
     def test_si_no_ve_donde_quedo_no_baja_a_ciegas(self):
         """18/12 10:16: se agarraba «donde debía quedar» y un dedo cayó sobre la caja."""
         caja = (543.5, 146.1, -4.1)
@@ -135,7 +134,6 @@ class Insistir(unittest.TestCase):
         self.assertEqual(cierres, 1)                      # solo la sujeción de arriba
         self.assertEqual([round(v, 2) for v in r.q], [0.] * 6)
 
-    @mock.patch.object(C, 'APARTAR', True)
     def test_alza_la_caja_antes_de_correrla(self):
         """18/12: arrastrándola se inclinaba y volvía a su sitio. Se corre con la pinza ALZAR_MM más arriba y se suelta a la altura del agarre."""
         plan = {}
@@ -150,6 +148,7 @@ class Insistir(unittest.TestCase):
         self.assertAlmostEqual(con[-1][2], antes[2], delta=.6)
         self.assertTrue(all(p[2] > antes[2] + C.ALZAR_MM - 1. for p in con if 2. < antes[1] - p[1] < 14.))
 
+    @mock.patch.object(C, 'APARTAR', False)
     def test_contra_el_piston_directo_y_reintenta(self):
         """18/12: sin apartar: se levanta de una; si se suelta, vuelve a cero, mide y lo intenta otra vez."""
         caja = (536.6, 152.6, 4.6)
@@ -157,6 +156,18 @@ class Insistir(unittest.TestCase):
         self.assertEqual(res[0], 'ok', dichos)
         self.assertEqual((cierres, salio), (2, 1))
         self.assertFalse(any('se corre' in t for t in dichos), dichos)
+
+    def test_apartada_se_agarra_honda(self):
+        """18/12: la cámara la ve lejos del pistón: el agarre que se la lleva es el hondo, no el de arriba."""
+        caja, pedidos = (536.6, 152.6, 4.6), []
+        real = C.generar
+        with mock.patch.object(C, 'generar', lambda a: pedidos.append(list(a)) or real(a)):
+            res, r, dichos, cierres, _ = self.correr([(True, '')], leer=(536.6, 128., 4.6), caja=caja)
+        self.assertEqual(res[0], 'ok', dichos)
+        self.assertEqual(cierres, 2)
+        ult = pedidos[-1]
+        self.assertGreaterEqual(float(ult[ult.index('--profundidad-mm') + 1]), 47.)
+        self.assertAlmostEqual(float(ult[ult.index('--y') + 1]), 128., delta=.1)
 
     def test_sin_centrar_vuelve_a_medir(self):
         res, _, dichos, cierres, _ = self.correr([(True, '')], centrar=[('fallo', 'NO se baja: la pinza sigue corrida', [])])

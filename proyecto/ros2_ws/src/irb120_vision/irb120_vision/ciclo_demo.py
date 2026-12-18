@@ -442,10 +442,14 @@ def sigue_en_la_cw(xy, dormir=time.sleep, lecturas=3):
 CENTRADO_VUELTAS = 4
 REINTENTOS = 5               # 17/12 (usuario: «que se reajuste siempre hasta que agarre la caja»): intentos de más por caja
 REINTENTO_MAX_S = 50.        # con PLC: no se empieza otro intento más tarde que esto (un intento tarda ~45 s y el PLC espera 100)
-# 18/12 (mesa, con video): apartarla del pistón no la movió (0 de 25, -3 de 15 mm) y gasta ~20 s; a la misma altura, levantarla directo sí la sacó
-# (10:56). Sin apartar queda tiempo para un segundo intento antes de que el PLC deje de esperar
-APARTAR = False
-ALZAR_MM = 12.               # 18/12 (video de la mesa, 10:15:46): tirando de la tapa la caja se INCLINA, no desliza; se alza un poco y se apoya
+# 18/12 (mesa, con video): contra el pistón solo se puede tomar a 37 mm (el dedo pasa 2 mm sobre la cabeza verde) y así la caja se cae en el
+# viaje. Se levanta, se apoya lejos del pistón y se toma honda. Arrastrada se inclina; alzada 12 mm, despacio y recién cerrada la pinza, se
+# soltaba; alzada 46 mm a velocidad normal unos 2,5 s después de cerrar, salió (10:56): se hace así
+APARTAR = True
+APARTAR_VECES = 2            # si la caja sigue junto al pistón se prueba otra vez antes de llevársela tomada de arriba
+APARTAR_OTRA_MAX_S = 52.     # ... solo si van menos segundos que estos (otra vuelta son ~20 y el PLC espera 100)
+APRETAR_S = 2.5              # cerrada la pinza, lo que se espera antes de alzar: la presión sube después de tocar la caja
+ALZAR_MM = 40.
 MIRAR_APARTADA_S = 4.        # lo que se espera a ver dónde quedó la caja tras apartarla del pistón
 REMEDIR_MAX_S = 25.          # lo que se espera a que la cámara vuelva a confirmar la caja entre intentos
 Z_TRAS_AGARRE_MM = 405.      # tras cerrar en el aire la punta queda a ~420: por encima de la caja (385), se puede subir recto
@@ -475,7 +479,7 @@ def plan_apartar(args, q_alto, caja_y, perfil, carpeta):
     previsto = _agarre_desde(arriba, q_alto, carpeta)
     corte = next(i for i, p in enumerate(previsto) if p['id'].endswith('_cerrar'))
     baja = [s for p in previsto[:corte] for s in p['secuencia'] if 'q' in s]
-    cerrar = previsto[corte]['secuencia'][0]
+    cerrar = {**previsto[corte]['secuencia'][0], 'pausa_s': APRETAR_S}
     abrir = {'pinza': {'senal': cerrar['pinza']['senal'], 'valor': 1 - cerrar['pinza']['valor']}, 'pausa_s': 1.}
     for y_meta, prof in [(y_m, p) for p in hondas for y_m in Y_APARTADA_MM]:
         dy = y_meta - caja_y
@@ -494,7 +498,7 @@ def plan_apartar(args, q_alto, caja_y, perfil, carpeta):
             motivo = str(exc)
             continue
         sec = [{'q': s['q'], **({'lento': True} if i else {})} for i, s in enumerate(baja)] + [cerrar] \
-            + [{'q': q, 'lento': True} for q in (*alza, *arrastre, *apoya)] + [abrir] + [{'q': q} for q in sube]
+            + [{'q': q} for q in (*alza, *arrastre)] + [{'q': q, 'lento': True} for q in apoya] + [abrir] + [{'q': q} for q in sube]
         sec = aligerar(q_alto, sec, *TOL_CERCA)
         motivo = _zonas([{'secuencia': sec}], q_alto, perfil) or _zonas(cerca, sube[-1], perfil) or _varilla(cerca)
         if not motivo:
@@ -527,7 +531,7 @@ def donde_quedo(x, y, *, dormir=time.sleep, parar=lambda: False, max_s=None, n=8
     return None
 
 
-def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep, parar=lambda: False):
+def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep, parar=lambda: False, van=lambda: 0., vez=1):
     """Ejecuta plan_apartar. → ('ok', detalle, argumentos nuevos) o ('fallo' | 'parado', detalle, base). Si no hay plan, sigue como antes."""
     from irb120_vision.proponer_retiro import ultima_postura
     q = ultima_postura(Path(carpeta) / M.RESULTADOS)[2]
@@ -538,7 +542,7 @@ def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep,
     sec, _, nuevos, dy = plan
     z = min(M.fk_punta(s['q'], PUNTA_MM)[0][2] for s in sec if 'q' in s)
     ident = f'apartar{datetime.now().strftime("%H%M%S%f")[:8]}_caja'
-    imprimir(f'[ciclo] caja contra el pistón: se sujeta arriba, se corre {-dy:.0f} mm, y se agarra {nuevos[-1]} mm bajo la tapa')
+    imprimir(f'[ciclo] caja contra el pistón: se alza, se apoya {-dy:.0f} mm más lejos, y se agarra {nuevos[-1]} mm bajo la tapa')
     _escribir(carpeta, [{'id': ident, 'z_min': int(z) - 3, 'partida': list(q), 'nota': 'APARTAR la caja del pistón', 'secuencia': sec}])
     ok, fila = esperar(carpeta, [ident], dormir, parar)
     if not ok:
@@ -560,6 +564,10 @@ def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep,
     sujetar, hondas = profundidades(perfil)
     extra, motivo = _elegir_profundidad(sin, [['--profundidad-mm', f'{v:g}'] for v in (*hondas, *sujetar)], sujetar[0],
                                         ultima_postura(Path(carpeta) / M.RESULTADOS)[2], carpeta, perfil)
+    if not motivo and float(extra[1]) <= sujetar[0]:                       # sigue donde solo se puede tomar de arriba
+        if vez < APARTAR_VECES and van() < APARTAR_OTRA_MAX_S:
+            return apartar(carpeta, perfil, sin + extra, float(y2), imprimir=imprimir, dormir=dormir, parar=parar, van=van, vez=vez + 1)
+        imprimir('[ciclo] AVISO: sigue junto al pistón: se la lleva tomada de arriba (se puede caer)')
     if motivo:
         v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar, z_min=Z_TRAS_AGARRE_MM)
         return ('fallo' if v else 'reintentar'), f'la caja quedó donde no se puede agarrar ({motivo})', base
@@ -826,7 +834,7 @@ def _intento(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=
         return ('reintentar' if abre and not v else 'fallo'), f'NO se baja: {motivo}. ' + ('El brazo volvió a cero' if not v else f'El brazo queda en alto: {v}')
     base = sin + extra
     if APARTAR and extra[1:] and float(extra[1]) <= sujetar[0]:
-        r, detalle, base = apartar(carpeta, perfil, base, float(y), imprimir=imprimir, dormir=dormir, parar=parar)
+        r, detalle, base = apartar(carpeta, perfil, base, float(y), imprimir=imprimir, dormir=dormir, parar=parar, van=lambda: time.monotonic() - t0)
         if r != 'ok':
             return r, detalle
     try:
