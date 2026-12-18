@@ -15,7 +15,8 @@ VARILLA_A_MM = (464., -220.)
 VARILLA_B_MM = (470., 185.)
 VARILLA_Z_ESTIMADA_MM = 328.   # 15/12 (tarde): 33 sobre la cinta; la cinta pasó de 255 a 295 (tapa medida por la cámara a 385)
 HOLGURA_MIN_MM = 5.
-HOLGURA_CICLO_MM = 10.       # 16/12 (usuario: «la segunda, un centímetro más»): a 57 mm bajo la tapa la pinza pasa a 11–17 mm de la varilla
+# 18/12 19:05: error de torque al bajar con 12,7 mm calculados y la base de los dedos justo sobre la varilla: de 10 a 15. Las bajadas buenas tenían 16–26
+HOLGURA_CICLO_MM = 15.       # 16/12 (usuario: «la segunda, un centímetro más»): a 57 mm bajo la tapa la pinza pasa a 11–17 mm de la varilla
 HOLGURA_ESTIMADA_MM = 20.    # con la altura solo estimada, holgura >= esto permite escribir (con aviso)
 # (x0, x1, y0, y1, z0, z1) en el marco de la brida
 CAJAS_PINZA = (

@@ -765,6 +765,6 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - 18/12 (tarde, simulado; PENDIENTE mesa): modo **solo robot** (`./brazo.sh solo-robot [--rapido]`, en el panel «Solo robot (sin PLC)»). Con la caja a 2 cm o más del pistón
   se agarra honda sin apartarla. En un ensayo se perdió la respuesta de una orden entre nodos y la celda quedó esperando con la caja agarrada: ahora sigue con el resultado del registro.
 - **18/12 18:50–19:07, mesa, solo robot a velocidad NORMAL:** la caja junto al pistón (Y 137–143) no se dejó alejar ninguna vez; se tomó a 37 mm: una se cayó al alzarla (18:53, dada por
-  entregada; corregido) y cuatro cierres en el aire. A las 19:05, separada a mano, RAPID se detuvo 2 mm antes de terminar la bajada (causa sin confirmar: ¿Stop o contacto?). El usuario: «bajó muy rápido».
+  entregada; corregido) y cuatro cierres en el aire. A las 19:05, separada a mano, RAPID se detuvo 2 mm antes de terminar la bajada (error de TORQUE en el FlexPendant: contacto; probable con la varilla, la base de los dedos estaba sobre ella por los 15 mm extra, sin confirmar). El usuario: «bajó muy rápido».
 - **Comparación de registros:** los agarres seguidos sin fallas (3 el 16/12 03:51–03:55 y 2 el 17/12 19:07–19:08) fueron TODOS en Lenta (15/30/5) y arrastrando la caja; en Normal, 4 de 4 fallaron el 17/12.
   Se vuelve a eso (Lenta por defecto en el panel, arrastre sin alzar, punta al centro). PENDIENTE mesa.
