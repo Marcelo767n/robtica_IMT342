@@ -1,0 +1,342 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish,es-noshorthands,es-tabla]{babel}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{url}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[hidelinks]{hyperref}
+
+\input{datos/valores.tex}
+\makeatletter\newcommand{\tabinput}[1]{\@@input #1 }\makeatother
+\graphicspath{{figuras/}}
+\decimalcomma
+\newcommand{\q}{\mathbf{q}}
+\newcommand{\T}[2]{{}^{#1}T_{#2}}
+\AtBeginDocument{\input{silabas.tex}\hyphenation{IEEE ABB ROS RAPID}}
+\hypersetup{pdftitle={Celda robótica con ABB IRB 120 guiado por visión},pdfauthor={Dayana Andrade, Mirko Ayala, Marcelo Navarro}}
+
+\begin{document}
+
+\title{Celda Robótica con ABB IRB~120 Guiado por Visión: Cinemática Propia, Calibración Cámara--Robot y Agarre Autónomo en ROS~2}
+
+\author{Dayana~Andrade, Mirko~Ayala y Marcelo~Navarro%
+\thanks{Los autores pertenecen a la carrera de Ingeniería Mecatrónica, Universidad Católica Boliviana ``San Pablo'', Tarija, Bolivia (dayana.andrade@ucb.edu.bo, mirko.ayala@ucb.edu.bo, luis.navarro@ucb.edu.bo).}%
+\thanks{Proyecto final integrador de Robótica (IMT-342), semestre II-2026. Docente: M.Sc. Ing. Bernardo Quiroga Turdera. Código y datos: \protect\url{https://github.com/Marcelo767n/robtica_IMT342}.}}
+
+\markboth{IMT-342 Robótica, Universidad Católica Boliviana, diciembre de 2026}{Andrade \MakeLowercase{\textit{et al.}}: Celda robótica con ABB IRB~120 guiado por visión}
+
+\maketitle
+
+\begin{abstract}
+Se presenta una celda en la que un manipulador ABB IRB~120 localiza con una cámara cenital una caja detenida sobre una cinta, la toma con una pinza neumática y la lleva a un recipiente, sin posiciones de agarre pregrabadas. La cinemática directa, la inversa analítica por el método de Pieper, el Jacobiano y la dinámica se programaron en Python, sin MoveIt. El propio robot sirve de patrón para calibrar la cámara y marcadores ArUco la ubican de nuevo si se mueve. La celda corre en cuatro nodos de ROS~2 conectados al controlador IRC5 y a un PLC. En \NOrd{} órdenes ejecutadas por el robot real, el error articular de llegada tuvo una mediana de $\EqMed^\circ$ y un máximo de $\EqMax^\circ$. El error de reserva de la calibración fue de \ReMed~mm en promedio. El robot retiró \NOk{} de \NNegras{} cajas negras, cuatro de ellas consecutivas, en \TMin{} a \TMax~s por caja. La exactitud del modelo no fue lo que limitó al sistema: los fallos vinieron de la percepción y del contacto, y el tiempo, de las paradas entre órdenes.
+\end{abstract}
+
+\renewcommand{\IEEEkeywordsname}{Palabras clave}
+\begin{IEEEkeywords}
+Manipuladores, cinemática inversa, método de Pieper, singularidades, calibración cámara--robot, agarre guiado por visión, ROS~2, ABB IRB~120.
+\end{IEEEkeywords}
+
+% =============================================================================
+\section{Introducción}
+\IEEEPARstart{U}{n} robot industrial repite una trayectoria con gran precisión, pero solo si la pieza está donde se la espera. Cuando la pieza llega en una posición variable, el robot tiene que medir dónde está, calcular cómo alcanzarla y comprobar que puede hacerlo sin chocar. Ese es el problema del proyecto: tomar cajas de $50\times50\times90$~mm que una cinta detiene en posición y giro variables.
+
+El trabajo sigue dos condiciones de la guía del curso~\cite{guia}: la cinemática inversa se programa de forma analítica, sin resolvedores automáticos, y ninguna posición de agarre está pregrabada. Los aportes son:
+\begin{enumerate}
+\item una cadena propia que va del píxel a los seis ángulos del robot, con la misma cinemática en el análisis y en la celda (Secciones~\ref{sec:cin} y~\ref{sec:vis});
+\item un análisis de alcance y manipulabilidad que explica la postura de agarre elegida (Sección~\ref{sec:agarre});
+\item una evaluación con registros del robot real, que incluye los intentos fallidos (Sección~\ref{sec:res}).
+\end{enumerate}
+
+El texto se concentra en la parte robótica. El PLC Siemens S7-1200 que mueve las cintas se trata solo como fuente de la señal ``caja detenida''.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{celda.jpg}
+\caption{Celda experimental. Izquierda: IRB~120 y cintas. Centro: cámara cenital montada en el aro de luz. Derecha: lo que ve la cámara durante un agarre, con los dedos (azul) a los lados de la caja negra, el pistón (verde) que la empuja y los marcadores ArUco.}
+\label{fig:celda}
+\end{figure*}
+
+% =============================================================================
+\section{Modelado Cinemático y Dinámico}
+\label{sec:cin}
+
+\subsection{Cinemática directa}
+Se usa la convención Denavit--Hartenberg clásica con los parámetros de~\cite{bahani} (Tabla~\ref{tab:dh}), que coinciden con la hoja de datos de ABB~\cite{abb}. La pose de la brida es
+\begin{equation}
+T_0^6(\q)=\prod_{i=1}^{6} R_z(\theta_i)\,T_z(d_i)\,T_x(a_i)\,R_x(\alpha_i),
+\label{eq:fk}
+\end{equation}
+y la del punto de trabajo es $T_0^6\,T_z(\ell)$, con $\ell=0{,}168$~m desde la brida hasta las puntas de los dedos.
+
+\begin{table}[t]
+\centering
+\caption{Parámetros DH del IRB~120~\cite{bahani} y límites~\cite{abb}}
+\label{tab:dh}
+\footnotesize
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+$i$ & $\theta_i$ & $d_i$ [m] & $a_i$ [m] & $\alpha_i$ & Rango [$^\circ$]\\
+\midrule
+1 & $q_1$ & 0,290 & 0 & $-\pi/2$ & $\pm165$\\
+2 & $q_2-\pi/2$ & 0 & 0,270 & 0 & $\pm110$\\
+3 & $q_3$ & 0 & 0,070 & $-\pi/2$ & $-110$ a $70$\\
+4 & $q_4$ & 0,302 & 0 & $\pi/2$ & $\pm160$\\
+5 & $q_5$ & 0 & 0 & $-\pi/2$ & $\pm120$\\
+6 & $q_6+\pi$ & 0,072 & 0 & 0 & $\pm400$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El modelo se comparó con dos referencias. Frente al modelo de ROS-Industrial~\cite{rosi}, que no usa parámetros DH, coincide hasta $10^{-15}$. Frente al controlador IRC5, en dos posturas con el robot quieto (3291 lecturas), el error mediano de posición de la brida fue de $7{,}5\times10^{-8}$ y $3{,}4\times10^{-8}$~m. Esta segunda comparación muestra que el modelo es el mismo que usa ABB; no mide la exactitud física del brazo.
+
+\subsection{Cinemática inversa por el método de Pieper}
+Los ejes 4, 5 y 6 se cortan en el centro de la muñeca $W$, de modo que posición y orientación se separan~\cite{pieper,siciliano}:
+\begin{equation}
+\mathbf{p}_W=\mathbf{p}-(\ell+d_6)\,\mathbf{z}_6 .
+\label{eq:w}
+\end{equation}
+La primera junta sale de $q_1=\operatorname{atan2}(y_W,x_W)$ o de esa solución más $\pi$. Con $L_2=a_2$, $L_3=\sqrt{d_4^2+a_3^2}$, $\delta=\operatorname{atan2}(a_3,d_4)$ y $D$ la distancia del hombro a $W$, la ley de cosenos da
+\begin{equation}
+-\sin(q_3-\delta)=\frac{D^2-L_2^2-L_3^2}{2L_2L_3},
+\label{eq:codo}
+\end{equation}
+con dos soluciones de codo. La orientación restante, $R_3^6=(R_0^3)^{T}R$, es una secuencia de Euler ZYZ con dos soluciones de muñeca. Resultan $2\times2\times2=8$ ramas. Cada una se ajusta a los límites y se verifica con~\eqref{eq:fk}; se descartan las que tienen $\sigma_{\min}(J)<0{,}01$ o menos de $5^\circ$ de margen, y entre las demás se toma la de menor recorrido articular ponderado.
+
+La Tabla~\ref{tab:ramas} aplica el método a un agarre real. De las ocho ramas solo dos respetan los límites, y difieren en un giro de muñeca. Como comprobación, se resolvió la cinemática inversa para los \NOrd{} objetivos enviados al robot: todos tuvieron solución y las ramas admisibles reprodujeron la pose con un error máximo de $\IkEp$~m.
+
+\begin{table}[t]
+\centering
+\caption{Ramas de Pieper para un agarre real. Puntas en $\PAgarre$~mm, ángulos en grados}
+\label{tab:ramas}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}crrrrrrl@{}}
+\toprule
+ & $q_1$ & $q_2$ & $q_3$ & $q_4$ & $q_5$ & $q_6$ & Estado\\
+\midrule
+\tabinput{datos/tabla_ramas.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Jacobiano y singularidades}
+Para juntas de revolución, cada columna del Jacobiano geométrico es
+$J_i=[\,\mathbf{z}_{i-1}\times(\mathbf{p}-\mathbf{o}_{i-1});\ \mathbf{z}_{i-1}]$. Coincide con las diferencias finitas de~\eqref{eq:fk} con un error de $1{,}4\times10^{-10}$. Su determinante se factoriza como
+\begin{equation}
+\det J=-L_2L_3\cos(q_3-\delta)\;r_W\,\sin q_5 ,
+\label{eq:det}
+\end{equation}
+donde $r_W$ es la distancia de $W$ al eje 1. Los tres factores corresponden a las singularidades de codo, hombro y muñeca. Cerca de $q_5=0$ la velocidad articular necesaria crece como $1/\sin q_5$, mientras que el torque estático en esa dirección tiende a cero: la singularidad limita la velocidad, no exige un torque infinito.
+
+\subsection{Trayectorias y dinámica}
+Las trayectorias articulares se planifican con perfiles trapezoidales de velocidad (LSPB) sincronizados: todas las juntas comparten duración y tiempo de aceleración, y la duración mínima se busca por bisección respetando los límites de velocidad y aceleración. Para el movimiento de prueba del Hito~2, con 25\,\% de la velocidad nominal, el planificador da $t_f=1{,}288$~s, con posición y velocidad continuas en los empalmes (Fig.~\ref{fig:lspb}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{lspb.pdf}
+\caption{Perfil LSPB sincronizado del movimiento de prueba del Hito~2, para las tres juntas con mayor recorrido. Las zonas sombreadas son la aceleración y el frenado.}
+\label{fig:lspb}
+\end{figure}
+
+La dinámica se formuló con Euler--Lagrange y los parámetros inerciales de~\cite{truc}:
+\begin{equation}
+\bm{\tau}=M(\q)\ddot{\q}+C(\q,\dot{\q})\dot{\q}+g(\q).
+\label{eq:din}
+\end{equation}
+Un modelo reducido de un grado de libertad para el hombro aproxima el torque del modelo completo con un error RMS del 4,5\,\% en la misma trayectoria. No se midieron torques en el robot, así que estos resultados son de simulación.
+
+% =============================================================================
+\section{Visión por Computador}
+\label{sec:vis}
+
+\subsection{Del píxel a la base del robot}
+La cámara es fija y mira la cinta desde arriba ($640\times480$ píxeles). Un punto de la imagen define un rayo que se corta con el plano de la tapa, cuya altura se conoce. Si se fija un plano $z=z_c$, la relación con la imagen es una homografía,
+\begin{equation}
+\lambda\begin{bmatrix}u\\v\\1\end{bmatrix}=K\,[\,\mathbf{r}_1\ \ \mathbf{r}_2\ \ z_c\mathbf{r}_3+\mathbf{t}\,]\begin{bmatrix}x\\y\\1\end{bmatrix}.
+\label{eq:h}
+\end{equation}
+La pose de la caja es $\T{b}{k}=T(x,y,z)\,R_z(\psi)$ y el objetivo del robot es
+\begin{equation}
+\T{b}{6}=\T{b}{k}\;\T{k}{g}\;T_z(\ell)^{-1},
+\label{eq:cadena}
+\end{equation}
+donde $\T{k}{g}$ fija la inclinación y la profundidad del agarre respecto de la caja. Ese es el único dato fijo del agarre: la posición de la caja siempre viene de la cámara. El punto de descarga sí está fijado.
+
+La homografía se programó también con el método DLT: cada correspondencia aporta dos filas a una matriz $A\in\mathbb{R}^{2N\times9}$ y la solución es el vector singular derecho de menor valor singular. Con los datos normalizados, coincide en la zona de trabajo con la homografía que usa la celda, calculada con OpenCV, a menos de \DltCelda~mm.
+
+\subsection{Calibración con el robot como patrón}
+En lugar de un tablero, se usó el robot. La pinza recorre 27 posturas sobre la cinta vacía; la cinemática directa da la posición 3D de las puntas de los dedos y la cámara las detecta en la imagen. Con esos pares se resuelve la pose de la cámara (PnP con RANSAC). Así, la cámara queda referida directamente al marco $\{b\}$ en el que se mueve el robot.
+
+Como el soporte de la cámara se movía, se registraron marcadores ArUco~\cite{aruco} en partes fijas de la mesa. Con tres marcadores visibles, la cámara se ubica de nuevo sin mover el brazo. Un ajuste conjunto con fotos desde varias posiciones estimó la focal (\Foc~px) y la distorsión radial ($k_1=\Kuno$).
+
+\subsection{Detección de la caja}
+La caja se separa del fondo por color en el espacio Lab y se clasifica como negra, blanca o ``no segura''. Después se ajusta un cuadrado de 50~mm a los bordes de la tapa, lo que da la posición y el giro. El robot solo se mueve cuando diez medidas seguidas coinciden.
+
+% =============================================================================
+\section{Arquitectura del Sistema}
+
+\subsection{Nodos de ROS~2 y controlador}
+La celda tiene cuatro nodos (Fig.~\ref{fig:arq}). El nodo del robot ofrece la acción \texttt{/celda/mover}, que recibe una secuencia de posturas, y publica \texttt{/joint\_states}, con lo que RViz muestra el robot real. La comunicación con el IRC5 usa Robot Web Services. Un módulo RAPID propio recibe cada objetivo articular, lo valida otra vez contra los límites y lo ejecuta con \texttt{MoveAbsJ}. En la celda, el perfil de velocidad de cada tramo lo genera el controlador.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize,>=Stealth,
+ n/.style={draw=blue!50!black,fill=blue!6,rounded corners=2pt,align=center,minimum height=8.5mm,text width=17.5mm},
+ e/.style={draw=black!55,fill=black!5,align=center,minimum height=7mm,text width=19mm}]
+\node[n] (v) {\textbf{visión}\\color y pose};
+\node[n,right=19mm of v] (c) {\textbf{ciclo}\\máquina de estados, IK};
+\node[n,below=10mm of c] (r) {\textbf{robot}\\comprueba y envía};
+\node[n,below=10mm of v] (p) {\textbf{plc}\\telegrama};
+\node[e,below=7mm of r] (i) {IRC5 (RAPID)};
+\node[e,below=7mm of p] (s) {PLC S7-1200};
+\node[e,left=5mm of v,text width=8.5mm] (k) {cámara};
+\draw[->] (k)--(v);
+\draw[->] (v)--node[above]{\texttt{/celda/caja}}(c);
+\draw[<->] (c)--node[right]{\texttt{/celda/mover}}(r);
+\draw[<->] (p.north east)--node[above,sloped,pos=.48]{\texttt{/plc/*}}(c.south west);
+\draw[<->] (r)--node[right]{RWS}(i);
+\draw[<->] (p)--node[right]{TCP}(s);
+\end{tikzpicture}
+\caption{Nodos de ROS~2 (azul) y equipos (gris).}
+\label{fig:arq}
+\end{figure}
+
+\subsection{Postura de agarre}
+\label{sec:agarre}
+La caja se detiene a unos 550~mm del eje del robot. Con la pinza vertical, la distancia hombro--muñeca necesaria en la aproximación sería $D=\DVert$~mm, mayor que el alcance $L_2+L_3=\RMax$~mm, y~\eqref{eq:codo} no tiene solución. Inclinar la pinza acerca la muñeca al robot según~\eqref{eq:w}. La Fig.~\ref{fig:alcance} muestra que hacen falta al menos $\IncMin^\circ$. Se eligió $75^\circ$, con los dedos a los lados de la caja: $D$ baja a \DC~mm y queda holgura para subir con la carga.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{alcance.pdf}
+\caption{Distancia hombro--muñeca necesaria según la inclinación de la pinza, para una caja en $(530;\,142)$~mm.}
+\label{fig:alcance}
+\end{figure}
+
+\subsection{Secuencia y comprobaciones}
+Cada caja sigue estos pasos: aproximación a 60~mm sobre la tapa, centrado, bajada, cierre, subida a 620~mm, traslado, descarga y regreso. En el centrado, la cámara mide el corrimiento entre los dedos y la caja y el robot lo corrige hasta que es menor que 1,6~mm. Durante el traslado se mantienen $q_4$, $q_5$ y $q_6$ y solo se resuelven $q_1$ a $q_3$ por Newton, para que la caja no gire. Si la caja quedó contra el pistón, donde el dedo no cabe, la pinza primero la sujeta más arriba y la separa.
+
+Antes de cada movimiento se verifican los límites, el salto máximo por eje, la altura mínima y unas zonas prohibidas alrededor del pistón y de la varilla. Estas zonas se añadieron después de un choque, ocurrido durante el desarrollo, que rompió la pinza. Tras cada movimiento se lee la postura real; si algún eje queda a más de $0{,}5^\circ$ del objetivo, el ciclo se detiene.
+
+% =============================================================================
+\section{Resultados Experimentales}
+\label{sec:res}
+
+Los datos provienen de los registros de la celda del 16 y 17 de diciembre de 2026, con el robot, la cámara y el PLC reales.
+
+\subsection{Llegada del robot}
+Se compararon el objetivo y la última lectura articular de \NOrd{} órdenes (Fig.~\ref{fig:llegada}). El error del peor eje tuvo una mediana de $\EqMed^\circ$, un percentil 95 de $\EqPc^\circ$ y un máximo de $\EqMax^\circ$. Llevado a las puntas con la cinemática directa, equivale a \EtMed, \EtPc{} y \EtMax~mm. Es el error que informa el propio controlador, no una medida externa.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{llegada.pdf}
+\caption{Distribución del error de llegada en \NOrd{} órdenes reales. Izquierda: peor eje, con el límite de la celda ($0{,}5^\circ$). Derecha: posición de las puntas.}
+\label{fig:llegada}
+\end{figure}
+
+\subsection{Calibración}
+La última calibración tuvo un error de reproyección de \RmsCam~px. Sobre la mesa, el error medio fue de \AjMed~mm en los puntos de ajuste y de \ReMed~mm en los de reserva, con un máximo de \ReMax~mm. En las \NCent{} cajas que llegaron a centrarse, el residuo final entre pinza y caja, medido por la cámara, fue como máximo de \CentMax~mm.
+
+\subsection{Un ciclo completo}
+La Fig.~\ref{fig:ruta} muestra la ruta de las puntas reconstruida con las lecturas del robot en un ciclo de \NOrdCiclo{} órdenes, y la Fig.~\ref{fig:indices}, sus índices cinemáticos. El reposo, con todos los ejes en cero, es una singularidad de muñeca: $q_5=0$ y $\sigma_{\min}=0$. El brazo sale de ella y vuelve a ella en cada ciclo, sin consecuencias porque los objetivos son articulares y no se invierte el Jacobiano. Mientras maneja la caja, $\sigma_{\min}$ no baja de \SigCaja{} y llega a \SigAgarre{} en el agarre. El margen mínimo a un límite articular fue de $\MarMin^\circ$. El torque gravitacional calculado del hombro, sin contar la masa de la caja, alcanzó \GMax~N\,m al bajar al recipiente.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.97\columnwidth]{ruta_real.pdf}
+\caption{Ruta real de las puntas de la pinza durante un ciclo (16/12, 03:50), calculada con la cinemática directa a partir de los ángulos leídos.}
+\label{fig:ruta}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{ciclo_indices.pdf}
+\caption{Manipulabilidad, margen a los límites articulares y torque gravitacional calculado durante el mismo ciclo.}
+\label{fig:indices}
+\end{figure}
+
+\subsection{Cajas retiradas}
+La Tabla~\ref{tab:cajas} resume las \NNegras{} cajas negras leídas, sin excluir la puesta en marcha. Se retiraron \NOk. En la primera sesión, cinco intentos se detuvieron por comprobaciones de visión todavía sin ajustar; después salieron cuatro seguidas. En la última, la cámara estaba en otra posición y la caja, pegada al pistón, no se separaba como se suponía: la pinza cerró sin ella tres veces. El programa se corrigió para volver a mirar la caja después de apartarla; esa corrección aún debe probarse en la mesa.
+
+\begin{table}[t]
+\centering
+\caption{Cajas negras por sesión}
+\label{tab:cajas}
+\footnotesize
+\begin{tabular}{@{}lccl@{}}
+\toprule
+Sesión & Leídas & Retiradas & Causa de los fallos\\
+\midrule
+16/12, 03:19--03:55 & 9 & 4 & 4 no bajó, 1 sin pose\\
+16/12, 19:39 & 1 & 1 & ---\\
+17/12, 18:52--19:14 & 8 & 2 & 3 cerró sin caja, 2 sin pose,\\
+ & & & 1 error de programa\\
+\midrule
+Total & \NNegras & \NOk & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Tiempo de ciclo}
+La caja se soltó entre \TMin{} y \TMax~s después de la orden. La Tabla~\ref{tab:tiempos} desglosa los movimientos con dos ajustes de velocidad. Para las mismas \NOrdCiclo{} órdenes, con una parada en cada una, el planificador LSPB al 25\,\% de la velocidad nominal necesitaría unos \TLspb~s. La diferencia se debe a la velocidad reducida por seguridad y al intercambio por red que exige cada orden.
+
+\begin{table}[t]
+\centering
+\caption{Duración de cada etapa [s]. Velocidad cerca / por el aire / al llegar a la caja, en \% de 250~mm/s}
+\label{tab:tiempos}
+\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Etapa & 15/30/5 (3 ciclos) & 30/70/10 (1 ciclo)\\
+\midrule
+\tabinput{datos/tabla_tiempos.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Comparación con los objetivos del curso}
+La Tabla~\ref{tab:kpi} contrasta los resultados con los indicadores de la guía~\cite{guia}. Ninguno puede darse por cumplido. El de precisión es el más cercano, pero requiere una medida independiente con calibrador.
+
+\begin{table}[t]
+\centering
+\caption{Indicadores de la guía y resultado}
+\label{tab:kpi}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{.27\columnwidth}p{.43\columnwidth}p{.21\columnwidth}@{}}
+\toprule
+Objetivo & Resultado & Estado\\
+\midrule
+Error $<1{,}5$~mm & \ReMed~mm de reserva (máx.\ \ReMax), estimado por la cámara & Sin verificar con calibrador\\
+Ciclo $<8$~s & \TMin{} a \TMax~s hasta soltar & No cumplido\\
+Éxito $>90$\,\% en 10 & \NOk{} de \NNegras; mejor serie: 4 seguidas & No cumplido\\
+Parada $<15$~ms al perder la red & No medido; la orden en curso termina & No cumplido\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =============================================================================
+\section{Conclusiones}
+Una cinemática propia, sin resolvedores externos, bastó para que un IRB~120 real tomara cajas localizadas por una cámara. El método de Pieper tuvo además un valor práctico: la condición de alcance mostró por qué la pinza vertical no servía y qué inclinación hacía falta.
+
+Según sus propias lecturas, el robot quedó a menos de 1,5~mm del objetivo en el \PctMm\,\% de las órdenes. Los fallos ocurrieron antes y después del movimiento: al confirmar la pose de la caja y al suponer que una caja empujada se había movido. De ahí sale la lección principal: conviene volver a medir después de cada contacto en lugar de confiar en el modelo.
+
+Quedan tres tareas. Primero, fijar el soporte de la cámara y verificar el error con calibrador. Segundo, unir los tramos sin paradas: ya hay un módulo RAPID que recibe rutas de varios puntos, pendiente de prueba en el controlador, aunque un ciclo de 8~s exigiría también otra velocidad y otra secuencia. Tercero, añadir al programa RAPID una vigilancia que detenga el movimiento si la PC deja de responder.
+
+\begin{thebibliography}{9}
+\bibitem{guia} B. Quiroga, ``Guía oficial del estudiante: Proyecto Final Integrador (PFI),'' IMT-342 Robótica, Universidad Católica Boliviana, Tarija, 2026.
+\bibitem{bahani} A. Bahani, M. E. Ech-Chhibat, H. Samri, and H. Ait Elattar, ``The inverse kinematics evaluation of 6-DOF robots in cooperative tasks using virtual modeling design and artificial intelligence tools,'' \textit{Int. J. Mech. Eng. Robot. Res.}, vol.~12, no.~2, pp.~121--130, 2023, doi: 10.18178/ijmerr.12.2.121-130.
+\bibitem{abb} ABB Robotics, \textit{Product Specification IRB 120}, doc. 3HAC035960-001.
+\bibitem{rosi} ROS-Industrial, ``abb\_irb120\_support,'' paquete \textit{abb}, rama kinetic-devel. [En línea]. Disponible: \url{https://github.com/ros-industrial/abb}
+\bibitem{pieper} D. L. Pieper, ``The kinematics of manipulators under computer control,'' Ph.D. dissertation, Stanford Univ., Stanford, CA, USA, 1968.
+\bibitem{truc} L. N. Truc and N. T. Lam, ``Quasi-physical modeling of robot IRB 120 using Simscape Multibody for dynamic and control simulation,'' \textit{Turk. J. Elec. Eng. \& Comp. Sci.}, vol.~28, pp.~1949--1964, 2020, doi: 10.3906/elk-1909-131.
+\bibitem{aruco} S. Garrido-Jurado, R. Muñoz-Salinas, F. J. Madrid-Cuevas, and M. J. Marín-Jiménez, ``Automatic generation and detection of highly reliable fiducial markers under occlusion,'' \textit{Pattern Recognit.}, vol.~47, no.~6, pp.~2280--2292, 2014, doi: 10.1016/j.patcog.2014.01.005.
+\bibitem{siciliano} B. Siciliano, L. Sciavicco, L. Villani, and G. Oriolo, \textit{Robotics: Modelling, Planning and Control}. London, U.K.: Springer, 2009.
+\end{thebibliography}
+
+\end{document}

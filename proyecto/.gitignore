@@ -41,8 +41,13 @@ salidas/egm/
 # Visión: fotos y ráfagas de ensayo (varios GB) y escaneo 3D; viven solo en el disco
 /salidas/vision/*
 !/salidas/vision/sesion_cw/
-/scaneo/*.zip
-/scaneo/*.rar
+/informe_final/*.aux
+/informe_final/*.log
+/informe_final/*.out
+/informe_final/*.fls
+/informe_final/*.fdb_latexmk
+/archivo/escaneo_3d/*.zip
+/archivo/escaneo_3d/*.rar
 
 # Informes de `brazo celda-prueba` (regenerables)
 /salidas/celda_prueba/
