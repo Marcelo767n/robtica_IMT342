@@ -743,3 +743,9 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   posición de la negra: media 0,8 mm, máximo 1,8 mm. La caja es un dibujo: falta repetirlo con cajas de verdad.
 - Ráfagas etiquetadas del 13/12: sin cambios (blanco 99/99, cartón nunca negro ni blanco).
 - Apertura vista por la cámara (19:40): abierta −6,1 mm, cerrada sin caja −16,6 mm.
+
+## 18/12: qué falló el 17/12 (leído de los registros, antes de ir a la mesa)
+
+- **`IndexError` de las 19:14:** el cálculo vuelve copiado de otro proceso y se comparaba con `is not`. Solo con la caja lejos del pistón. Corregido, con prueba.
+- **Pinza cerrada sin la caja:** 4 de 4 intentos a velocidad normal (30/70/10) y 0 de 2 a lenta (15/30/5), todos con la caja contra el pistón. El 16/12 19:39 una
+  salió bien a normal. La caja no se movía al arrastrarla; por qué, sin demostrar. Desde 39d8544 la cámara mira dónde quedó: PENDIENTE en la mesa.

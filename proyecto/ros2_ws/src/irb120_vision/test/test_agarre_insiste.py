@@ -44,6 +44,14 @@ class CamaraMoviendose(unittest.TestCase):
 
 @unittest.skipIf(SESION is None, 'sin la sesión de la visión')
 class Insistir(unittest.TestCase):
+    def test_profundidad_copiada_de_otro_proceso(self):
+        """18/12: en la celda ROS 2 lo elegido vuelve copiado (calculo.py). Con la caja lejos del pistón daba IndexError (mesa 17/12 19:14)."""
+        import copy
+        real = C._elegir_profundidad
+        with mock.patch.object(C, '_elegir_profundidad', lambda *a: copy.deepcopy(real(*a))):
+            res = self.correr([(True, '')])
+        self.assertEqual(res[0][0], 'ok', res)
+
     def correr(self, agarro, centrar=None, sigue=(False,) * 9, leer=CAJA, caja=CAJA, **kw):
         """→ (resultado, robot, textos, veces que se cerró la pinza, llamadas a al_salir)."""
         d, dichos, cierres, salio = Path(tempfile.mkdtemp()), [], [], []

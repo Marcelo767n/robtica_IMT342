@@ -169,6 +169,6 @@ python3 -m hito3.validacion                # validación FK/IK/J del Hito 3 (des
 - **TCP**: los Hitos 1 a 3 usan 150 mm por decisión de diseño; la celda usa 168 mm hasta las puntas de los dedos (CAD de la pinza). Falta medirlo con calibrador.
 - **RAPID v5 / `MoveL` sin probar en el IRC5**: el módulo se instala, pero su sintaxis no pudo compilarse sin el controlador. Lo probado en el robot es la v4 (`brazo sesion --v4`).
 - **Celda**: funciona con los equipos reales, pero no de forma fiable todavía (7 de 18). La última corrección (17/12) está sin probar en la mesa, y el soporte de la cámara se mueve.
-- **Error abierto (17/12, 19:14)**: un retiro terminó en `IndexError`; no se reprodujo en simulación con la misma caja.
+- El `IndexError` del 17/12 (19:14) está corregido desde el 18/12; falta comprobarlo en la mesa.
 - La ruta RWS + RAPID ejecuta una orden a la vez; no es control en tiempo real. EGM y `ros2_control` no se probaron.
 - Los registros `jsonl` de las sesiones no están versionados; las bitácoras del 18 y 19/11 se reconstruyeron de ellos.

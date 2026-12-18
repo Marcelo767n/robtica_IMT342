@@ -731,7 +731,9 @@ def _intento(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=
     q_alto = [s['q'] for p in verif for s in p['secuencia'] if 'q' in s][-1]
     extra, motivo = _elegir_profundidad(base0, opciones, sujetar[0], q_alto, carpeta, perfil)        # ANTES de mover nada
     motivo, base = _zonas(verif, q_ini, perfil) or motivo, base0 + extra
-    if extra is not primera and not motivo:
+    # 18/12: «!=» y no «is not»: en la celda ROS 2 `extra` vuelve COPIADA de otro proceso (celda_ros/calculo.py); con la caja lejos del pistón
+    # ([] = la profundidad del perfil) entraba aquí y `extra[1]` cortaba el retiro con IndexError (mesa 17/12 19:14)
+    if extra != primera and not motivo:
         imprimir(f'[ciclo] caja junto al pistón o la varilla (X {x:.1f} Y {y:.1f}): se agarra a {extra[1]} mm bajo la tapa')
     antes = None if M.ROBOT_ACTUAL.get('simulado') else foto_vista()       # la mesa sin el brazo, con la caja: referencia del autocentrado
     verif[0]['nota'] = 'ETAPA «verificar»: ' + verif[0].get('nota', '') + ' — mira que quede CENTRADA sobre la caja'
