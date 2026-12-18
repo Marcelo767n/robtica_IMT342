@@ -273,6 +273,7 @@ def main(argv=None):
     rclpy.init(args=resto)
     n = NodoCiclo(perfil.parent)
     n.resultado = 0
+    ciclo_demo.ESTADO = lambda: n.datos['vision'] if n.fresco('vision') else None
     ciclo_demo.TRANSPORTE, ciclo_demo.FOTO, ciclo_demo.LEER, ciclo_demo.ESPERA_S = n.mandar, n.foto, n.pose, 0.1
     threading.Thread(target=trabajar, args=(n, perfil, a), daemon=True).start()
     C.girar(n)

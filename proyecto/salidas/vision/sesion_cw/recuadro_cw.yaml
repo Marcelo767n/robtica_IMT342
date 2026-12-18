@@ -1,12 +1,12 @@
-area_max_px: 14192
-area_min_px: 3705
-area_referencia_px: 4748
-fecha: '2026-12-17T19:01:05'
+area_max_px: 13022
+area_min_px: 3333
+area_referencia_px: 8641
+fecha: '2026-12-18T10:27:04'
 poligono_px:
-- [190, 170]
-- [180, 303]
-- [408, 295]
-- [421, 163]
+- [244, 199]
+- [219, 325]
+- [440, 346]
+- [466, 220]
 zona_base_mm:
 - [631.9, 90.4]
 - [634.4, 192.2]

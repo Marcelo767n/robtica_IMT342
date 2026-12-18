@@ -749,3 +749,9 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **`IndexError` de las 19:14:** el cálculo vuelve copiado de otro proceso y se comparaba con `is not`. Solo con la caja lejos del pistón. Corregido, con prueba.
 - **Pinza cerrada sin la caja:** 4 de 4 intentos a velocidad normal (30/70/10) y 0 de 2 a lenta (15/30/5), todos con la caja contra el pistón. El 16/12 19:39 una
   salió bien a normal. La caja no se movía al arrastrarla; por qué, sin demostrar. Desde 39d8544 la cámara mira dónde quedó: PENDIENTE en la mesa.
+- **18/12 10:13–10:16, mesa (velocidad normal, con PLC), dos cajas contra el pistón.** La primera: los dedos se cerraron 5,6 mm y el programa la dio por entregada en
+  64 s (sin confirmar por el operador: él dice que no la agarró). La segunda: **video de la cámara** — la pinza sujeta la caja de arriba y, al arrastrarla, la caja SE
+  INCLINA en vez de deslizar; al abrir vuelve a su sitio. Después bajó «donde debía quedar» y un dedo cayó sobre la caja; el robot se detuvo solo (faltaban 0,023°).
+  Subido recto y llevado a cero con `/celda/mover`. Esto explica los cierres en el aire del 17/12.
+- Cambios (simulado; PENDIENTE mesa): se alza 12 mm antes de correrla y se apoya; tras apartarla se mide aunque el dedo tape parte de la tapa; si no se ve, vuelve a
+  cero en vez de bajar; un ArUco tapado por el brazo ya no dispara la recalibración a mitad del agarre.

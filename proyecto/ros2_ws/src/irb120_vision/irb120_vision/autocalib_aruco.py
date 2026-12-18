@@ -26,6 +26,7 @@ RMS_MAX_PX = 1.5
 RESERVA_MAX_MM = 5.
 ESPERA_DEMANDA_S = 10.       # tras pedirlo, tiempo máximo esperando marcadores estables
 ENTRE_INTENTOS_S = 2.
+DERIVA_TAPADO_PX = 4.        # ... y si falta alguno de los que se usaron para calibrar
 DERIVA_MAX_PX = 1.2          # 17/12: los ArUco registrados corridos más que esto (mediana) = la cámara se movió
 ENTRE_AUTOMATICAS_S = 30.    # solo si el motivo es «verificación no fiable» (la cámara no está movida)
 
@@ -138,7 +139,10 @@ class AutoCalibAruco:
         self.cuadros.append(crudo.copy())
         deriva = self.deriva_px(det)
         if deriva is not None or self.movida is False:
-            self.movida = None if deriva is None else deriva > max(DERIVA_MAX_PX, 2. * (self.estado['rms_px'] or 0.))
+            # 18/12: con un marcador que antes se veía y ahora no, lo más probable es el brazo encima (y otro a medio tapar): hace falta
+            # un corrimiento claro. En la mesa recalibró a mitad del agarre por 1,x px y la caja dejó de verse
+            tapado = len(det) < len(self.estado.get('calibrados') or ())
+            self.movida = None if deriva is None else deriva > max(DERIVA_TAPADO_PX if tapado else DERIVA_MAX_PX, 2. * (self.estado['rms_px'] or 0.))
         self.estado = {**self.estado, 'vistos': sorted(det), 'deriva_px': None if deriva is None else round(deriva, 2)}
         if self.movida is not None:
             movida, dudosa = self.movida, False

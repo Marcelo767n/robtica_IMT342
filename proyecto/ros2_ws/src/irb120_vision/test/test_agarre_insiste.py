@@ -42,6 +42,33 @@ class CamaraMoviendose(unittest.TestCase):
         self.assertEqual(PP.interpretar_color({**d, 'acomodando': False})[0], 'no_seguro')
 
 
+class DondeQuedo(unittest.TestCase):
+    """18/12: con la pinza encima la pose casi nunca se confirma; vale si varias medidas sueltas coinciden."""
+    def mirar(self, poses, **k):
+        import itertools
+        it = itertools.cycle(poses)
+        est = lambda: {'clase': 'negro', 'pose': dict(zip(('x', 'y', 'yaw', 'nombre'), (*next(it), 'caja_50x50x90')))}
+        with mock.patch.object(C, 'LEER', lambda: (None, '')), mock.patch.object(C, 'ESTADO', est):
+            return C.donde_quedo(540., (128., 146.), dormir=lambda _: None, max_s=.3, **k)
+
+    def test_medidas_que_coinciden(self):
+        x, y, g = self.mirar([(540 + .1 * k, 129 - .1 * k, 89. if k % 2 else -1.) for k in range(9)])
+        self.assertLess(abs(y - 128.7), .5)
+        self.assertLess(abs((g + 45) % 90 - 45), 3.)
+
+    def test_caja_quieta_valores_repetidos(self):
+        self.assertEqual(self.mirar([(540., 128., 1.)] * 9), (540., 128., 1.))
+
+    def test_el_mismo_mensaje_no_cuenta_dos_veces(self):
+        d = {'clase': 'negro', 'pose': {'x': 540., 'y': 128., 'yaw': 1., 'nombre': 'caja_50x50x90'}}
+        with mock.patch.object(C, 'LEER', lambda: (None, '')), mock.patch.object(C, 'ESTADO', lambda: d):
+            self.assertIsNone(C.donde_quedo(540., (128., 146.), dormir=lambda _: None, max_s=.2))
+
+    def test_dispersas_o_lejos_no_valen(self):
+        self.assertIsNone(self.mirar([(540., 128. + 5 * (k % 2), 0.) for k in range(8)]))
+        self.assertIsNone(self.mirar([(560. + .01 * k, 128., 0.) for k in range(9)]))
+
+
 @unittest.skipIf(SESION is None, 'sin la sesión de la visión')
 class Insistir(unittest.TestCase):
     def test_profundidad_copiada_de_otro_proceso(self):
@@ -95,6 +122,30 @@ class Insistir(unittest.TestCase):
         self.assertEqual(res[0], 'ok', dichos)
         self.assertTrue(any('se corrió 0 de' in t for t in dichos), dichos)
         self.assertEqual(cierres, 2)                      # la sujeción de arriba y el agarre: los dos en la caja, no 20 mm al costado
+
+    def test_si_no_ve_donde_quedo_no_baja_a_ciegas(self):
+        """18/12 10:16: se agarraba «donde debía quedar» y un dedo cayó sobre la caja."""
+        caja = (543.5, 146.1, -4.1)
+        with mock.patch.object(C, 'donde_quedo', lambda **k: None):
+            res, r, dichos, cierres, _ = self.correr([(True, '')], leer=caja, caja=caja, reintentos=0)
+        self.assertEqual(res[0], 'fallo', dichos)
+        self.assertIn('a ciegas', res[1])
+        self.assertEqual(cierres, 1)                      # solo la sujeción de arriba
+        self.assertEqual([round(v, 2) for v in r.q], [0.] * 6)
+
+    def test_alza_la_caja_antes_de_correrla(self):
+        """18/12: arrastrándola se inclinaba y volvía a su sitio. Se corre con la pinza ALZAR_MM más arriba y se suelta a la altura del agarre."""
+        plan = {}
+        real = C.plan_apartar
+        with mock.patch.object(C, 'plan_apartar', lambda *a: plan.setdefault('p', real(*a))):
+            self.correr([(True, '')], leer=(543.5, 128., -4.1), caja=(543.5, 146.1, -4.1))
+        sec = plan['p'][0][0]
+        i, j = [k for k, x in enumerate(sec) if 'pinza' in x]
+        P = [M.fk_punta(x['q'], C.PUNTA_MM)[0] for x in sec if 'q' in x]
+        antes, con = P[i - 1], P[i:j - 1]
+        self.assertAlmostEqual(max(p[2] for p in con) - antes[2], C.ALZAR_MM, delta=.6)
+        self.assertAlmostEqual(con[-1][2], antes[2], delta=.6)
+        self.assertTrue(all(p[2] > antes[2] + C.ALZAR_MM - 1. for p in con if 2. < antes[1] - p[1] < 14.))
 
     def test_sin_centrar_vuelve_a_medir(self):
         res, _, dichos, cierres, _ = self.correr([(True, '')], centrar=[('fallo', 'NO se baja: la pinza sigue corrida', [])])

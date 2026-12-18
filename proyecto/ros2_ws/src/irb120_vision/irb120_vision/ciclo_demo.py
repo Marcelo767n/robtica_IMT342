@@ -423,6 +423,7 @@ Y_MAX_PISTON_MM = 100.   # 15/12: calculado con las zonas de celda_profinet.yaml
 
 
 LEER = None             # en los nodos ROS 2, función() como pose_vision
+ESTADO = None           # 18/12: en los nodos ROS 2, función() → el estado entero de la visión (o None)
 MISMO_SITIO_MM = 40.
 
 
@@ -441,6 +442,7 @@ def sigue_en_la_cw(xy, dormir=time.sleep, lecturas=3):
 CENTRADO_VUELTAS = 4
 REINTENTOS = 5               # 17/12 (usuario: «que se reajuste siempre hasta que agarre la caja»): intentos de más por caja
 REINTENTO_MAX_S = 50.        # con PLC: no se empieza otro intento más tarde que esto (un intento tarda ~45 s y el PLC espera 100)
+ALZAR_MM = 12.               # 18/12 (video de la mesa, 10:15:46): tirando de la tapa la caja se INCLINA, no desliza; se alza un poco y se apoya
 MIRAR_APARTADA_S = 4.        # lo que se espera a ver dónde quedó la caja tras apartarla del pistón
 REMEDIR_MAX_S = 25.          # lo que se espera a que la cámara vuelva a confirmar la caja entre intentos
 Z_TRAS_AGARRE_MM = 405.      # tras cerrar en el aire la punta queda a ~420: por encima de la caja (385), se puede subir recto
@@ -460,8 +462,8 @@ def profundidades(perfil):
 
 
 def plan_apartar(args, q_alto, caja_y, perfil, carpeta):
-    """La caja está contra el pistón y con el dedo por encima de la cabeza verde el agarre es flojo. Plan: agarrarla arriba, arrastrarla
-    hacia -Y sobre la cinta, abrir y subir; después se agarra de verdad, más abajo. `args`: argumentos del generador con la posición ya centrada.
+    """La caja está contra el pistón y con el dedo por encima de la cabeza verde el agarre es flojo. Plan: agarrarla arriba, alzarla ALZAR_MM,
+    correrla hacia -Y, apoyarla, abrir y subir (18/12: arrastrándola sobre la cinta se inclinaba y volvía a caer en su sitio); después se agarra de verdad, más abajo. `args`: argumentos del generador con la posición ya centrada.
     → (secuencia, postura final, argumentos nuevos, dy) o (None, motivo). Todo se comprueba antes de mover."""
     from irb120_vision import ruta_recipiente as RR
     motivo = ''
@@ -479,19 +481,47 @@ def plan_apartar(args, q_alto, caja_y, perfil, carpeta):
             continue
         nuevos = ['--x', f'{x:.1f}', '--y', f'{y + dy:.1f}', *args[4:8], '--desde-ultima', '--profundidad-mm', f'{prof:g}']
         try:
-            arrastre = RR.horizontal_ik(baja[-1]['q'], 0., dy)
-            sube = RR.vertical_ik(arrastre[-1], M.fk_punta(q_alto, PUNTA_MM)[0][2], PUNTA_MM, 15.)
+            z_caja = M.fk_punta(baja[-1]['q'], PUNTA_MM)[0][2]
+            alza = RR.vertical_ik(baja[-1]['q'], z_caja + ALZAR_MM, PUNTA_MM, 15.)
+            arrastre = RR.horizontal_ik(alza[-1], 0., dy)
+            apoya = RR.vertical_ik(arrastre[-1], z_caja, PUNTA_MM, 15.)
+            sube = RR.vertical_ik(apoya[-1], M.fk_punta(q_alto, PUNTA_MM)[0][2], PUNTA_MM, 15.)
             cerca = [p for p in _agarre_desde(nuevos, sube[-1], carpeta) if not p['id'].endswith(FUERA_DE_CW)]
         except Exception as exc:
             motivo = str(exc)
             continue
         sec = [{'q': s['q'], **({'lento': True} if i else {})} for i, s in enumerate(baja)] + [cerrar] \
-            + [{'q': q, 'lento': True} for q in arrastre] + [abrir] + [{'q': q} for q in sube]
+            + [{'q': q, 'lento': True} for q in (*alza, *arrastre, *apoya)] + [abrir] + [{'q': q} for q in sube]
         sec = aligerar(q_alto, sec, *TOL_CERCA)
         motivo = _zonas([{'secuencia': sec}], q_alto, perfil) or _zonas(cerca, sube[-1], perfil) or _varilla(cerca)
         if not motivo:
             return (sec, sube[-1], nuevos, dy), ''
     return None, motivo
+
+
+def donde_quedo(x, y, *, dormir=time.sleep, parar=lambda: False, max_s=None, n=8, disp_mm=2.):      # 8 mensajes a 10 Hz: ~4 medidas
+    """18/12: la caja con la pinza encima. El dedo tapa parte de la tapa y la confirmación completa casi nunca llega: vale la confirmada o, si no,
+    la mediana de `n` medidas seguidas de la caja del catálogo que coincidan a `disp_mm`. Solo cerca de donde puede estar: `x` ± 10 mm y entre
+    los dos valores de `y` ± 8 mm. → (x, y, yaw) o None."""
+    t0, v, ultima = time.monotonic(), [], None
+    cabe = lambda p: abs(p[0] - x) <= 10. and min(y) - 8. <= p[1] <= max(y) + 8.
+    while not parar() and time.monotonic() - t0 < (MIRAR_APARTADA_S if max_s is None else max_s):
+        p = (LEER or pose_vision)()[0]
+        if p is not None and cabe(p):
+            return p
+        d = ESTADO() if ESTADO is not None else None
+        q = (d or {}).get('pose') or {}
+        if d is not None and d is not ultima and not d.get('acomodando') and d.get('clase') == 'negro' and q.get('x') is not None and q.get('nombre') != 'medida_propia':
+            p = (float(q['x']), float(q['y']), float(q['yaw']))
+            v = (v + [p])[-n:] if cabe(p) else []
+            a = [[w[i] for w in v] for i in (0, 1)]
+            giro = [(w[2] - v[0][2] + 45) % 90 - 45 for w in v] if v else [0.]
+            if len(v) == n and all(max(b) - min(b) <= disp_mm for b in a) and max(giro) - min(giro) <= 4.:
+                m = lambda b: sorted(b)[n // 2]
+                return m(a[0]), m(a[1]), v[0][2] + m(giro)
+        ultima = d                        # cada mensaje de la visión, una vez (con la caja quieta los valores se repiten)
+        dormir(0.1)
+    return None
 
 
 def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep, parar=lambda: False):
@@ -515,9 +545,11 @@ def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep,
     pose = None
     if not M.ROBOT_ACTUAL.get('simulado') and LEER is not None:
         dormir(0.8)
-        pose = esperar_pose(LEER, estable_s=.6, imprimir=lambda *_: None, dormir=dormir, parar=parar, max_s=MIRAR_APARTADA_S)
-    if pose is None:
-        imprimir('[ciclo] no se pudo ver dónde quedó la caja: se agarra donde debía quedar')
+        pose = donde_quedo(x=float(base[1]), y=(caja_y + dy, caja_y), dormir=dormir, parar=parar)
+        if pose is None:              # 18/12 10:16: se bajó a ciegas y un dedo cayó sobre la caja. Nunca más sin verla
+            v = '' if parar() else volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar, z_min=Z_TRAS_AGARRE_MM)
+            return ('parado' if parar() else 'fallo' if v else 'reintentar'), 'tras apartar la caja la cámara no ve dónde quedó: no se baja a ciegas', base
+    if pose is None:                  # robot ficticio: la caja de mentira queda donde debía
         return 'ok', '', nuevos
     x2, y2, yaw2 = pose
     imprimir(f'[ciclo] la caja quedó en X {x2:.1f} Y {y2:.1f} (se corrió {caja_y - y2:.0f} de {-dy:.0f} mm): se agarra ahí')
