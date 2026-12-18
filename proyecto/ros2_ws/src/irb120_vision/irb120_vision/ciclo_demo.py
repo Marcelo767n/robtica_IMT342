@@ -442,6 +442,9 @@ def sigue_en_la_cw(xy, dormir=time.sleep, lecturas=3):
 CENTRADO_VUELTAS = 4
 REINTENTOS = 5               # 17/12 (usuario: «que se reajuste siempre hasta que agarre la caja»): intentos de más por caja
 REINTENTO_MAX_S = 50.        # con PLC: no se empieza otro intento más tarde que esto (un intento tarda ~45 s y el PLC espera 100)
+# 18/12 (mesa, con video): apartarla del pistón no la movió (0 de 25, -3 de 15 mm) y gasta ~20 s; a la misma altura, levantarla directo sí la sacó
+# (10:56). Sin apartar queda tiempo para un segundo intento antes de que el PLC deje de esperar
+APARTAR = False
 ALZAR_MM = 12.               # 18/12 (video de la mesa, 10:15:46): tirando de la tapa la caja se INCLINA, no desliza; se alza un poco y se apoya
 MIRAR_APARTADA_S = 4.        # lo que se espera a ver dónde quedó la caja tras apartarla del pistón
 REMEDIR_MAX_S = 25.          # lo que se espera a que la cámara vuelva a confirmar la caja entre intentos
@@ -822,7 +825,7 @@ def _intento(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=
         v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
         return ('reintentar' if abre and not v else 'fallo'), f'NO se baja: {motivo}. ' + ('El brazo volvió a cero' if not v else f'El brazo queda en alto: {v}')
     base = sin + extra
-    if extra[1:] and float(extra[1]) <= sujetar[0]:
+    if APARTAR and extra[1:] and float(extra[1]) <= sujetar[0]:
         r, detalle, base = apartar(carpeta, perfil, base, float(y), imprimir=imprimir, dormir=dormir, parar=parar)
         if r != 'ok':
             return r, detalle

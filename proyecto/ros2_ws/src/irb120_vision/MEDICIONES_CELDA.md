@@ -759,3 +759,6 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   el brazo volvió solo a cero. No hay video. Sujetando a 37 mm los dedos sí aprietan (cierre igual al de los agarres buenos), pero la caja no acompaña.
 - **10:49:** caja girada 43° contra el pistón: la pose no se confirma en 25 s; el brazo no se movió. Silueta: caja de 80–90 mm de alto, no un cubo de 50.
 - Calculado (X 520–555, giro 0 y 8°): hasta Y 134 se agarra a 57–60 mm de una vez, sin apartarla. Son ~1,6 cm o más entre la caja y la cabeza verde.
+- **18/12 10:56, CAJA AGARRADA (video y usuario), pegada al pistón (Y 152,6), velocidad normal:** apartarla no la movió (0 de 25 mm); la cámara lo vio y se levantó directo desde ahí
+  a 37 mm bajo la tapa (dedos 5,6 mm). Soltada a los 64 s. El usuario pide tomarla más abajo: con la caja contra el pistón el dedo ya pasa a ~2 mm de la cabeza verde.
+- Cambio (simulado; PENDIENTE mesa): `ciclo_demo.APARTAR = False`: no se aparta, se levanta directo, y así da el tiempo para un segundo intento.
