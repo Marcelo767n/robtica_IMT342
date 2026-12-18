@@ -69,6 +69,15 @@ class DondeQuedo(unittest.TestCase):
         self.assertIsNone(self.mirar([(560. + .01 * k, 128., 0.) for k in range(9)]))
 
 
+class SeCayo(unittest.TestCase):
+    def test_caja_caida_en_otro_sitio_de_la_cw(self):
+        """18/12 18:53: cayó 32 mm más allá, sin pose confirmada, y se dio por entregada."""
+        for clase, espera in (('negro', True), ('nada', False)):
+            with mock.patch.object(C, 'LEER', lambda: (None, '')), mock.patch.object(C, 'ESTADO', lambda: {'clase': clase}), \
+                    mock.patch.dict(M.ROBOT_ACTUAL, {'simulado': False}):
+                self.assertEqual(C.sigue_en_la_cw((548., 139.), lambda _: None), espera)
+
+
 @unittest.skipIf(SESION is None, 'sin la sesión de la visión')
 class Insistir(unittest.TestCase):
     def test_profundidad_copiada_de_otro_proceso(self):
@@ -167,7 +176,23 @@ class Insistir(unittest.TestCase):
         self.assertEqual(cierres, 2)
         ult = pedidos[-1]
         self.assertGreaterEqual(float(ult[ult.index('--profundidad-mm') + 1]), 47.)
-        self.assertAlmostEqual(float(ult[ult.index('--y') + 1]), 128., delta=.1)
+        x, y = (float(ult[ult.index(k) + 1]) for k in ('--x', '--y'))
+        self.assertAlmostEqual(np.hypot(x - 536.6, y - 128.), C.METER_MM, delta=.2)       # y metida en la caja, sobre lo que midió la cámara
+        self.assertGreater(x, 545.)
+
+    def test_solo_hondo_pide_separarla_y_luego_agarra(self):
+        """18/12: modo solo robot: junto al pistón no mueve el brazo; cuando la separan, la toma de abajo con los dedos metidos."""
+        sitios, pedidos, real = [(536.6, 152.6, 4.6), (536., 122., 2.)], [], C.generar
+        with mock.patch.object(C, 'SOLO_HONDO', True), mock.patch.object(C, 'ESTABLE_AUTO_S', .1), \
+                mock.patch.object(C, '_esperar_movida', lambda *a, **k: sitios[1]), \
+                mock.patch.object(C, 'generar', lambda a: pedidos.append(list(a)) or real(a)):
+            res, r, dichos, cierres, _ = self.correr([(True, '')], caja=sitios[0])
+        self.assertEqual((res[0], cierres), ('ok', 1), dichos)
+        self.assertEqual(sum('NO SE AGARRA' in t for t in dichos), 1)
+        self.assertEqual(sum('SE MUEVE AHORA' in t for t in dichos), 1)
+        ult = pedidos[-1]
+        self.assertAlmostEqual(float(ult[ult.index('--x') + 1]), 536. + C.METER_MM, delta=.5)
+        self.assertGreaterEqual(float(ult[ult.index('--profundidad-mm') + 1]) if '--profundidad-mm' in ult else 60., 47.)
 
     def test_sin_centrar_vuelve_a_medir(self):
         res, _, dichos, cierres, _ = self.correr([(True, '')], centrar=[('fallo', 'NO se baja: la pinza sigue corrida', [])])

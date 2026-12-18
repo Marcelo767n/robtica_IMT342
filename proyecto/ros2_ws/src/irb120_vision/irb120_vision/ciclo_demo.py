@@ -417,6 +417,11 @@ def _varilla(props):
 # SUJETAR = primera bajada, con la caja pegada al pistón: el dedo pasa por encima de la cabeza verde (Z 345). 16/12: 32 → 37
 # AGARRE = segunda bajada, la que se la lleva. 16/12: 47 → 57
 SUJETAR_MM, AGARRE_MM = (37., 32.), (57., 52., 47.)
+# 18/12 (mesa, video): la punta llegaba al CENTRO de la caja: los dedos la tomaban por media cara y al alzarla giraba y se soltaba. Se meten
+# METER_MM más, hacia delante de la pinza. Calculado en 6 posiciones: no acerca la pinza ni a la varilla ni al pistón
+METER_MM = 15.
+CERRAR_S = 2.              # cerrada la pinza, espera antes de levantar (la presión sigue subiendo después de tocar la caja)
+SOLO_HONDO = False         # True (modo solo robot): nunca se la lleva tomada de arriba; si está junto al pistón se pide separarla, sin mover el brazo
 APERTURA_CADA = 10        # cajas entre pruebas de apertura con fotos
 _APERTURA = {'ok': False, 'cajas': 0}
 Y_MAX_PISTON_MM = 100.   # 15/12: calculado con las zonas de celda_profinet.yaml (X 520–545, yaw 0): Y 99 pasa, Y 102 no
@@ -428,13 +433,16 @@ MISMO_SITIO_MM = 40.
 
 
 def sigue_en_la_cw(xy, dormir=time.sleep, lecturas=3):
-    """True si la cámara ve una caja confirmada donde estaba la que se acaba de retirar (no se agarró o se cayó ahí mismo)."""
+    """True si la cámara ve la caja todavía en la CW: donde estaba o, con los nodos ROS 2, en cualquier parte (18/12 18:53: se soltó al alzarla,
+    quedó 32 mm más allá y se dio por entregada)."""
     if M.ROBOT_ACTUAL.get('simulado'):
         return False
     votos = 0
     for _ in range(lecturas):
         pose, _t = (LEER or pose_vision)()
-        votos += pose is not None and math.hypot(pose[0] - xy[0], pose[1] - xy[1]) < MISMO_SITIO_MM
+        d = ESTADO() if ESTADO is not None else None
+        votos += (d is not None and d.get('clase') == 'negro') \
+            or (pose is not None and math.hypot(pose[0] - xy[0], pose[1] - xy[1]) < MISMO_SITIO_MM)
         dormir(0.25)
     return votos * 2 > lecturas
 
@@ -531,10 +539,12 @@ def donde_quedo(x, y, *, dormir=time.sleep, parar=lambda: False, max_s=None, n=8
     return None
 
 
-def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep, parar=lambda: False, van=lambda: 0., vez=1):
+def apartar(carpeta, perfil, base, caja_y, *, caja_x=None, imprimir=print, dormir=time.sleep, parar=lambda: False, van=lambda: 0., vez=1):
     """Ejecuta plan_apartar. → ('ok', detalle, argumentos nuevos) o ('fallo' | 'parado', detalle, base). Si no hay plan, sigue como antes."""
     from irb120_vision.proponer_retiro import ultima_postura
     q = ultima_postura(Path(carpeta) / M.RESULTADOS)[2]
+    caja_x = float(base[1]) if caja_x is None else caja_x
+    ox, oy = float(base[1]) - caja_x, float(base[3]) - caja_y      # lo que la orden va corrida de la caja: el centrado y METER_MM
     plan, motivo = plan_apartar(base, q, caja_y, perfil, carpeta)
     if plan is None:
         imprimir(f'[ciclo] la caja no se puede apartar del pistón ({motivo}): se agarra arriba')
@@ -552,7 +562,7 @@ def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep,
     pose = None
     if not M.ROBOT_ACTUAL.get('simulado') and LEER is not None:
         dormir(0.8)
-        pose = donde_quedo(x=float(base[1]), y=(caja_y + dy, caja_y), dormir=dormir, parar=parar)
+        pose = donde_quedo(x=caja_x, y=(caja_y + dy, caja_y), dormir=dormir, parar=parar)
         if pose is None:              # 18/12 10:16: se bajó a ciegas y un dedo cayó sobre la caja. Nunca más sin verla
             v = '' if parar() else volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar, z_min=Z_TRAS_AGARRE_MM)
             return ('parado' if parar() else 'fallo' if v else 'reintentar'), 'tras apartar la caja la cámara no ve dónde quedó: no se baja a ciegas', base
@@ -560,13 +570,13 @@ def apartar(carpeta, perfil, base, caja_y, *, imprimir=print, dormir=time.sleep,
         return 'ok', '', nuevos
     x2, y2, yaw2 = pose
     imprimir(f'[ciclo] la caja quedó en X {x2:.1f} Y {y2:.1f} (se corrió {caja_y - y2:.0f} de {-dy:.0f} mm): se agarra ahí')
-    sin = ['--x', f'{x2:.1f}', '--y', f'{y2:.1f}', '--yaw', f'{yaw2:.1f}', *base[6:8], '--desde-ultima']
+    sin = ['--x', f'{x2 + ox:.1f}', '--y', f'{y2 + oy:.1f}', '--yaw', f'{yaw2:.1f}', *base[6:8], '--desde-ultima']
     sujetar, hondas = profundidades(perfil)
     extra, motivo = _elegir_profundidad(sin, [['--profundidad-mm', f'{v:g}'] for v in (*hondas, *sujetar)], sujetar[0],
                                         ultima_postura(Path(carpeta) / M.RESULTADOS)[2], carpeta, perfil)
     if not motivo and float(extra[1]) <= sujetar[0]:                       # sigue donde solo se puede tomar de arriba
         if vez < APARTAR_VECES and van() < APARTAR_OTRA_MAX_S:
-            return apartar(carpeta, perfil, sin + extra, float(y2), imprimir=imprimir, dormir=dormir, parar=parar, van=van, vez=vez + 1)
+            return apartar(carpeta, perfil, sin + extra, float(y2), caja_x=float(x2), imprimir=imprimir, dormir=dormir, parar=parar, van=van, vez=vez + 1)
         imprimir('[ciclo] AVISO: sigue junto al pistón: se la lleva tomada de arriba (se puede caer)')
     if motivo:
         v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar, z_min=Z_TRAS_AGARRE_MM)
@@ -628,6 +638,14 @@ def centrar(carpeta, perfil, base, pose, antes, *, imprimir=print, dormir=time.s
         if not ok:
             return ('parado' if parar() else 'fallo'), f'al recolocar la pinza ({fila and fila.get("motivo")})', base
     return 'ok', '', base
+
+
+def meter(args, q, mm=None):
+    """Los mismos argumentos con la punta `mm` más adentro de la caja, en la dirección horizontal a la que apunta la pinza en `q`."""
+    from irb120_vision.seguridad_pinza import _marco
+    z = _marco(q)[1][:2, 2]
+    d = (METER_MM if mm is None else mm) * z / max(float(np.linalg.norm(z)), 1e-6)
+    return ['--x', f'{float(args[1]) + d[0]:.1f}', '--y', f'{float(args[3]) + d[1]:.1f}', *args[4:]]
 
 
 def _elegir_profundidad(base0, opciones, encima_mm, q_alto, carpeta, perfil):
@@ -703,6 +721,18 @@ def _abrir_y_volver(carpeta, *, imprimir, dormir, parar):
     return volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar, z_min=Z_TRAS_AGARRE_MM)
 
 
+def _esperar_movida(antes, *, imprimir, dormir, parar):
+    """Espera a que la caja quede quieta en OTRO sitio (la movieron a mano). → pose o None si hay que parar."""
+    while not parar():
+        p = esperar_pose(LEER or pose_vision, estable_s=ESTABLE_AUTO_S, imprimir=imprimir, dormir=dormir, parar=parar)
+        if p is None:
+            return None
+        if math.hypot(p[0] - antes[0], p[1] - antes[1]) > 4. or abs((p[2] - antes[2] + 45) % 90 - 45) > 5.:
+            return p
+        dormir(0.5)
+    return None
+
+
 def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=lambda: False, automatico=True, al_salir=None, apertura=None,
             reintentos=REINTENTOS, limite_s=None, seguir=lambda: ''):
     """Una caja, con todos los intentos que hagan falta (17/12). Cada intento vuelve a MEDIR la caja desde cero: si la pinza no quedó centrada, cerró
@@ -713,6 +743,12 @@ def retirar(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=l
     while True:
         r, detalle = _intento(carpeta, perfil, pose, imprimir=imprimir, dormir=dormir, parar=parar, automatico=automatico, al_salir=al_salir,
                               apertura=apertura)
+        if r == 'acomodar':                       # no cuenta como intento: el brazo está en el reposo y se espera a que muevan la caja
+            imprimir(f'[ciclo] NO SE AGARRA: {detalle}')
+            pose = _esperar_movida(pose, imprimir=imprimir, dormir=dormir, parar=parar)
+            if pose is None:
+                return 'parado', detalle
+            continue
         if r != 'reintentar':
             return r, detalle
         if parar():
@@ -772,7 +808,9 @@ def _intento(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=
     sujetar, hondas = profundidades(perfil)
     opciones = [primera, *(['--profundidad-mm', f'{min(v, prof or 99):g}'] for v in (*hondas, *sujetar))]
     q_alto = [s['q'] for p in verif for s in p['secuencia'] if 'q' in s][-1]
-    extra, motivo = _elegir_profundidad(base0, opciones, sujetar[0], q_alto, carpeta, perfil)        # ANTES de mover nada
+    extra, motivo = _elegir_profundidad(meter(base0, q_alto), opciones, sujetar[0], q_alto, carpeta, perfil)        # ANTES de mover nada
+    if SOLO_HONDO and (motivo or (extra[1:] and float(extra[1]) <= sujetar[0])):
+        return 'acomodar', f'la caja (X {x:.0f} Y {y:.0f}) está muy cerca del pistón verde o de la varilla: no se puede tomar de abajo. Sepárala 2 cm o más' + (f' ({motivo})' if motivo else '')
     motivo, base = _zonas(verif, q_ini, perfil) or motivo, base0 + extra
     # 18/12: «!=» y no «is not»: en la celda ROS 2 `extra` vuelve COPIADA de otro proceso (celda_ros/calculo.py); con la caja lejos del pistón
     # ([] = la profundidad del perfil) entraba aquí y `extra[1]` cortaba el retiro con IndexError (mesa 17/12 19:14)
@@ -827,14 +865,17 @@ def _intento(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=
         v = '' if r == 'parado' else volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
         return ('reintentar' if r == 'fallo' and not v else r), detalle + (f' (el brazo queda en alto: {v})' if v else '')
     n = len(extra)
-    sin = base[:len(base) - n] if n else base        # ya centrada (unos mm corrida): la profundidad elegida antes puede no caber en el sitio final
+    sin = meter(base[:len(base) - n] if n else base, ultima_postura(ruta_res)[2])        # ya centrada (unos mm corrida): la profundidad elegida antes puede no caber en el sitio final
     extra, motivo = _elegir_profundidad(sin, opciones[opciones.index(extra):], sujetar[0], ultima_postura(ruta_res)[2], carpeta, perfil)
     if motivo:
         v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
         return ('reintentar' if abre and not v else 'fallo'), f'NO se baja: {motivo}. ' + ('El brazo volvió a cero' if not v else f'El brazo queda en alto: {v}')
+    if SOLO_HONDO and extra[1:] and float(extra[1]) <= sujetar[0]:
+        v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
+        return ('fallo' if v else 'acomodar'), 'ya centrada, la pinza no puede bajar junto al pistón verde: separa la caja 2 cm o más' + (f' ({v})' if v else '')
     base = sin + extra
     if APARTAR and extra[1:] and float(extra[1]) <= sujetar[0]:
-        r, detalle, base = apartar(carpeta, perfil, base, float(y), imprimir=imprimir, dormir=dormir, parar=parar, van=lambda: time.monotonic() - t0)
+        r, detalle, base = apartar(carpeta, perfil, base, float(y), caja_x=float(x), imprimir=imprimir, dormir=dormir, parar=parar, van=lambda: time.monotonic() - t0)
         if r != 'ok':
             return r, detalle
     try:
@@ -845,6 +886,9 @@ def _intento(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=
     if motivo:
         return 'fallo', f'NO se baja: {motivo}'
     etapas = agrupar(agarre)
+    for e in etapas:
+        if e['id'].endswith('_agarrar') and 'pinza' in e['secuencia'][0]:
+            e['secuencia'][0]['pausa_s'] = max(CERRAR_S, float(e['secuencia'][0].get('pausa_s') or 0.))
     if automatico:
         q_ahora = ultima_postura(ruta_res)[2]
         etapas = preparar_rapido(etapas, q_ahora)

@@ -269,7 +269,7 @@ def con_plc(n, perfil):
 def solo_robot(n, perfil, una_vez=False):
     """Sin PLC (18/12): la cámara ve la caja y el robot la retira. Nadie espera al otro lado, así que no hay límite de tiempo para reintentar, y si
     hay que acomodar la caja a mano se sigue esperando en vez de terminar. Un error del robot o una parada SÍ detienen el ciclo."""
-    ciclo_demo.REMEDIR_MAX_S, ciclo_demo.APARTAR_OTRA_MAX_S = None, float('inf')
+    ciclo_demo.REMEDIR_MAX_S, ciclo_demo.SOLO_HONDO = None, True
     sel = n.datos['robot'].get('selector')
     if sel is not None and sel < 100:
         n.decir(f'[celda] AVISO: el selector del FlexPendant está al {sel} %: todo irá más lento. Para ir rápido, 100 %')

@@ -20,7 +20,7 @@ class SoloRobot(unittest.TestCase):
         dichos = []
         n = SimpleNamespace(datos={'robot': {'selector': selector}}, carpeta='/tmp', pose=lambda: ((536., 120., 0.), 'ok'),
                             parado=SimpleNamespace(is_set=lambda: False), decir=dichos.append)
-        with mock.patch.multiple(C, REMEDIR_MAX_S=C.REMEDIR_MAX_S, APARTAR_OTRA_MAX_S=C.APARTAR_OTRA_MAX_S, revisar_inicio=lambda *a, **k: '',
+        with mock.patch.multiple(C, REMEDIR_MAX_S=C.REMEDIR_MAX_S, SOLO_HONDO=False, revisar_inicio=lambda *a, **k: '',
                                  pinza_cerrada=lambda *_: False, esperar_pose=lambda *a, **k: (536., 120., 0.), retirar=retirar):
             r = NC.solo_robot(n, 'perfil')
             return r, dichos, C.REMEDIR_MAX_S
