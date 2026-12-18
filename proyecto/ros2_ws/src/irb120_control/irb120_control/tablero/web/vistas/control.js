@@ -380,10 +380,15 @@
       R.vel.value = '30';            // 16/12: llegando a la caja baja sola al 5 / 10 / 12 %
       R.cal = document.createElement('select');
       for (const [v, t] of [['aruco', 'Cámara: automática (segundos)'], ['robot', 'Cámara: calibrar con el brazo (solo si no ve los ArUco)']]) { const o = el('option', '', t); o.value = v; R.cal.append(o); }
-      const lp = el('label', 'op'); R.plc = document.createElement('input'); R.plc.type = 'checkbox'; lp.append(R.plc, document.createTextNode('Conectar con el PLC (el PLC avisa la caja detenida)'));
+      R.modo = document.createElement('select');
+      for (const [v, t] of [['solo', 'Solo robot (sin PLC): la cámara ve la caja'], ['plc', 'Con PLC: el PLC avisa la caja detenida']]) { const o = el('option', '', t); o.value = v; R.modo.append(o); }
+      const ayuda = el('p', '');
+      const textoModo = () => { ayuda.textContent = R.modo.value === 'plc' ? 'HMI en AUTO, modo NORMAL (Modo_Ciclico = FALSE) y selector del FlexPendant al 100 %.'
+        : 'Cinta parada. Pon la caja a 2 cm o más del pistón y sal del alcance: el robot arranca solo a los 3 s. Selector del FlexPendant al 100 %.'; };
+      R.modo.addEventListener('change', textoModo); textoModo();
       const lb = el('label', 'op'); R.baile = document.createElement('input'); R.baile.type = 'checkbox'; lb.append(R.baile, document.createTextNode('Bailar con la caja de camino al recipiente'));
-      for (const x of [R.vel, R.cal]) { x.style.width = '100%'; x.style.boxSizing = 'border-box'; }
-      p2.append(R.vel, R.cal, lp, lb, el('p', '', 'Con PLC: HMI en AUTO, modo NORMAL (Modo_Ciclico = FALSE) y selector del FlexPendant al 100 %.'));
+      for (const x of [R.modo, R.vel, R.cal]) { x.style.width = '100%'; x.style.boxSizing = 'border-box'; }
+      p2.append(R.modo, R.vel, R.cal, lb, ayuda);
       // Paso 3: contraseña e INICIAR
       const p3 = el('div', 'ct-paso'); p3.append(el('h4')); p3.firstChild.innerHTML = '<b>3</b>Iniciar';
       R.clave = document.createElement('input'); R.clave.type = 'password'; R.clave.placeholder = 'contraseña RWS (no se guarda)'; R.clave.autocomplete = 'off';
@@ -457,7 +462,8 @@
         if (/ServidorPC ACTIVO|brazo en el reposo ✔/.test(x)) pon('robot', 'listo ✔', 'ok');
         else if (/EL ROBOT SE MUEVE/.test(x)) pon('robot', 'moviéndose', 'aviso');
         else if (/NO EMPIEZA|DETENIDO|no llegó/.test(x)) pon('robot', 'detenido', 'error');
-        if (/enlace con el PLC ACTIVO/.test(x)) pon('plc', 'enlazado ✔', 'ok');
+        if (/solo robot \(sin PLC\)/.test(x)) pon('plc', 'no se usa', '');
+        else if (/enlace con el PLC ACTIVO/.test(x)) pon('plc', 'enlazado ✔', 'ok');
         else if (/enlace con el PLC SIN ENLACE/.test(x)) pon('plc', 'esperando al PLC…', 'aviso');
         else if (/MODO CÍCLICO/.test(x)) pon('plc', 'en MODO CÍCLICO: no retira', 'error');
         let m;
@@ -467,9 +473,9 @@
       }
     }
     async function presentacion(acc) {
-      const cuerpo = { clave: R.clave.value, velocidad: Number(R.vel.value), confirmo: R.conf.checked, plc: R.plc.checked, baile: R.baile.checked, calibrar: R.cal.value === 'robot' };
+      const cuerpo = { clave: R.clave.value, velocidad: Number(R.vel.value), confirmo: R.conf.checked, plc: R.modo.value === 'plc', baile: R.baile.checked, calibrar: R.cal.value === 'robot' };
       let conf = null;
-      if (acc === 'iniciar') conf = '¿INICIAR la celda automática?\n\nEl robot se moverá SOLO, caja tras caja, a ' + R.vel.value + ' %.\nTen la mano en el Stop.';
+      if (acc === 'iniciar') conf = '¿INICIAR la celda automática ' + (R.modo.value === 'plc' ? 'CON PLC' : 'SIN PLC (solo robot)') + '?\n\nEl robot se moverá SOLO, caja tras caja, a ' + R.vel.value + ' %.\nTen la mano en el Stop.';
       if (acc === 'detener') conf = '¿Detener el programa? (El tramo en curso termina; para el robot al instante: Stop.)';
       const j = await accion('presentacion/' + acc, cuerpo, conf, acc === 'verificar' ? 'Verificando todo…' : (acc === 'iniciar' ? 'Verificando e iniciando…' : 'Deteniendo…'));
       if (acc !== 'detener') R.clave.value = acc === 'iniciar' && j && j.ok ? '' : R.clave.value;

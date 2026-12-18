@@ -19,7 +19,7 @@ def ordenes(a):
     per, sim = ['--perfil', str(a.perfil)], ['--simulado'] if a.simulado else []
     vel = ['--velocidad', str(a.velocidad), '--velocidad-viaje', str(a.velocidad_viaje), '--velocidad-agarre', str(a.velocidad_agarre)]
     d = {'robot': ['nodo_robot', *per, *vel, *sim, *(['--continuo'] if a.continuo else []), *([] if a.simulado else ['--clave-stdin'])],
-         'vision': ['nodo_vision', *per, *sim]}
+         'vision': ['nodo_vision', *per, *sim, *(['--pose-fija', *map(str, a.pose_fija)] if a.simulado and a.pose_fija else [])]}
     if a.plc:
         d['plc'] = ['nodo_plc', *sim]
     d['ciclo'] = ['nodo_ciclo', *per, *(['--plc'] if a.plc else []), *(['--pinza-vacia'] if a.pinza_vacia else []),
@@ -39,6 +39,7 @@ def main(argv=None):
         ap.add_argument(n, type=int, default=v)
     for n in ('--plc', '--simulado', '--pinza-vacia', '--calibrar-robot', '--una-vez', '--baile', '--continuo', '--clave-stdin'):
         ap.add_argument(n, action='store_true')
+    ap.add_argument('--pose-fija', type=float, nargs=3, metavar=('X', 'Y', 'YAW'), help='con --simulado: dónde está la caja')
     ap.add_argument('--rapido', action='store_true', help='40 / 100 / 12 %% (normal / por el aire / llegando a la caja) en vez de 30 / 70 / 10')
     ap.add_argument('--lento', action='store_true', help='15 / 30 / 5 %%, las de los primeros agarres reales (16/12)')
     a = ap.parse_args(argv)

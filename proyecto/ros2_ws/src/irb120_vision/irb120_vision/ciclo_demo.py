@@ -451,7 +451,7 @@ APARTAR_OTRA_MAX_S = 52.     # ... solo si van menos segundos que estos (otra vu
 APRETAR_S = 2.5              # cerrada la pinza, lo que se espera antes de alzar: la presión sube después de tocar la caja
 ALZAR_MM = 40.
 MIRAR_APARTADA_S = 4.        # lo que se espera a ver dónde quedó la caja tras apartarla del pistón
-REMEDIR_MAX_S = 25.          # lo que se espera a que la cámara vuelva a confirmar la caja entre intentos
+REMEDIR_MAX_S = 25.          # (None = sin límite, en el modo solo robot) lo que se espera a que la cámara vuelva a confirmar la caja entre intentos
 Z_TRAS_AGARRE_MM = 405.      # tras cerrar en el aire la punta queda a ~420: por encima de la caja (385), se puede subir recto
 Y_APARTADA_MM = (128., 122.) # dónde se deja la caja para poder bajar al lado de la cabeza verde. A Y 130 la pinza ya bajó a 50 mm (01:27)
 APARTAR_MAX_MM = 35.
@@ -904,8 +904,9 @@ def ciclo(carpeta, perfil, *, leer=pose_vision, imprimir=print, parar=lambda: Fa
                             parar=parar)
         if pose is None:
             return 'parado'
+        t0 = time.monotonic()
         r, detalle = retirar(carpeta, perfil, pose, imprimir=imprimir, dormir=dormir, parar=parar, automatico=automatico)
-        imprimir(f'[ciclo] caja {n} ' + ('EN EL RECIPIENTE ✔' if r == 'ok' else f'{detalle}' + (' — DETENIDO' if automatico else '')))
+        imprimir(f'[ciclo] caja {n} ' + (f'EN EL RECIPIENTE ✔ ({time.monotonic() - t0:.0f} s)' if r == 'ok' else f'{detalle}' + (' — DETENIDO' if automatico else '')))
         if r in ('pinza_cerrada', 'parado'):
             return r
         if una_vez or (automatico and r != 'ok'):

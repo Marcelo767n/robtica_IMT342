@@ -45,6 +45,7 @@ brazo.sh · IRB 120 desde la PC        (robot: $host · cambiar con ROBOT_HOST=.
     ./brazo.sh listo                             ANTES DE PRESENTAR: espera cable y cámara, pone la IP y abre el panel
     ./brazo.sh celda-ros --plc                   CELDA EN NODOS ROS 2 (visión, robot, PLC, ciclo) con el equipo real
                                                  (--lento | --rapido · --baile: baila con la caja de camino al recipiente)
+    ./brazo.sh solo-robot                        la celda SIN PLC: cámara y robot (--rapido | --lento | --ensayo)
     ./brazo.sh celda-ros --ensayo --plc          la misma celda ROS 2 toda simulada (--launch: con ros2 launch)
     ./brazo.sh compilar-celda                    compila la acción /celda/mover (una vez)
     ./brazo.sh presentacion [--velocidad N]      PRESENTACIÓN AUTOMÁTICA: cámara, vista CW, fondo y ciclo sin «si» (escribir AUTO)
@@ -627,6 +628,10 @@ case "$cmd" in
     export PYTHONDONTWRITEBYTECODE=1
     export PYTHONPATH="$here/src/irb120_vision:$here/src/irb120_control:$here/src/irb120_conexion${PYTHONPATH:+:$PYTHONPATH}"
     exec "${ROS_PY312:-$HOME/ros_py312/bin/python}" -m irb120_vision.guardar_postura "$@" ;;
+  solo-robot)
+    # 18/12: la celda SIN PLC: la cámara ve la caja y el robot la retira. Mismas opciones (--rapido, --lento, --ensayo, --una-vez).
+    sin_plc=(); for a in "$@"; do [[ "$a" == --plc ]] || sin_plc+=("$a"); done
+    exec "$here/brazo.sh" celda-ros "${sin_plc[@]}" ;;
   celda-ros)
     # 16/12: la celda en NODOS ROS 2 (visión, robot, PLC y ciclo). Reemplaza a `presentacion`.
     #   ./brazo.sh celda-ros --plc            mesa real, dominio 120 (contraseña RWS una vez)

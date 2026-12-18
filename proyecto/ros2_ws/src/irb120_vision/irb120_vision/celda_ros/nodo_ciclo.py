@@ -30,6 +30,24 @@ FRESCO_S = 1.0
 ESPERA_ROBOT_S = 300.       # contraseña, Motors On e «Iniciar» en el FlexPendant
 
 
+def resultado_anotado(ruta, ident, cola_bytes=65536):
+    """La fila de `ident` en cola_resultados.jsonl (mira solo el final del archivo), o None."""
+    try:
+        with open(ruta, 'rb') as f:
+            f.seek(max(0, f.seek(0, 2) - cola_bytes))
+            lineas = f.read().decode('utf-8', 'ignore').splitlines()
+    except OSError:
+        return None
+    for linea in reversed(lineas):
+        try:
+            fila = json.loads(linea)
+        except ValueError:
+            continue
+        if isinstance(fila, dict) and fila.get('id') == ident:
+            return fila
+    return None
+
+
 class NodoCiclo(Node):
     def __init__(self, carpeta):
         super().__init__('celda_ciclo')
@@ -101,6 +119,15 @@ class NodoCiclo(Node):
             sale['meta'].get_result_async().add_done_callback(lambda r: (sale.update(r=r.result().result), hecho.set()))
         futuro.add_done_callback(aceptada)
         while not hecho.wait(0.5):
+            # 18/12 (ensayo): DDS puede perder la respuesta de la acción («client will not receive response») y la celda quedaba colgada con la caja
+            # agarrada. El nodo del robot anota cada resultado ANTES de responder: si ya está en el registro, se sigue con ese
+            fila = resultado_anotado(self.carpeta / M.RESULTADOS, d.get('id'))
+            if fila is not None and not hecho.wait(1.):
+                self.orden = None
+                self.decir(f'[celda] la respuesta de {d.get("id")} se perdió en la red de nodos: se usa la del registro ({fila.get("resultado")})')
+                return fila.get('resultado') in ciclo_demo.OK
+            if hecho.is_set():
+                break
             if not self.fresco('robot') and not self.cli.server_is_ready():
                 self._anotar(d, 'error', 'se perdió el nodo del robot con la orden en curso')
                 return False
@@ -163,6 +190,9 @@ class NodoCiclo(Node):
             time.sleep(0.5)
         self.decir(f'[celda] NO se pudo tomar el fondo ({texto}): se sigue con el anterior')
         return False
+
+
+HUECO_PISTON_MM = 20      # con este hueco entre la caja y el pistón se agarra honda de una vez, sin apartarla (~20 s menos)
 
 
 def esperar(nodo, condicion, segundos):
@@ -236,6 +266,18 @@ def con_plc(n, perfil):
         time.sleep(PP.PERIODO_S)
 
 
+def solo_robot(n, perfil, una_vez=False):
+    """Sin PLC (18/12): la cámara ve la caja y el robot la retira. Nadie espera al otro lado, así que no hay límite de tiempo para reintentar, y si
+    hay que acomodar la caja a mano se sigue esperando en vez de terminar. Un error del robot o una parada SÍ detienen el ciclo."""
+    ciclo_demo.REMEDIR_MAX_S, ciclo_demo.APARTAR_OTRA_MAX_S = None, float('inf')
+    sel = n.datos['robot'].get('selector')
+    if sel is not None and sel < 100:
+        n.decir(f'[celda] AVISO: el selector del FlexPendant está al {sel} %: todo irá más lento. Para ir rápido, 100 %')
+    n.decir(f'[celda] LISTO, solo robot (sin PLC): pon la caja en la CW a {HUECO_PISTON_MM / 10:g} cm o más del pistón y sal del alcance: se mueve '
+            f'solo {ciclo_demo.ESTABLE_AUTO_S:g} s después de verla quieta')
+    return ciclo_demo.ciclo(n.carpeta, perfil, leer=n.pose, parar=n.parado.is_set, imprimir=n.decir, automatico=True, una_vez=una_vez)
+
+
 def trabajar(n, perfil, a):
     try:
         motivo = preparar(n, perfil, a)
@@ -247,8 +289,7 @@ def trabajar(n, perfil, a):
             con_plc(n, perfil)
         else:
             n.etapa = 'cajas'
-            n.decir('[celda] LISTO: pon cajas en la CW')
-            r = ciclo_demo.ciclo(n.carpeta, perfil, leer=n.pose, parar=n.parado.is_set, imprimir=n.decir, automatico=True, una_vez=a.una_vez)
+            r = solo_robot(n, perfil, a.una_vez)
             n.resultado = 0 if r in ('ok', 'parado') else 1
     except Exception as exc:
         n.decir(f'[celda] ERROR: {type(exc).__name__}: {exc}')

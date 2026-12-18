@@ -762,3 +762,5 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **18/12 10:56, CAJA AGARRADA (video y usuario), pegada al pistón (Y 152,6), velocidad normal:** apartarla no la movió (0 de 25 mm); la cámara lo vio y se levantó directo desde ahí
   a 37 mm bajo la tapa (dedos 5,6 mm). Soltada a los 64 s. El usuario pide tomarla más abajo: con la caja contra el pistón el dedo ya pasa a ~2 mm de la cabeza verde.
 - Cambio (simulado; PENDIENTE mesa): `ciclo_demo.APARTAR = False`: no se aparta, se levanta directo, y así da el tiempo para un segundo intento.
+- 18/12 (tarde, simulado; PENDIENTE mesa): modo **solo robot** (`./brazo.sh solo-robot [--rapido]`, en el panel «Solo robot (sin PLC)»). Con la caja a 2 cm o más del pistón
+  se agarra honda sin apartarla. En un ensayo se perdió la respuesta de una orden entre nodos y la celda quedó esperando con la caja agarrada: ahora sigue con el resultado del registro.
