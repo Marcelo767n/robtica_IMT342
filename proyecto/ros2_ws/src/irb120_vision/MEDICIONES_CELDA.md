@@ -773,3 +773,5 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   Corrección `ciclo_demo.LATERAL_MM = 5` hacia -Y después del centrado (simulado; PENDIENTE mesa). Explica también el torque de las 19:05 mejor que la varilla, sin confirmar.
 - **18/12 19:29, MESA, con LATERAL_MM = 5 (solo robot, velocidad NORMAL 30/70/10):** caja en Y 130,8, al primer intento, 45 s. En el video los dos dedos pasan libres, el de arriba por detrás de la
   tapa, y la caja sube derecha (dedos 3,6 mm, el cierre más apretado del día). Salió en Normal: la causa de las fallas era el corrimiento, no la velocidad.
+- **18/12 19:29–19:37, última tanda (solo robot, normal, LATERAL_MM = 5), del registro:** 5 cajas entregadas. Las 3 primeras al primer intento (45, 43 y 41 s; Y 130,8 / 129,0 / 139,7). La 4.ª
+  (Y 148,0, junto al pistón) y la 5.ª (girada -30°) necesitaron un segundo intento. PENDIENTE: caja pegada al pistón, cajas muy giradas y repetir con el PLC.
