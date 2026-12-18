@@ -755,3 +755,7 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   Subido recto y llevado a cero con `/celda/mover`. Esto explica los cierres en el aire del 17/12.
 - Cambios (simulado; PENDIENTE mesa): se alza 12 mm antes de correrla y se apoya; tras apartarla se mide aunque el dedo tape parte de la tapa; si no se ve, vuelve a
   cero en vez de bajar; un ArUco tapado por el brazo ya no dispara la recalibración a mitad del agarre.
+- **18/12 10:47, con el alzado de 12 mm:** la caja (Y 143,8) tampoco se movió (Y 145,4 después). La cámara lo vio, la agarró donde estaba a 37 mm, la perdió (dedos 7,1 mm) y
+  el brazo volvió solo a cero. No hay video. Sujetando a 37 mm los dedos sí aprietan (cierre igual al de los agarres buenos), pero la caja no acompaña.
+- **10:49:** caja girada 43° contra el pistón: la pose no se confirma en 25 s; el brazo no se movió. Silueta: caja de 80–90 mm de alto, no un cubo de 50.
+- Calculado (X 520–555, giro 0 y 8°): hasta Y 134 se agarra a 57–60 mm de una vez, sin apartarla. Son ~1,6 cm o más entre la caja y la cabeza verde.
