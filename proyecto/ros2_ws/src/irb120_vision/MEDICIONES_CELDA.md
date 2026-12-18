@@ -771,3 +771,5 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
 - **18/12 19:20–19:27, video, la causa de los cierres en el aire:** el dedo que se ve ARRIBA en la imagen (lado -Y) se montaba sobre el borde de la tapa; el de abajo pasaba con espacio de sobra.
   En el agarre bueno (19:23:24, Y 121,6, 37 s, velocidad normal) ese dedo baja por detrás de la caja y la tapa lo tapa. Al cruzar la altura de la tapa: falló = pisa 3 mm / sobran ~11; agarró = 0 / ~7.
   Corrección `ciclo_demo.LATERAL_MM = 5` hacia -Y después del centrado (simulado; PENDIENTE mesa). Explica también el torque de las 19:05 mejor que la varilla, sin confirmar.
+- **18/12 19:29, MESA, con LATERAL_MM = 5 (solo robot, velocidad NORMAL 30/70/10):** caja en Y 130,8, al primer intento, 45 s. En el video los dos dedos pasan libres, el de arriba por detrás de la
+  tapa, y la caja sube derecha (dedos 3,6 mm, el cierre más apretado del día). Salió en Normal: la causa de las fallas era el corrimiento, no la velocidad.
