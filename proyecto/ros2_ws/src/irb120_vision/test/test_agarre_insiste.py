@@ -177,8 +177,8 @@ class Insistir(unittest.TestCase):
         ult = pedidos[-1]
         self.assertGreaterEqual(float(ult[ult.index('--profundidad-mm') + 1]), 47.)
         x, y = (float(ult[ult.index(k) + 1]) for k in ('--x', '--y'))
-        self.assertAlmostEqual(np.hypot(x - 536.6, y - 128.), C.METER_MM, delta=.2)       # y metida en la caja, sobre lo que midió la cámara
-        self.assertGreaterEqual(x, 536.5 + .9 * C.METER_MM)
+        self.assertAlmostEqual(np.hypot(x - 536.6, y - 128.), np.hypot(C.METER_MM, C.LATERAL_MM), delta=.2)       # corrida respecto de lo que midió la cámara
+        self.assertLess(y, 128. - .9 * C.LATERAL_MM)       # hacia -Y: arriba en la imagen
 
     def test_vuelve_a_cero_desde_media_bajada(self):
         """18/12 19:05: Stop con la caja entre los dedos abiertos: sube recto y va a cero. Con la pinza cerrada, no."""
@@ -212,7 +212,7 @@ class Insistir(unittest.TestCase):
         self.assertEqual((res[0], cierres), ('ok', 3), dichos)       # dos intentos de alejarla y el agarre bueno
         self.assertEqual(sum('NO SE AGARRA' in t for t in dichos), 1)
         ult = pedidos[-1]
-        self.assertAlmostEqual(float(ult[ult.index('--x') + 1]), 536. + C.METER_MM, delta=.5)
+        self.assertAlmostEqual(float(ult[ult.index('--y') + 1]), 122. - C.LATERAL_MM, delta=.5)
         self.assertGreaterEqual(float(ult[ult.index('--profundidad-mm') + 1]) if '--profundidad-mm' in ult else 60., 47.)
 
     def test_sin_centrar_vuelve_a_medir(self):

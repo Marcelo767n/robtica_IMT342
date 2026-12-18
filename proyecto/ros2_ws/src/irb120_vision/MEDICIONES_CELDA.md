@@ -768,3 +768,6 @@ cara superior y parte de las laterales (las sombreadas se confunden con la sombr
   entregada; corregido) y cuatro cierres en el aire. A las 19:05, separada a mano, RAPID se detuvo 2 mm antes de terminar la bajada (error de TORQUE en el FlexPendant: contacto; probable con la varilla, la base de los dedos estaba sobre ella por los 15 mm extra, sin confirmar). El usuario: «bajó muy rápido».
 - **Comparación de registros:** los agarres seguidos sin fallas (3 el 16/12 03:51–03:55 y 2 el 17/12 19:07–19:08) fueron TODOS en Lenta (15/30/5) y arrastrando la caja; en Normal, 4 de 4 fallaron el 17/12.
   Se vuelve a eso (Lenta por defecto en el panel, arrastre sin alzar, punta al centro). PENDIENTE mesa.
+- **18/12 19:20–19:27, video, la causa de los cierres en el aire:** el dedo que se ve ARRIBA en la imagen (lado -Y) se montaba sobre el borde de la tapa; el de abajo pasaba con espacio de sobra.
+  En el agarre bueno (19:23:24, Y 121,6, 37 s, velocidad normal) ese dedo baja por detrás de la caja y la tapa lo tapa. Al cruzar la altura de la tapa: falló = pisa 3 mm / sobran ~11; agarró = 0 / ~7.
+  Corrección `ciclo_demo.LATERAL_MM = 5` hacia -Y después del centrado (simulado; PENDIENTE mesa). Explica también el torque de las 19:05 mejor que la varilla, sin confirmar.

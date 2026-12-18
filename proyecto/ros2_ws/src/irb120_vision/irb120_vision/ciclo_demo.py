@@ -432,6 +432,9 @@ SUJETAR_MM, AGARRE_MM = (37., 32.), (57., 52., 47.)
 # METER_MM más, hacia delante de la pinza. Calculado en 6 posiciones: no acerca la pinza ni a la varilla ni al pistón
 # 18/12 19:15: en 0, SIN PROBAR: los 5 agarres buenos seguidos (16 y 17/12) fueron con la punta en el centro; el primer intento a 15 quedó a medias
 METER_MM = 0.
+# 18/12 19:25 (usuario, mirando la imagen: «la de arriba es la que falla, mándala más arriba»). Medido en el video cuando los dedos cruzan la altura de
+# la tapa: 20:12 (falló) el dedo de arriba pisa 3 mm de caja y al de abajo le sobran ~11; 23:22 (agarró) 0 y ~7. Con 5 pasan los dos en ambos casos
+LATERAL_MM = 5.            # hacia -Y (arriba en la imagen, lejos del pistón), a lo ancho de la pinza; después del centrado
 CERRAR_S = 2.              # cerrada la pinza, espera antes de levantar (la presión sigue subiendo después de tocar la caja)
 SOLO_HONDO = False         # True (modo solo robot): nunca se la lleva tomada de arriba; si está junto al pistón la alza y la aleja, y si no se mueve pide separarla
 APERTURA_CADA = 10        # cajas entre pruebas de apertura con fotos
@@ -660,11 +663,13 @@ def centrar(carpeta, perfil, base, pose, antes, *, imprimir=print, dormir=time.s
     return 'ok', '', base
 
 
-def meter(args, q, mm=None):
-    """Los mismos argumentos con la punta `mm` más adentro de la caja, en la dirección horizontal a la que apunta la pinza en `q`."""
+def meter(args, q, mm=None, lateral=None):
+    """Los argumentos con la punta `mm` más adentro de la caja (hacia donde apunta la pinza en `q`) y corrida `lateral` mm a lo ancho, hacia -Y."""
     from irb120_vision.seguridad_pinza import _marco
-    z = _marco(q)[1][:2, 2]
-    d = (METER_MM if mm is None else mm) * z / max(float(np.linalg.norm(z)), 1e-6)
+    R = _marco(q)[1]
+    z, a = R[:2, 2], R[:2, 1] * (-1. if R[1, 1] > 0 else 1.)
+    d = (METER_MM if mm is None else mm) * z / max(float(np.linalg.norm(z)), 1e-6) \
+        + (LATERAL_MM if lateral is None else lateral) * a / max(float(np.linalg.norm(a)), 1e-6)
     return ['--x', f'{float(args[1]) + d[0]:.1f}', '--y', f'{float(args[3]) + d[1]:.1f}', *args[4:]]
 
 
