@@ -313,6 +313,7 @@ def fuera_de_reposo(q):
     return ''
 
 
+Z_ENTRE_DEDOS_MM = 325.      # 18/12: un Stop a media bajada deja la caja entre los dedos ABIERTOS: de ahí también se sale subiendo recto
 Z_VUELTA_SOLA_MM = 440.     # por encima de la caja (tapa 385) y de la varilla: desde aquí se puede subir recto sin tocar nada
 
 
@@ -333,6 +334,16 @@ def volver_a_cero(carpeta, *, imprimir=print, dormir=time.sleep, parar=lambda: F
     if z < z_min or x < 400. or not -60. < y < 260.:
         return f'el brazo no está en alto sobre la CW (punta X {x:.0f} Y {y:.0f} Z {z:.0f}): llévalo a cero con el FlexPendant'
     imprimir('[ciclo] el brazo sube recto y vuelve a cero')
+    if z < Z_TRAS_AGARRE_MM:              # entre los dedos puede estar la caja: primero arriba, despacio y sin girar la pinza
+        from irb120_vision import ruta_recipiente as RR
+        try:
+            sube = RR.vertical_ik(q, Z_VUELTA_SOLA_MM, PUNTA_MM, 15.)
+        except Exception as exc:
+            return f'no puede subir recto: {exc}'
+        ident = f'sube{datetime.now().strftime("%H%M%S%f")[:8]}_recto'
+        _escribir(carpeta, [{'id': ident, 'z_min': int(z) - 3, 'partida': list(q), 'nota': 'SUBIR recto, pinza abierta', 'secuencia': [{'q': v, 'lento': True} for v in sube]}])
+        if not esperar(carpeta, [ident], dormir, parar)[0]:
+            return 'no terminó de subir'
     return '' if AJ._a_la_espera(carpeta, dormir, parar) else 'no llegó a cero'
 
 
@@ -419,9 +430,10 @@ def _varilla(props):
 SUJETAR_MM, AGARRE_MM = (37., 32.), (57., 52., 47.)
 # 18/12 (mesa, video): la punta llegaba al CENTRO de la caja: los dedos la tomaban por media cara y al alzarla giraba y se soltaba. Se meten
 # METER_MM más, hacia delante de la pinza. Calculado en 6 posiciones: no acerca la pinza ni a la varilla ni al pistón
-METER_MM = 15.
+# 18/12 19:15: en 0, SIN PROBAR: los 5 agarres buenos seguidos (16 y 17/12) fueron con la punta en el centro; el primer intento a 15 quedó a medias
+METER_MM = 0.
 CERRAR_S = 2.              # cerrada la pinza, espera antes de levantar (la presión sigue subiendo después de tocar la caja)
-SOLO_HONDO = False         # True (modo solo robot): nunca se la lleva tomada de arriba; si está junto al pistón se pide separarla, sin mover el brazo
+SOLO_HONDO = False         # True (modo solo robot): nunca se la lleva tomada de arriba; si está junto al pistón la alza y la aleja, y si no se mueve pide separarla
 APERTURA_CADA = 10        # cajas entre pruebas de apertura con fotos
 _APERTURA = {'ok': False, 'cajas': 0}
 Y_MAX_PISTON_MM = 100.   # 15/12: calculado con las zonas de celda_profinet.yaml (X 520–545, yaw 0): Y 99 pasa, Y 102 no
@@ -457,7 +469,9 @@ APARTAR = True
 APARTAR_VECES = 2            # si la caja sigue junto al pistón se prueba otra vez antes de llevársela tomada de arriba
 APARTAR_OTRA_MAX_S = 52.     # ... solo si van menos segundos que estos (otra vuelta son ~20 y el PLC espera 100)
 APRETAR_S = 2.5              # cerrada la pinza, lo que se espera antes de alzar: la presión sube después de tocar la caja
-ALZAR_MM = 40.
+# 18/12 19:15: 0 = la arrastra sobre la cinta, como en los 5 agarres buenos a velocidad LENTA (16/12 03:51–03:55 y 17/12 19:07–19:08). Alzándola 12 y
+# 40 mm a velocidad normal no se movió ninguna vez de las que midió la cámara. Lo que cambió entre lo que salía y lo que no fue la velocidad
+ALZAR_MM = 0.
 MIRAR_APARTADA_S = 4.        # lo que se espera a ver dónde quedó la caja tras apartarla del pistón
 REMEDIR_MAX_S = 25.          # (None = sin límite, en el modo solo robot) lo que se espera a que la cámara vuelva a confirmar la caja entre intentos
 Z_TRAS_AGARRE_MM = 405.      # tras cerrar en el aire la punta queda a ~420: por encima de la caja (385), se puede subir recto
@@ -497,16 +511,16 @@ def plan_apartar(args, q_alto, caja_y, perfil, carpeta):
         nuevos = ['--x', f'{x:.1f}', '--y', f'{y + dy:.1f}', *args[4:8], '--desde-ultima', '--profundidad-mm', f'{prof:g}']
         try:
             z_caja = M.fk_punta(baja[-1]['q'], PUNTA_MM)[0][2]
-            alza = RR.vertical_ik(baja[-1]['q'], z_caja + ALZAR_MM, PUNTA_MM, 15.)
-            arrastre = RR.horizontal_ik(alza[-1], 0., dy)
-            apoya = RR.vertical_ik(arrastre[-1], z_caja, PUNTA_MM, 15.)
-            sube = RR.vertical_ik(apoya[-1], M.fk_punta(q_alto, PUNTA_MM)[0][2], PUNTA_MM, 15.)
+            alza = RR.vertical_ik(baja[-1]['q'], z_caja + ALZAR_MM, PUNTA_MM, 15.) if ALZAR_MM else []
+            arrastre = RR.horizontal_ik(alza[-1] if alza else baja[-1]['q'], 0., dy)
+            apoya = RR.vertical_ik(arrastre[-1], z_caja, PUNTA_MM, 15.) if ALZAR_MM else []
+            sube = RR.vertical_ik((apoya or arrastre)[-1], M.fk_punta(q_alto, PUNTA_MM)[0][2], PUNTA_MM, 15.)
             cerca = [p for p in _agarre_desde(nuevos, sube[-1], carpeta) if not p['id'].endswith(FUERA_DE_CW)]
         except Exception as exc:
             motivo = str(exc)
             continue
         sec = [{'q': s['q'], **({'lento': True} if i else {})} for i, s in enumerate(baja)] + [cerrar] \
-            + [{'q': q} for q in (*alza, *arrastre)] + [{'q': q, 'lento': True} for q in apoya] + [abrir] + [{'q': q} for q in sube]
+            + [{'q': q, 'lento': True} for q in (*alza, *arrastre, *apoya)] + [abrir] + [{'q': q} for q in sube]
         sec = aligerar(q_alto, sec, *TOL_CERCA)
         motivo = _zonas([{'secuencia': sec}], q_alto, perfil) or _zonas(cerca, sube[-1], perfil) or _varilla(cerca)
         if not motivo:
@@ -547,12 +561,15 @@ def apartar(carpeta, perfil, base, caja_y, *, caja_x=None, imprimir=print, dormi
     ox, oy = float(base[1]) - caja_x, float(base[3]) - caja_y      # lo que la orden va corrida de la caja: el centrado y METER_MM
     plan, motivo = plan_apartar(base, q, caja_y, perfil, carpeta)
     if plan is None:
+        if SOLO_HONDO:
+            v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar, z_min=Z_TRAS_AGARRE_MM)
+            return ('fallo' if v else 'acomodar'), f'no se puede alejar del pistón ({motivo}). Sepárala 2 cm o más' + (f' ({v})' if v else ''), base
         imprimir(f'[ciclo] la caja no se puede apartar del pistón ({motivo}): se agarra arriba')
         return 'ok', '', base
     sec, _, nuevos, dy = plan
     z = min(M.fk_punta(s['q'], PUNTA_MM)[0][2] for s in sec if 'q' in s)
     ident = f'apartar{datetime.now().strftime("%H%M%S%f")[:8]}_caja'
-    imprimir(f'[ciclo] caja contra el pistón: se alza, se apoya {-dy:.0f} mm más lejos, y se agarra {nuevos[-1]} mm bajo la tapa')
+    imprimir(f'[ciclo] caja contra el pistón: se sujeta y se corre {-dy:.0f} mm, y se agarra {nuevos[-1]} mm bajo la tapa')
     _escribir(carpeta, [{'id': ident, 'z_min': int(z) - 3, 'partida': list(q), 'nota': 'APARTAR la caja del pistón', 'secuencia': sec}])
     ok, fila = esperar(carpeta, [ident], dormir, parar)
     if not ok:
@@ -577,6 +594,9 @@ def apartar(carpeta, perfil, base, caja_y, *, caja_x=None, imprimir=print, dormi
     if not motivo and float(extra[1]) <= sujetar[0]:                       # sigue donde solo se puede tomar de arriba
         if vez < APARTAR_VECES and van() < APARTAR_OTRA_MAX_S:
             return apartar(carpeta, perfil, sin + extra, float(y2), caja_x=float(x2), imprimir=imprimir, dormir=dormir, parar=parar, van=van, vez=vez + 1)
+        if SOLO_HONDO:
+            v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar, z_min=Z_TRAS_AGARRE_MM)
+            return ('fallo' if v else 'acomodar'), 'no se pudo alejar la caja del pistón verde. Sepárala 2 cm o más' + (f' ({v})' if v else ''), base
         imprimir('[ciclo] AVISO: sigue junto al pistón: se la lleva tomada de arriba (se puede caer)')
     if motivo:
         v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar, z_min=Z_TRAS_AGARRE_MM)
@@ -809,7 +829,7 @@ def _intento(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=
     opciones = [primera, *(['--profundidad-mm', f'{min(v, prof or 99):g}'] for v in (*hondas, *sujetar))]
     q_alto = [s['q'] for p in verif for s in p['secuencia'] if 'q' in s][-1]
     extra, motivo = _elegir_profundidad(meter(base0, q_alto), opciones, sujetar[0], q_alto, carpeta, perfil)        # ANTES de mover nada
-    if SOLO_HONDO and (motivo or (extra[1:] and float(extra[1]) <= sujetar[0])):
+    if SOLO_HONDO and motivo:
         return 'acomodar', f'la caja (X {x:.0f} Y {y:.0f}) está muy cerca del pistón verde o de la varilla: no se puede tomar de abajo. Sepárala 2 cm o más' + (f' ({motivo})' if motivo else '')
     motivo, base = _zonas(verif, q_ini, perfil) or motivo, base0 + extra
     # 18/12: «!=» y no «is not»: en la celda ROS 2 `extra` vuelve COPIADA de otro proceso (celda_ros/calculo.py); con la caja lejos del pistón
@@ -870,9 +890,6 @@ def _intento(carpeta, perfil, pose, *, imprimir=print, dormir=time.sleep, parar=
     if motivo:
         v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
         return ('reintentar' if abre and not v else 'fallo'), f'NO se baja: {motivo}. ' + ('El brazo volvió a cero' if not v else f'El brazo queda en alto: {v}')
-    if SOLO_HONDO and extra[1:] and float(extra[1]) <= sujetar[0]:
-        v = volver_a_cero(carpeta, imprimir=imprimir, dormir=dormir, parar=parar)
-        return ('fallo' if v else 'acomodar'), 'ya centrada, la pinza no puede bajar junto al pistón verde: separa la caja 2 cm o más' + (f' ({v})' if v else '')
     base = sin + extra
     if APARTAR and extra[1:] and float(extra[1]) <= sujetar[0]:
         r, detalle, base = apartar(carpeta, perfil, base, float(y), caja_x=float(x), imprimir=imprimir, dormir=dormir, parar=parar, van=lambda: time.monotonic() - t0)

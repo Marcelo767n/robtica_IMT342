@@ -178,18 +178,39 @@ class Insistir(unittest.TestCase):
         self.assertGreaterEqual(float(ult[ult.index('--profundidad-mm') + 1]), 47.)
         x, y = (float(ult[ult.index(k) + 1]) for k in ('--x', '--y'))
         self.assertAlmostEqual(np.hypot(x - 536.6, y - 128.), C.METER_MM, delta=.2)       # y metida en la caja, sobre lo que midió la cámara
-        self.assertGreater(x, 545.)
+        self.assertGreaterEqual(x, 536.5 + .9 * C.METER_MM)
+
+    def test_vuelve_a_cero_desde_media_bajada(self):
+        """18/12 19:05: Stop con la caja entre los dedos abiertos: sube recto y va a cero. Con la pinza cerrada, no."""
+        q = [14.309, 13.550, 28.956, 2.514, -28.027, -1.944]
+        for cerrada in (False, True):
+            d, r = Path(tempfile.mkdtemp()), M.Simulado(list(q))
+            shutil.copy(SESION / 'perfil.yaml', d)
+            threading.Thread(target=M.bucle, args=(r, d, 168.), kwargs={'entrada': lambda _: 'si', 'periodo': .02}, daemon=True).start()
+            with mock.patch.object(C, 'pinza_cerrada', lambda *_: cerrada):
+                m = C.volver_a_cero(d, imprimir=lambda *_: None, z_min=C.Z_ENTRE_DEDOS_MM)
+            fin = r.joints()[0]
+            if cerrada:
+                self.assertIn('cerrada', m)
+                self.assertLess(max(abs(a - b) for a, b in zip(fin, q)), .01)
+                continue
+            self.assertEqual(m, '')
+            self.assertLess(max(abs(v) for v in fin), .1)
+            import json
+            f = [json.loads(x) for x in (d / M.RESULTADOS).read_text().splitlines()]
+            pts = [h['punta'] for x in f for h in x.get('hechos', []) if 'punta' in h]
+            for x, y, z in [p for p in pts if p[2] < 400.]:                      # mientras sale de la caja, recto hacia arriba
+                self.assertLess(np.hypot(x - 549.2, y - 135.), 3.)
 
     def test_solo_hondo_pide_separarla_y_luego_agarra(self):
-        """18/12: modo solo robot: junto al pistón no mueve el brazo; cuando la separan, la toma de abajo con los dedos metidos."""
+        """18/12: modo solo robot: si la caja no se deja alejar del pistón no se la lleva de arriba; cuando la separan, la toma de abajo con los dedos metidos."""
         sitios, pedidos, real = [(536.6, 152.6, 4.6), (536., 122., 2.)], [], C.generar
         with mock.patch.object(C, 'SOLO_HONDO', True), mock.patch.object(C, 'ESTABLE_AUTO_S', .1), \
                 mock.patch.object(C, '_esperar_movida', lambda *a, **k: sitios[1]), \
                 mock.patch.object(C, 'generar', lambda a: pedidos.append(list(a)) or real(a)):
-            res, r, dichos, cierres, _ = self.correr([(True, '')], caja=sitios[0])
-        self.assertEqual((res[0], cierres), ('ok', 1), dichos)
+            res, r, dichos, cierres, _ = self.correr([(True, '')], leer=sitios[0], caja=sitios[0])
+        self.assertEqual((res[0], cierres), ('ok', 3), dichos)       # dos intentos de alejarla y el agarre bueno
         self.assertEqual(sum('NO SE AGARRA' in t for t in dichos), 1)
-        self.assertEqual(sum('SE MUEVE AHORA' in t for t in dichos), 1)
         ult = pedidos[-1]
         self.assertAlmostEqual(float(ult[ult.index('--x') + 1]), 536. + C.METER_MM, delta=.5)
         self.assertGreaterEqual(float(ult[ult.index('--profundidad-mm') + 1]) if '--profundidad-mm' in ult else 60., 47.)

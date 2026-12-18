@@ -376,8 +376,9 @@
       p1.append(l);
       // Paso 2: opciones
       const p2 = el('div', 'ct-paso'); p2.append(el('h4')); p2.firstChild.innerHTML = '<b>2</b>Elegir cómo';
-      R.vel = document.createElement('select'); for (const v of [15, 30, 40]) { const o = el('option', '', { 15: 'Lenta, la de los primeros agarres', 30: 'Normal', 40: 'Rápida' }[v] + ' (' + v + ' % cerca, ' + { 15: 30, 30: 70, 40: 100 }[v] + ' % por el aire)'); o.value = v; R.vel.append(o); }
-      R.vel.value = '30';            // 16/12: llegando a la caja baja sola al 5 / 10 / 12 %
+      R.vel = document.createElement('select'); for (const v of [15, 30, 40]) { const o = el('option', '', { 15: 'Lenta (recomendada): la de los agarres sin fallas', 30: 'Normal', 40: 'Rápida' }[v] + ' (' + v + ' % cerca, ' + { 15: 30, 30: 70, 40: 100 }[v] + ' % por el aire)'); o.value = v; R.vel.append(o); }
+      R.vel.value = '15';            // 18/12: 5 de 5 agarres en Lenta; en Normal fallaron casi todos
+      //            // 16/12: llegando a la caja baja sola al 5 / 10 / 12 %
       R.cal = document.createElement('select');
       for (const [v, t] of [['aruco', 'Cámara: automática (segundos)'], ['robot', 'Cámara: calibrar con el brazo (solo si no ve los ArUco)']]) { const o = el('option', '', t); o.value = v; R.cal.append(o); }
       R.modo = document.createElement('select');

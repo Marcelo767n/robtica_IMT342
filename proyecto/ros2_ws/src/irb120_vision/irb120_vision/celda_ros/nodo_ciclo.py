@@ -213,7 +213,7 @@ def preparar(n, perfil, a):
     simulado = bool(n.datos['robot'].get('simulado'))
     M.ROBOT_ACTUAL['simulado'] = simulado
     if ciclo_demo.revisar_inicio(base, parar=parar):
-        motivo = ciclo_demo.volver_a_cero(base, imprimir=n.decir, parar=parar)      # quedó en alto sobre la CW: vuelve solo
+        motivo = ciclo_demo.volver_a_cero(base, imprimir=n.decir, parar=parar, z_min=ciclo_demo.Z_ENTRE_DEDOS_MM)      # quedó en alto sobre la CW: vuelve solo
         if motivo:
             return motivo
     sel = n.datos['robot'].get('selector')
@@ -270,6 +270,9 @@ def solo_robot(n, perfil, una_vez=False):
     """Sin PLC (18/12): la cámara ve la caja y el robot la retira. Nadie espera al otro lado, así que no hay límite de tiempo para reintentar, y si
     hay que acomodar la caja a mano se sigue esperando en vez de terminar. Un error del robot o una parada SÍ detienen el ciclo."""
     ciclo_demo.REMEDIR_MAX_S, ciclo_demo.SOLO_HONDO = None, True
+    cerca = float(n.datos['robot'].get('velocidad') or 0.)
+    if cerca > 15.:
+        n.decir(f'[celda] AVISO: velocidad {cerca:g} % cerca de la caja. Los agarres seguidos sin fallas fueron todos en Lenta (15 %)')
     sel = n.datos['robot'].get('selector')
     if sel is not None and sel < 100:
         n.decir(f'[celda] AVISO: el selector del FlexPendant está al {sel} %: todo irá más lento. Para ir rápido, 100 %')
